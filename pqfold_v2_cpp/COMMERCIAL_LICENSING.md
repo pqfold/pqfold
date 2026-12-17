@@ -20,16 +20,23 @@ licenses and notices. No commercial rights are granted by this page alone.
    packages.
 
 Terms, pricing, support, and availability require a signed agreement.
-Contact [andykostin1-maker](https://github.com/pqfold/pqfold) or
+Contact [PQ-Fold](https://github.com/pqfold/pqfold) or
 [pqfold@proton.me](mailto:pqfold@proton.me) for commercial inquiries and NRE pilots.
 
 ## Release status
 
-`v2.0.1-rc1` has internal ProVerif 2.05 and platform-test evidence. Historical
+The `v2.0.2-rc1` candidate includes `pqfold_tunnel`, `netem_demo`,
+and the S2B FEC/NACK fix. Windows MSVC Release and Linux Docker verify each
+passed 28/28 CTests; Linux checked 10 dynamic exports, and changed C++ files
+passed `clang-cl /W4 /WX /Zs`. The S2B live file-counter rollback check did
+not fail closed. The tmpfs trials and ECDSA-authenticated TLS baseline do not
+establish equivalent security or Internet performance.
+
+The project has internal ProVerif 2.05 and platform-test evidence. Historical
 project records also report TIMECOP 6/6 and libFuzzer runs, but their raw
-logs are not in the audit pack. Windows ran 27/27 CTests; the Linux x86_64
-and ARM64/QEMU runs predate the final minor source changes, and ARM64 did not
-run all 27 tests. See [verification](docs/audit_pack/VERIFICATION_SUMMARY.md).
+logs are not in the audit pack; Arena P2A raw logs are also absent.
+The older ARM64/QEMU run was partial and predates minor source changes.
+See [verification](docs/audit_pack/VERIFICATION_SUMMARY.md).
 
 An independent audit and migration of HQC-5 from revision `161cd4f` to the
 final v5.0.0 profile are planned for v2.1.0, not completed guarantees.

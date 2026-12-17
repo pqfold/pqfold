@@ -1,0 +1,9 @@
+NIST ACVP Server vector provenance notice
+
+The ACVP vectors are from the NIST ACVP Server at revision c719d09.
+Their use does not imply NIST endorsement or validation.
+https://github.com/usnistgov/ACVP-Server/tree/c719d09ba78c58c8a2083f0967c23fafb2e088bc
+
+The upstream README contains a license notice requiring its preservation.
+This summary is not that full notice; its applicability and inclusion
+must be reviewed before redistribution.

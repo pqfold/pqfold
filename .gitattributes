@@ -1,3 +1,16 @@
 *.sh text eol=lf
 *.json text eol=lf
 *.rsp text eol=lf
+Dockerfile* text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.cpp text eol=lf
+*.hpp text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.pv text eol=lf
+*.pvl text eol=lf

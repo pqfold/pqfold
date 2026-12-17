@@ -53,9 +53,9 @@ points outside the standalone tree; supply this option explicitly.
 
 | Check | Recorded result and boundary |
 |---|---|
-| Windows x64 MSVC Release | 27/27 CTests; 10 DLL exports. |
-| Linux x86_64 Clang, liboqs `OQS_USE_OPENSSL=OFF` | 27/27 CTests; 10 exports. Run predates the final unused-constant removal and test-label change. |
-| Linux ARM64 QEMU `-cpu max` | Hardware ARM AES/POLYVAL path, five other tests, shared C ABI, and 10 exports passed; not all 27 tests. Run predates the final minor source changes. |
+| Windows x64 MSVC Release | 28/28 CTests; 10 DLL exports; changed C++ files passed `clang-cl /W4 /WX /Zs`. |
+| Linux x86_64 Docker verify | 28/28 CTests; exactly 10 dynamic exports. |
+| Linux ARM64 QEMU `-cpu max` | Hardware ARM AES/POLYVAL path, five other tests, shared C ABI, and 10 exports passed; not all tests (historical snapshot; predates minor source changes). |
 | ProVerif 2.05 | 21 reachable, 25 security queries proven, 0 unproved under the modeled assumptions. |
 | TIMECOP / libFuzzer | Project history reports TIMECOP 6/6, zero errors and libFuzzer runs. Raw P4A logs are absent from this pack. |
 | PractRand 0.96 | 64 GiB, 0 FAIL or suspicious, 2 unusual findings. |
@@ -68,6 +68,15 @@ domain separation is planned, not verified. NLM-512 is experimental and
 disabled by default. Roaming does not use a `PATH_CHALLENGE`: an on-path
 interceptor of a first undelivered packet may act as a NAT proxy. Hardware
 monotonic storage is needed for full-state rollback protection.
+The S2B netem demo includes the tunnel and FEC/NACK regression; its live
+`.counter` rollback check did not fail closed. Measurements used tmpfs; one
+`/tmp` overlayfs control took 1956.31 ms. The TLS baseline used
+`p521_mlkem1024` and ECDSA `secp384r1`. These results do not establish
+equivalent security or Internet performance.
+
+The `LICENSES/` directory contains SPDX texts and four LicenseRef notices.
+REUSE lint is a metadata check, not legal clearance: the NIST upstream
+notice and the applicable IETF and HQC terms still require legal review.
 
 Review the [audit pack](pqfold_v2_cpp/docs/audit_pack/), [security policy](SECURITY.md),
 [license](LICENSE), [commercial licensing](COMMERCIAL_LICENSING.md),

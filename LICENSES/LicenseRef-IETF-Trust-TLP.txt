@@ -1,0 +1,11 @@
+IETF Trust terms: provenance notice, not the full legal text
+
+The AES-GCM-SIV test vectors are from RFC 8452 Appendix C.2. The RFC
+copyright notice identifies the IETF Trust and document authors and refers
+to BCP 78 and the IETF Trust legal provisions in effect on publication.
+
+https://www.rfc-editor.org/rfc/rfc8452
+https://trustee.ietf.org/license-info/
+
+This summary is not the applicable legal text or a grant of rights.
+Legal review of the applicable provisions and required notices remains open.

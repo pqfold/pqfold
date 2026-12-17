@@ -1,0 +1,8 @@
+PQ-Fold commercial licensing notice
+
+Project-authored material is offered under AGPL-3.0-or-later or a separately
+negotiated commercial agreement. This notice does not grant commercial rights;
+the applicable terms require a signed agreement.
+
+Contact: pqfold@proton.me
+Project: https://github.com/pqfold/pqfold
