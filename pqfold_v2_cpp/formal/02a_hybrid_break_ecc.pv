@@ -1,0 +1,159 @@
+free gen0, gen1, seq0, seq1, type_confirm, type_c0, type_probe, dir_a2b: bitstring.
+free secret_app_ecc: bitstring [private].
+free secret_app_ecc_g1: bitstring [private].
+free secret_rk0_ecc_probe: bitstring [private].
+free reach_ecc: bitstring.
+
+event ReachECCDelivered(bitstring).
+event InitiatorActive(bitstring, bitstring, bitstring, bitstring).
+event ResponderInitB(bitstring, bitstring, bitstring, bitstring).
+event ResponderActive(bitstring, bitstring, bitstring, bitstring).
+event InitiatorConfirm(bitstring, bitstring, bitstring, bitstring).
+event AppDeliveredG1(bitstring).
+
+let Initiator(sk_ed_a: bitstring, sk_ml_a: bitstring,
+              pk_ed_b: bitstring, pk_ml_b: bitstring) =
+  new x_a: bitstring;
+  new sk_kem_a: bitstring;
+  new nonce_a: bitstring;
+  let x_pub_a = dh_pub(x_a) in
+  let pk_kem_a = mlkem_pk(sk_kem_a) in
+  out(net, x_a);
+  out(net, init_a_msg(x_pub_a, pk_kem_a, nonce_a));
+  in(net, response: bitstring);
+  let init_b_msg(x_pub_b, ct_m0, nonce_b, sig_ed_b, sig_ml_b) = response in
+  let h_init2 = compute_h_init2(
+      node_a, node_b, nonce_a, nonce_b, x_pub_a, x_pub_b,
+      pk_kem_a, ct_m0, ed_pk(sk_ed_a), pk_ed_b,
+      mldsa_pk(sk_ml_a), pk_ml_b) in
+  if ed_verify(pk_ed_b, h_init2, sig_ed_b) = h_init2 then
+  if mldsa_verify(pk_ml_b, h_init2, sig_ml_b) = h_init2 then
+    let ss_x = dh(x_a, x_pub_b) in
+    let ss_m = mlkem_dec(ct_m0, sk_kem_a) in
+    let ctx_init = frame5(h_init2, pk_kem_a, ct_m0, x_pub_a, x_pub_b) in
+    let rk_pre = derive_rkpre(comb_init(ss_x, ss_m, ctx_init), h_init2) in
+    let hs_a = derive_hs_a2b(rk_pre, h_init2) in
+    let sig_ed_a = ed_sign(sk_ed_a, h_init2) in
+    let sig_ml_a = mldsa_sign(sk_ml_a, h_init2) in
+    let h0 = compute_h0(h_init2, sig_ed_b, sig_ml_b, nonce_a, nonce_b) in
+    let rk0 = derive_rk0(rk_pre, h0) in
+    let confirm_cell = seal_cell(
+        hs_a, type_confirm, dir_a2b, gen0, nonce_a, h_init2,
+        node_a, node_b, confirm_body(h0, sig_ed_a, sig_ml_a)) in
+    let cell_key0 = derive_cell_key(rk0, h0, gen0, node_a, node_b) in
+    let c0 = c0_plain(
+        c0_initial(h0, gen0, node_a, node_b), seq0, secret_app_ecc) in
+    let c0_cell = seal_cell(
+        cell_key0, type_c0, dir_a2b, gen0, seq0, h0,
+        node_a, node_b, c0) in
+    let rk_probe = seal_cell(
+        rk0, type_probe, dir_a2b, gen0, seq0, h0,
+        node_a, node_b, secret_rk0_ecc_probe) in
+    event InitiatorActive(node_a, node_b, h0, rk0);
+    event InitiatorConfirm(node_a, node_b, h0, rk0);
+    out(net, confirm_cell);
+    out(net, c0_cell);
+    out(net, rk_probe);
+    let fold_secret = comb2(ss_x, ss_m, ctx_init) in
+    let rk1 = derive_rk_next(rk0, fold_secret, h0, gen1) in
+    let cell_key1 = derive_cell_key(rk1, h0, gen1, node_a, node_b) in
+    let parent1 = c0_link(
+        c0_initial(h0, gen0, node_a, node_b), seq0, c0_cell, gen0) in
+    let c0_g1 = c0_plain(parent1, seq1, secret_app_ecc_g1) in
+    out(net, seal_cell(
+        cell_key1, type_c0, dir_a2b, gen1, seq1, h0,
+        node_a, node_b, c0_g1))
+  else 0
+  else 0.
+
+let Responder(sk_ed_b: bitstring, sk_ml_b: bitstring,
+              pk_ed_a: bitstring, pk_ml_a: bitstring) =
+  in(net, request: bitstring);
+  let init_a_msg(x_pub_a, pk_kem_a, nonce_a) = request in
+  new x_b: bitstring;
+  new kem_r: bitstring;
+  new nonce_b: bitstring;
+  let x_pub_b = dh_pub(x_b) in
+  let ct_m0 = mlkem_enc_ct(pk_kem_a, kem_r) in
+  out(net, x_b);
+  let h_init2 = compute_h_init2(
+      node_a, node_b, nonce_a, nonce_b, x_pub_a, x_pub_b,
+      pk_kem_a, ct_m0, pk_ed_a, ed_pk(sk_ed_b),
+      pk_ml_a, mldsa_pk(sk_ml_b)) in
+  let sig_ed_b = ed_sign(sk_ed_b, h_init2) in
+  let sig_ml_b = mldsa_sign(sk_ml_b, h_init2) in
+  let h0 = compute_h0(h_init2, sig_ed_b, sig_ml_b, nonce_a, nonce_b) in
+  let ss_x = dh(x_b, x_pub_a) in
+  let ss_m = mlkem_enc_ss(pk_kem_a, kem_r) in
+  let ctx_init = frame5(h_init2, pk_kem_a, ct_m0, x_pub_a, x_pub_b) in
+  let rk_pre = derive_rkpre(
+      comb_init(ss_x, ss_m, ctx_init), h_init2) in
+  let rk0 = derive_rk0(rk_pre, h0) in
+  event ResponderInitB(node_a, node_b, h0, rk0);
+  out(net, init_b_msg(x_pub_b, ct_m0, nonce_b, sig_ed_b, sig_ml_b));
+  let hs_a = derive_hs_a2b(rk_pre, h_init2) in
+  in(net, received_confirm: bitstring);
+  let confirm = open_cell(
+      received_confirm, hs_a, type_confirm, dir_a2b, gen0, nonce_a,
+      h_init2, node_a, node_b) in
+  let confirm_body(received_h0, sig_ed_a, sig_ml_a) = confirm in
+  if received_h0 = h0 then
+  if ed_verify(pk_ed_a, h_init2, sig_ed_a) = h_init2 then
+  if mldsa_verify(pk_ml_a, h_init2, sig_ml_a) = h_init2 then
+    let cell_key0 = derive_cell_key(rk0, h0, gen0, node_a, node_b) in
+    in(net, received_c0: bitstring);
+    let c0 = open_cell(
+        received_c0, cell_key0, type_c0, dir_a2b, gen0, seq0,
+        h0, node_a, node_b) in
+    let c0_plain(parent, sequence, app_data) = c0 in
+    if parent = c0_initial(h0, gen0, node_a, node_b) then
+    if sequence = seq0 then
+      event ResponderActive(node_a, node_b, h0, rk0);
+      event ReachECCDelivered(reach_ecc);
+      let fold_secret = comb2(ss_x, ss_m, ctx_init) in
+      let rk1 = derive_rk_next(rk0, fold_secret, h0, gen1) in
+      let cell_key1 = derive_cell_key(rk1, h0, gen1, node_a, node_b) in
+      let expected_parent = c0_link(parent, sequence, received_c0, gen0) in
+      in(net, received_g1: bitstring);
+      let g1 = open_cell(
+          received_g1, cell_key1, type_c0, dir_a2b, gen1, seq1,
+          h0, node_a, node_b) in
+      let c0_plain(parent_g1, seq_g1, app_g1) = g1 in
+      if parent_g1 = expected_parent then
+      if seq_g1 = seq1 then
+        event AppDeliveredG1(app_g1)
+      else 0
+      else 0
+    else 0
+    else 0
+  else 0
+  else 0
+  else 0.
+
+query event(ReachECCDelivered(reach_ecc)).
+query event(AppDeliveredG1(secret_app_ecc_g1)).
+query h: bitstring, r: bitstring;
+  event(ResponderActive(node_a, node_b, h, r)).
+query attacker(secret_app_ecc).
+query attacker(secret_app_ecc_g1).
+query attacker(secret_rk0_ecc_probe).
+query a: bitstring, b: bitstring, h: bitstring, r: bitstring;
+  inj-event(ResponderActive(a, b, h, r)) ==>
+  inj-event(InitiatorConfirm(a, b, h, r)).
+query a: bitstring, b: bitstring, h: bitstring, r: bitstring;
+  inj-event(InitiatorActive(a, b, h, r)) ==>
+  inj-event(ResponderInitB(a, b, h, r)).
+
+process
+  new sk_ed_a: bitstring;
+  new sk_ml_a: bitstring;
+  new sk_ed_b: bitstring;
+  new sk_ml_b: bitstring;
+  out(net, sk_ed_a);
+  out(net, sk_ed_b);
+  let pk_ed_a = ed_pk(sk_ed_a) in
+  let pk_ml_a = mldsa_pk(sk_ml_a) in
+  let pk_ed_b = ed_pk(sk_ed_b) in
+  let pk_ml_b = mldsa_pk(sk_ml_b) in
+  ( !Initiator(sk_ed_a, sk_ml_a, pk_ed_b, pk_ml_b)
+  | !Responder(sk_ed_b, sk_ml_b, pk_ed_a, pk_ml_a) )

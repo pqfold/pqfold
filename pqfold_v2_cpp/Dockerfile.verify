@@ -1,0 +1,137 @@
+FROM ubuntu:24.04 AS common
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG LIBOQS_REF=b6689666b934f56773d43dfdcb14e42d898d7dec
+ARG LIBOQS_SHA256=b8c808dd771c1252d841eac21eff7e14f047d49d5b9763fe05720c9b39335790
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash binutils build-essential ca-certificates clang cmake curl git ninja-build \
+    pkg-config python3 python3-pip python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python3 -m pip install --break-system-packages 'cryptography>=42'
+
+RUN set -eu; \
+    curl -fsSL "https://codeload.github.com/open-quantum-safe/liboqs/tar.gz/${LIBOQS_REF}" \
+      -o /tmp/liboqs.tar.gz; \
+    echo "${LIBOQS_SHA256}  /tmp/liboqs.tar.gz" | sha256sum -c -; \
+    mkdir -p /tmp/liboqs; \
+    tar -xzf /tmp/liboqs.tar.gz --strip-components=1 -C /tmp/liboqs; \
+    printf 'liboqs source commit: %s\n' "${LIBOQS_REF}"; \
+    cmake -S /tmp/liboqs -B /tmp/liboqs-build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/opt/liboqs \
+      -DBUILD_SHARED_LIBS=ON \
+      -DOQS_BUILD_ONLY_LIB=ON \
+      -DOQS_MINIMAL_BUILD="KEM_ml_kem_1024;KEM_hqc_5;SIG_ml_dsa_87" \
+      -DOQS_ENABLE_TESTS=OFF \
+      -DOQS_USE_OPENSSL=OFF \
+    && cmake --build /tmp/liboqs-build --parallel 2 \
+    && cmake --install /tmp/liboqs-build \
+    && rm -rf /tmp/liboqs /tmp/liboqs-build
+
+ENV LD_LIBRARY_PATH=/opt/liboqs/lib
+ENV PQFOLD_OQS_LIBRARY=/opt/liboqs/lib/liboqs.so
+
+WORKDIR /workspace
+COPY pqfold_v2_cpp/CMakeLists.txt /workspace/pqfold_v2_cpp/CMakeLists.txt
+COPY pqfold_v2_cpp/pqfold_v2.pc.in /workspace/pqfold_v2_cpp/pqfold_v2.pc.in
+COPY pqfold_v2_cpp/include/ /workspace/pqfold_v2_cpp/include/
+COPY pqfold_v2_cpp/src/ /workspace/pqfold_v2_cpp/src/
+COPY pqfold_v2_cpp/third_party/ /workspace/pqfold_v2_cpp/third_party/
+COPY pqfold_v2_cpp/tests/ /workspace/pqfold_v2_cpp/tests/
+COPY pqfold_v2_cpp/examples/ /workspace/pqfold_v2_cpp/examples/
+COPY pqfold_v2_cpp/apps/ /workspace/pqfold_v2_cpp/apps/
+COPY pqfold_v2_cpp/fuzz/ /workspace/pqfold_v2_cpp/fuzz/
+COPY pqfold_v2/ /workspace/pqfold_v2/
+
+FROM common AS x86_64-verify
+RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build-x86_64 -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_C_COMPILER=clang \
+      -DCMAKE_CXX_COMPILER=clang++ \
+      -DBUILD_TESTING=ON \
+      -DPQFOLD_OQS_DIR=/opt/liboqs \
+    && cmake --build /workspace/build-x86_64 --parallel 2 \
+    && ctest --test-dir /workspace/build-x86_64 --output-on-failure
+
+RUN set -eu; \
+    lib="$(find /workspace/build-x86_64 -type f -name libpqfold_v2.so -print -quit)"; \
+    test -n "$lib"; \
+    nm -D --defined-only "$lib" | awk 'NF >= 3 {print $NF}' | sort -u > /tmp/exports; \
+    printf '%s\n' pqfold_connect pqfold_create pqfold_destroy pqfold_get_identity \
+      pqfold_get_info pqfold_recv pqfold_rx_cell pqfold_send pqfold_trust_peer \
+      pqfold_tx_cell | sort -u > /tmp/expected; \
+    test "$(wc -l < /tmp/exports)" -eq 10; \
+    diff -u /tmp/expected /tmp/exports; \
+    printf 'Verified exactly 10 defined dynamic C exports in %s\n' "$lib"; \
+    cat /tmp/exports
+
+FROM common AS arm64-verify
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    g++-aarch64-linux-gnu qemu-user-static \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN set -eu; \
+    mkdir -p /tmp/liboqs-arm64; \
+    tar -xzf /tmp/liboqs.tar.gz --strip-components=1 -C /tmp/liboqs-arm64; \
+    cmake -S /tmp/liboqs-arm64 -B /tmp/liboqs-arm64-build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_SYSTEM_NAME=Linux \
+      -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+      -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc \
+      -DCMAKE_INSTALL_PREFIX=/opt/liboqs-aarch64 \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DBUILD_SHARED_LIBS=ON \
+      -DOQS_BUILD_ONLY_LIB=ON \
+      -DOQS_DIST_BUILD=OFF \
+      -DOQS_MINIMAL_BUILD="KEM_ml_kem_1024;KEM_hqc_5;SIG_ml_dsa_87" \
+      -DOQS_ENABLE_TESTS=OFF \
+      -DOQS_USE_OPENSSL=OFF; \
+    cmake --build /tmp/liboqs-arm64-build --parallel 2; \
+    cmake --install /tmp/liboqs-arm64-build; \
+    rm -rf /tmp/liboqs-arm64 /tmp/liboqs-arm64-build
+
+ENV LD_LIBRARY_PATH=/opt/liboqs-aarch64/lib
+ENV PQFOLD_OQS_LIBRARY=/opt/liboqs-aarch64/lib/liboqs.so
+
+RUN printf '%s\n' '#!/bin/sh' \
+    'exec /usr/bin/qemu-aarch64-static -cpu max -L /usr/aarch64-linux-gnu "$@"' \
+    > /usr/local/bin/qemu-aarch64-max \
+    && chmod 0755 /usr/local/bin/qemu-aarch64-max
+
+RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build-arm64 -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc \
+      -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
+      -DCMAKE_SYSTEM_NAME=Linux \
+      -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+      -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG -march=armv8-a+crypto" \
+      -DCMAKE_CROSSCOMPILING_EMULATOR=/usr/local/bin/qemu-aarch64-max \
+      -DBUILD_TESTING=ON \
+      -DPQFOLD_OQS_DIR=/opt/liboqs-aarch64 \
+    && cmake --build /workspace/build-arm64 --parallel 2 \
+      --target test_aead_siv test_hash_kdf test_ir_fec test_nlm512_filters \
+               test_framing_chain test_key_schedule \
+    && ctest --test-dir /workspace/build-arm64 --output-on-failure \
+      -R '^aead_siv$' \
+    && ctest --test-dir /workspace/build-arm64 --output-on-failure \
+      -R '^(hash_kdf|ir_fec|nlm512_filters|framing_chain|key_schedule)$'
+
+RUN cmake --build /workspace/build-arm64 --parallel 2 --target test_c_abi_shared \
+    && ctest --test-dir /workspace/build-arm64 --output-on-failure \
+      -R '^c_abi_shared$'
+
+RUN set -eu; \
+    lib=/workspace/build-arm64/libpqfold_v2.so; \
+    test -f "$lib"; \
+    nm -D --defined-only "$lib" | awk 'NF >= 3 {print $NF}' | sort -u > /tmp/arm64-exports; \
+    printf '%s\n' pqfold_connect pqfold_create pqfold_destroy pqfold_get_identity \
+      pqfold_get_info pqfold_recv pqfold_rx_cell pqfold_send pqfold_trust_peer \
+      pqfold_tx_cell | sort -u > /tmp/expected-exports; \
+    test "$(wc -l < /tmp/arm64-exports)" -eq 10; \
+    diff -u /tmp/expected-exports /tmp/arm64-exports; \
+    printf 'Verified exactly 10 defined AArch64 dynamic C exports in %s\n' "$lib"; \
+    cat /tmp/arm64-exports
+
+FROM x86_64-verify AS verify

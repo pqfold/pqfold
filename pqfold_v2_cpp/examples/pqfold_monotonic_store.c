@@ -1,0 +1,476 @@
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include "pqfold_monotonic_store.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <stdatomic.h>
+#include <unistd.h>
+#endif
+
+#define STORE_RECORD_SIZE 84u
+#define STORE_BODY_SIZE 52u
+#define STORE_WINDOW_MASK 0x0fu
+
+typedef struct sha256_state {
+    uint32_t words[8];
+    uint64_t bit_count;
+    uint8_t block[64];
+    size_t block_len;
+} sha256_state;
+
+static void secure_wipe_bytes(void* ptr, size_t len)
+{
+#ifdef _WIN32
+    if (ptr != NULL && len != 0) SecureZeroMemory(ptr, len);
+#else
+    volatile uint8_t* bytes = (volatile uint8_t*)ptr;
+    size_t i;
+    for (i = 0; i < len; ++i) bytes[i] = 0;
+    atomic_signal_fence(memory_order_seq_cst);
+#endif
+}
+
+static FILE* open_store_file(const char* path, const char* mode)
+{
+#ifdef _WIN32
+    FILE* file = NULL;
+    if (fopen_s(&file, path, mode) != 0) return NULL;
+    return file;
+#else
+    return fopen(path, mode);
+#endif
+}
+
+static const uint32_t sha256_k[64] = {
+    0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u,
+    0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
+    0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u,
+    0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
+    0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu,
+    0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+    0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u,
+    0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
+    0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u,
+    0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
+    0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u,
+    0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+    0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u,
+    0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
+    0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u,
+    0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u
+};
+
+static uint32_t rotate_right(uint32_t x, unsigned n)
+{
+    return (x >> n) | (x << (32u - n));
+}
+
+static void sha256_transform(sha256_state* state, const uint8_t block[64])
+{
+    uint32_t w[64];
+    uint32_t a, b, c, d, e, f, g, h;
+    size_t i;
+    for (i = 0; i < 16; ++i) {
+        w[i] = ((uint32_t)block[i * 4] << 24) |
+               ((uint32_t)block[i * 4 + 1] << 16) |
+               ((uint32_t)block[i * 4 + 2] << 8) |
+               (uint32_t)block[i * 4 + 3];
+    }
+    for (i = 16; i < 64; ++i) {
+        uint32_t s0 = rotate_right(w[i - 15], 7) ^
+                      rotate_right(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        uint32_t s1 = rotate_right(w[i - 2], 17) ^
+                      rotate_right(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    a = state->words[0]; b = state->words[1]; c = state->words[2];
+    d = state->words[3]; e = state->words[4]; f = state->words[5];
+    g = state->words[6]; h = state->words[7];
+    for (i = 0; i < 64; ++i) {
+        uint32_t s1 = rotate_right(e, 6) ^ rotate_right(e, 11) ^ rotate_right(e, 25);
+        uint32_t choice = (e & f) ^ (~e & g);
+        uint32_t t1 = h + s1 + choice + sha256_k[i] + w[i];
+        uint32_t s0 = rotate_right(a, 2) ^ rotate_right(a, 13) ^ rotate_right(a, 22);
+        uint32_t majority = (a & b) ^ (a & c) ^ (b & c);
+        uint32_t t2 = s0 + majority;
+        h = g; g = f; f = e; e = d + t1;
+        d = c; c = b; b = a; a = t1 + t2;
+    }
+    state->words[0] += a; state->words[1] += b;
+    state->words[2] += c; state->words[3] += d;
+    state->words[4] += e; state->words[5] += f;
+    state->words[6] += g; state->words[7] += h;
+    secure_wipe_bytes(w, sizeof(w));
+}
+
+static void sha256_init(sha256_state* state)
+{
+    static const uint32_t initial[8] = {
+        0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
+        0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u
+    };
+    memcpy(state->words, initial, sizeof(initial));
+    state->bit_count = 0;
+    state->block_len = 0;
+    memset(state->block, 0, sizeof(state->block));
+}
+
+static void sha256_update(sha256_state* state, const uint8_t* data, size_t len)
+{
+    size_t take;
+    while (len != 0) {
+        take = sizeof(state->block) - state->block_len;
+        if (take > len) take = len;
+        memcpy(state->block + state->block_len, data, take);
+        state->block_len += take;
+        state->bit_count += (uint64_t)take * 8u;
+        data += take;
+        len -= take;
+        if (state->block_len == sizeof(state->block)) {
+            sha256_transform(state, state->block);
+            state->block_len = 0;
+        }
+    }
+}
+
+static void sha256_final(sha256_state* state, uint8_t digest[32])
+{
+    uint64_t bits = state->bit_count;
+    size_t i;
+    state->block[state->block_len++] = 0x80;
+    if (state->block_len > 56) {
+        memset(state->block + state->block_len, 0, 64 - state->block_len);
+        sha256_transform(state, state->block);
+        state->block_len = 0;
+    }
+    memset(state->block + state->block_len, 0, 56 - state->block_len);
+    for (i = 0; i < 8; ++i)
+        state->block[63 - i] = (uint8_t)(bits >> (i * 8));
+    sha256_transform(state, state->block);
+    for (i = 0; i < 8; ++i) {
+        digest[i * 4] = (uint8_t)(state->words[i] >> 24);
+        digest[i * 4 + 1] = (uint8_t)(state->words[i] >> 16);
+        digest[i * 4 + 2] = (uint8_t)(state->words[i] >> 8);
+        digest[i * 4 + 3] = (uint8_t)state->words[i];
+    }
+    secure_wipe_bytes(state, sizeof(*state));
+}
+
+static void hmac_sha256(const uint8_t key[32], const uint8_t* data,
+                        size_t len, uint8_t tag[32])
+{
+    uint8_t ipad[64], opad[64], inner[32];
+    sha256_state state;
+    size_t i;
+    memset(ipad, 0x36, sizeof(ipad));
+    memset(opad, 0x5c, sizeof(opad));
+    for (i = 0; i < 32; ++i) {
+        ipad[i] ^= key[i];
+        opad[i] ^= key[i];
+    }
+    sha256_init(&state);
+    sha256_update(&state, ipad, sizeof(ipad));
+    sha256_update(&state, data, len);
+    sha256_final(&state, inner);
+    sha256_init(&state);
+    sha256_update(&state, opad, sizeof(opad));
+    sha256_update(&state, inner, sizeof(inner));
+    sha256_final(&state, tag);
+    secure_wipe_bytes(ipad, sizeof(ipad));
+    secure_wipe_bytes(opad, sizeof(opad));
+    secure_wipe_bytes(inner, sizeof(inner));
+    secure_wipe_bytes(&state, sizeof(state));
+}
+
+static int constant_time_equal(const uint8_t* a, const uint8_t* b, size_t len)
+{
+    uint8_t difference = 0;
+    size_t i;
+    for (i = 0; i < len; ++i) difference |= (uint8_t)(a[i] ^ b[i]);
+    return difference == 0;
+}
+
+static uint32_t load_u32_be(const uint8_t* p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+static uint64_t load_u64_be(const uint8_t* p)
+{
+    uint64_t value = 0;
+    size_t i;
+    for (i = 0; i < 8; ++i) value = (value << 8) | p[i];
+    return value;
+}
+
+static void store_u32_be(uint8_t* p, uint32_t value)
+{
+    p[0] = (uint8_t)(value >> 24);
+    p[1] = (uint8_t)(value >> 16);
+    p[2] = (uint8_t)(value >> 8);
+    p[3] = (uint8_t)value;
+}
+
+static void store_u64_be(uint8_t* p, uint64_t value)
+{
+    size_t i;
+    for (i = 0; i < 8; ++i) p[7 - i] = (uint8_t)(value >> (i * 8));
+}
+
+static int read_record(const pqfold_monotonic_store* store, int* present,
+                       uint32_t* max_gen, uint32_t* valid_mask,
+                       uint64_t seqs[4])
+{
+    static const uint8_t magic[8] = {'P', 'Q', 'F', 'M', 'S', 'T', '0', '2'};
+    uint8_t record[STORE_RECORD_SIZE], expected[32];
+    FILE* file = open_store_file(store->path, "rb");
+    int malformed = 0;
+    int extra;
+    size_t i;
+    if (file == NULL) {
+        if (errno == ENOENT) {
+            *present = 0;
+            return 1;
+        }
+        return 0;
+    }
+    if (fread(record, 1, sizeof(record), file) != sizeof(record) || ferror(file))
+        malformed = 1;
+    extra = fgetc(file);
+    if (extra != EOF || ferror(file)) malformed = 1;
+    if (fclose(file) != 0) malformed = 1;
+    if (malformed) {
+        secure_wipe_bytes(record, sizeof(record));
+        secure_wipe_bytes(expected, sizeof(expected));
+        return 0;
+    }
+    hmac_sha256(store->key, record, STORE_BODY_SIZE, expected);
+    if (!constant_time_equal(record, magic, sizeof(magic)) ||
+        load_u32_be(record + 8) != 2u ||
+        (load_u32_be(record + 16) & 1u) == 0 ||
+        (load_u32_be(record + 16) & ~STORE_WINDOW_MASK) != 0 ||
+        !constant_time_equal(record + STORE_BODY_SIZE, expected, sizeof(expected))) {
+        secure_wipe_bytes(record, sizeof(record));
+        secure_wipe_bytes(expected, sizeof(expected));
+        return 0;
+    }
+    *max_gen = load_u32_be(record + 12);
+    *valid_mask = load_u32_be(record + 16);
+    for (i = 0; i < 4; ++i) {
+        seqs[i] = load_u64_be(record + 20 + i * 8);
+        if (((*valid_mask & (1u << i)) != 0 && seqs[i] == 0) ||
+            (i > *max_gen && (*valid_mask & (1u << i)) != 0)) {
+            secure_wipe_bytes(record, sizeof(record));
+            secure_wipe_bytes(expected, sizeof(expected));
+            return 0;
+        }
+    }
+    *present = 1;
+    secure_wipe_bytes(record, sizeof(record));
+    secure_wipe_bytes(expected, sizeof(expected));
+    return 1;
+}
+
+#ifndef _WIN32
+static int sync_parent_directory(const char* path)
+{
+    size_t len = strlen(path);
+    char* directory = (char*)malloc(len + 1);
+    char* slash;
+    int fd, result;
+    if (directory == NULL) return 0;
+    memcpy(directory, path, len + 1);
+    slash = strrchr(directory, '/');
+    if (slash == NULL) {
+        directory[0] = '.';
+        directory[1] = '\0';
+    } else if (slash == directory) {
+        slash[1] = '\0';
+    } else {
+        *slash = '\0';
+    }
+    fd = open(directory, O_RDONLY);
+    free(directory);
+    if (fd < 0) return 0;
+    result = (fsync(fd) == 0);
+    if (close(fd) != 0) result = 0;
+    return result;
+}
+#endif
+
+static int write_record(const pqfold_monotonic_store* store,
+                        uint32_t max_gen, uint32_t valid_mask,
+                        const uint64_t seqs[4])
+{
+    static const uint8_t magic[8] = {'P', 'Q', 'F', 'M', 'S', 'T', '0', '2'};
+    uint8_t record[STORE_RECORD_SIZE];
+    size_t path_len = strlen(store->path);
+    size_t i;
+    char* temp_path = (char*)malloc(path_len + 5);
+    int ok = 0;
+    if (temp_path == NULL) return 0;
+    memcpy(temp_path, store->path, path_len);
+    memcpy(temp_path + path_len, ".tmp", 5);
+    memset(record, 0, sizeof(record));
+    memcpy(record, magic, sizeof(magic));
+    store_u32_be(record + 8, 2u);
+    store_u32_be(record + 12, max_gen);
+    store_u32_be(record + 16, valid_mask);
+    for (i = 0; i < 4; ++i) store_u64_be(record + 20 + i * 8, seqs[i]);
+    hmac_sha256(store->key, record, STORE_BODY_SIZE, record + STORE_BODY_SIZE);
+#ifdef _WIN32
+    {
+        HANDLE file = CreateFileA(temp_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                                  FILE_ATTRIBUTE_NORMAL, NULL);
+        DWORD written = 0;
+        int closed = 0;
+        int created = 0;
+        if (file != INVALID_HANDLE_VALUE) {
+            created = 1;
+            ok = WriteFile(file, record, (DWORD)sizeof(record), &written, NULL) &&
+                 written == (DWORD)sizeof(record) && FlushFileBuffers(file);
+            closed = CloseHandle(file) != 0;
+            if (!closed) ok = 0;
+            if (ok) {
+                ok = MoveFileExA(temp_path, store->path,
+                                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+            }
+        }
+        if (!ok && created) DeleteFileA(temp_path);
+    }
+#else
+    {
+        int fd = open(temp_path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+        size_t offset = 0;
+        int created = fd >= 0;
+        if (fd >= 0) {
+            while (offset < sizeof(record)) {
+                ssize_t count = write(fd, record + offset, sizeof(record) - offset);
+                if (count < 0 && errno == EINTR) continue;
+                if (count <= 0) break;
+                offset += (size_t)count;
+            }
+            ok = offset == sizeof(record) && fsync(fd) == 0;
+            if (close(fd) != 0) ok = 0;
+            if (ok) ok = rename(temp_path, store->path) == 0;
+            if (ok) ok = sync_parent_directory(store->path);
+        }
+        if (!ok && created) (void)unlink(temp_path);
+    }
+#endif
+    secure_wipe_bytes(record, sizeof(record));
+    secure_wipe_bytes(temp_path, path_len + 5);
+    free(temp_path);
+    return ok;
+}
+
+int pqfold_mstore_open(pqfold_monotonic_store* store, const char* path,
+                       const uint8_t seal_key[PQFOLD_MONOTONIC_STORE_KEY_SIZE])
+{
+    size_t length;
+    int present = 0;
+    uint32_t max_gen = 0, valid_mask = 0;
+    uint64_t seqs[4] = {0, 0, 0, 0};
+    if (store == NULL) return 0;
+    memset(store, 0, sizeof(*store));
+    if (path == NULL || seal_key == NULL) {
+        store->failed = 1;
+        return 0;
+    }
+    length = strlen(path);
+    if (length == 0 || length >= sizeof(store->path)) {
+        store->failed = 1;
+        return 0;
+    }
+    memcpy(store->path, path, length + 1);
+    memcpy(store->key, seal_key, sizeof(store->key));
+    if (!read_record(store, &present, &max_gen, &valid_mask, seqs)) {
+        store->failed = 1;
+        secure_wipe_bytes(seqs, sizeof(seqs));
+        return 0;
+    }
+    store->has_state = present;
+    store->max_gen = max_gen;
+    store->valid_mask = valid_mask;
+    memcpy(store->seqs, seqs, sizeof(seqs));
+    secure_wipe_bytes(seqs, sizeof(seqs));
+    return 1;
+}
+
+void pqfold_mstore_close(pqfold_monotonic_store* store)
+{
+    if (store == NULL) return;
+    secure_wipe_bytes(store, sizeof(*store));
+}
+
+int pqfold_mstore_callback(void* ctx, uint32_t generation, uint64_t seq)
+{
+    pqfold_monotonic_store* store = (pqfold_monotonic_store*)ctx;
+    uint32_t max_gen, valid_mask;
+    uint64_t seqs[4];
+    unsigned idx, i;
+    if (store == NULL || store->failed || store->path[0] == '\0') return 0;
+    if (seq == 0) return 0;
+    max_gen = store->max_gen;
+    valid_mask = store->valid_mask;
+    memcpy(seqs, store->seqs, sizeof(seqs));
+    if (!store->has_state) {
+        max_gen = generation;
+        valid_mask = 1u;
+        memset(seqs, 0, sizeof(seqs));
+        seqs[0] = seq;
+    } else if (generation > max_gen) {
+        uint32_t diff = generation - max_gen;
+        if (diff >= 4u) {
+            memset(seqs, 0, sizeof(seqs));
+            valid_mask = 0;
+        } else {
+            for (i = 4; i-- > 0;) {
+                if (i >= diff) seqs[i] = seqs[i - diff];
+                else seqs[i] = 0;
+            }
+            valid_mask = (valid_mask << diff) & STORE_WINDOW_MASK;
+        }
+        max_gen = generation;
+        seqs[0] = seq;
+        valid_mask |= 1u;
+    } else {
+        uint32_t distance = max_gen - generation;
+        if (distance >= 4u) {
+            secure_wipe_bytes(seqs, sizeof(seqs));
+            return 0;
+        }
+        idx = (unsigned)distance;
+        if ((valid_mask & (1u << idx)) != 0 && seq <= seqs[idx]) {
+            secure_wipe_bytes(seqs, sizeof(seqs));
+            return 0;
+        }
+        seqs[idx] = seq;
+        valid_mask |= 1u << idx;
+    }
+    if (!write_record(store, max_gen, valid_mask, seqs)) {
+        secure_wipe_bytes(seqs, sizeof(seqs));
+        store->failed = 1;
+        return 0;
+    }
+    store->has_state = 1;
+    store->max_gen = max_gen;
+    store->valid_mask = valid_mask;
+    memcpy(store->seqs, seqs, sizeof(seqs));
+    secure_wipe_bytes(seqs, sizeof(seqs));
+    return 1;
+}

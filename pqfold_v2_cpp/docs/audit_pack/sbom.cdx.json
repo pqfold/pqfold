@@ -1,0 +1,91 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:00000000-0000-4000-8000-000000000201",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "library",
+      "bom-ref": "pkg:generic/pqfold-v2@2.0.1",
+      "name": "pqfold_v2",
+      "version": "2.0.1",
+      "purl": "pkg:generic/pqfold-v2@2.0.1"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/monocypher@55158d37",
+      "name": "Monocypher",
+      "version": "55158d37",
+      "scope": "required",
+      "purl": "pkg:generic/monocypher@55158d37"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:github/open-quantum-safe/liboqs@0.15.0",
+      "name": "liboqs",
+      "version": "0.15.0",
+      "scope": "required",
+      "purl": "pkg:github/open-quantum-safe/liboqs@0.15.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b8c808dd771c1252d841eac21eff7e14f047d49d5b9763fe05720c9b39335790"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pqfold:sourceCommit",
+          "value": "b6689666b934f56773d43dfdcb14e42d898d7dec"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/hqc-5@161cd4f",
+      "name": "HQC-5",
+      "version": "161cd4f",
+      "scope": "required",
+      "purl": "pkg:generic/hqc-5@161cd4f",
+      "description": "HQC-5 implementation revision recorded by GATE3_REPORT.md; exact source provenance must be confirmed at release cut."
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/system-os-rng@1",
+      "name": "Operating-system RNG",
+      "version": "1",
+      "scope": "optional",
+      "purl": "pkg:generic/system-os-rng@1",
+      "description": "Optional platform entropy source; quality and initialization are supplied by the operating system."
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:generic/pqfold-v2@2.0.1",
+      "dependsOn": [
+        "pkg:generic/monocypher@55158d37",
+        "pkg:github/open-quantum-safe/liboqs@0.15.0",
+        "pkg:generic/system-os-rng@1"
+      ]
+    },
+    {
+      "ref": "pkg:github/open-quantum-safe/liboqs@0.15.0",
+      "dependsOn": [
+        "pkg:generic/hqc-5@161cd4f"
+      ]
+    },
+    {
+      "ref": "pkg:generic/monocypher@55158d37",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:generic/hqc-5@161cd4f",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:generic/system-os-rng@1",
+      "dependsOn": []
+    }
+  ]
+}

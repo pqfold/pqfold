@@ -1,0 +1,60 @@
+HQC-5 official release v5.0.0, commit f46e54222ffb76706678a9ec8a43cd2188a12ab1
+File: hqc5_v5_0_0.rsp
+URL: https://gitlab.com/pqc-hqc/hqc/-/raw/f46e54222ffb76706678a9ec8a43cd2188a12ab1/kats/ref/hqc-5/PQCkemKAT_7333.rsp
+SHA-256: 43dd50d6f91d9d85085558e66e2ec0168b403ded47c6dad43cd2acfddca2f618
+
+HQC-5 backend revision 161cd4fdf6b4a5198cf40b3a1243f9f27f13e03d
+File: hqc5_backend_161cd4f.rsp
+URL: https://gitlab.com/pqc-hqc/hqc/-/raw/161cd4fdf6b4a5198cf40b3a1243f9f27f13e03d/kats/ref/hqc-5/PQCkemKAT_7333.rsp
+SHA-256: 68d45adf1528f09554c452a5cde29929f73369b1d5374835252118c55541af5a
+
+The selected v2 profile uses revision 161cd4f. Its KATs do not validate
+v5.0.0; the existing backend did not match the v5.0.0 decapsulation corpus.
+
+Wycheproof commit cb2308fa39a7451e03405ef4796d62dc9924d82d
+URL prefix: https://raw.githubusercontent.com/C2SP/wycheproof/cb2308fa39a7451e03405ef4796d62dc9924d82d/testvectors_v1/
+wycheproof/aes_gcm_siv_test.json SHA-256 d96e4f8c0db1a5e3b395907120f9d417d599507e7a08a1f60babff09ae276a8d
+wycheproof/x25519_test.json SHA-256 35c3f5231cf25cc640b524d403461deee9e49441d5d915a3a25b2c8ff5adbe7d
+wycheproof/ed25519_test.json SHA-256 ea80ffebac085e21cb9d3e903e7fa2b448d96702da5b31f061d0b83b430b74b3
+
+NIST ACVP Server commit c719d09ba78c58c8a2083f0967c23fafb2e088bc
+URL prefix: https://raw.githubusercontent.com/usnistgov/ACVP-Server/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/
+acvp/ML-KEM-keyGen-FIPS203/prompt.json SHA-256 41fba17a98bd1f1964b0aadc5ea0c719a25c2a147a953a8671e55a5008363fec
+acvp/ML-KEM-keyGen-FIPS203/expectedResults.json SHA-256 f88e02c023e01202529f4701fcfd81426ba6a074c0d2a64df044fbadf01e170f
+acvp/ML-KEM-encapDecap-FIPS203/prompt.json SHA-256 ace9bd00814c71c9b1043438533c28c81f57b880d795ff1ab0d0b5a5edc2f29d
+acvp/ML-KEM-encapDecap-FIPS203/expectedResults.json SHA-256 47709884b4d8b462f5fa7de8b5f88a06b9a774e223c55f32c004351c65fcf122
+acvp/ML-DSA-sigVer-FIPS204/prompt.json SHA-256 c079f98addbde09bb8a577fa37683fa592a32e82ea116f1de21c91eda8c8c9bb
+acvp/ML-DSA-sigVer-FIPS204/expectedResults.json SHA-256 09404115e6ae01df4d7da39d26923f5e7d0f4f4aa8337968e06151ec322e4013
+
+The ML-DSA-87 external pure-signature groups are exercised. PreHash and
+internal-interface groups are not exposed by this wrapper and are not tested.
+
+Ed25519 verification rejects noncanonical encodings and low-order public keys.
+The vendored verifier uses a cofactored equation; mixed-order public keys are
+accepted in the Wycheproof acceptable cases. This is not prime-subgroup checking.
+
+The draft-05 generic combiner test compares with Python hashlib using synthetic
+inputs. These are not published external KATs. The v2 architecture now fixes
+fixedInfo and X25519 normalization, but this test covers only the generic
+combiner; no complete protocol combiner implementation is claimed here.
+Draft: https://www.ietf.org/archive/id/draft-ounsworth-cfrg-kem-combiners-05.html
+
+Monocypher upstream commit 55158d37f4d86a536fb807096fa9cacc7d4469db
+https://github.com/LoupVaillant/Monocypher/tree/55158d37f4d86a536fb807096fa9cacc7d4469db
+URL prefix: https://raw.githubusercontent.com/LoupVaillant/Monocypher/55158d37f4d86a536fb807096fa9cacc7d4469db/
+The five files below match the bytes at these upstream URLs. The earlier
+copy was taken via pqfold_cpp/third_party/monocypher and matched commit
+e763494513e715d5f2c93fd22998bc3f414fe76c. The "__git__" headers are
+upstream file contents, not a release identifier.
+LICENCE.md SHA-256 a5781770269d2516e52ba4863f790c10a16da4089a1e81823aee19ff1e9026b0
+src/monocypher.c SHA-256 a7b1ee8a971517ea848e742ed8df1e5439a51371884351289a5f577824d062f2
+src/monocypher.h SHA-256 ef2afbf935215ce2bced2533fd7ee2034d9ee84c3582f3ca28882e13d9710a0d
+src/optional/monocypher-ed25519.c SHA-256 ce0d2f8e32ca8f66398ba5b3456cc74327c3eff14e7b950ce7d57be9025cc453
+src/optional/monocypher-ed25519.h SHA-256 4e9ff4ab3be24f3be13a15ca28e1ad67153645bf96e947d7fe719f2e0400cfd8
+
+The selected commit changes neq0() to address compiler-dependent branches
+in crypto_verify* comparisons:
+https://github.com/LoupVaillant/Monocypher/commit/55158d37f4d86a536fb807096fa9cacc7d4469db
+The commit also contains changes to the namespace closing guards in both
+headers compared with the earlier vendored files. These checks do not prove
+constant-time behavior or constitute an independent audit.

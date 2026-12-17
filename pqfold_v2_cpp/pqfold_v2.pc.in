@@ -1,0 +1,10 @@
+prefix=@PQFOLD_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@PQFOLD_PC_LIBDIR@
+includedir=@PQFOLD_PC_INCLUDEDIR@
+
+Name: pqfold_v2
+Description: PQ-Fold v2 C ABI
+Version: 2.0.0
+Libs: -L${libdir} -lpqfold_v2
+Cflags: -I${includedir}

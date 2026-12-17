@@ -1,0 +1,64 @@
+free tag_noclone, gen0, seq0, seq1: bitstring.
+free type_c0, dir_a2b: bitstring.
+free payload_one, payload_two: bitstring.
+
+event AppAccepted(bitstring, bitstring, bitstring).
+event ForkDetected(bitstring, bitstring, bitstring, bitstring).
+event DuplicateC0(bitstring, bitstring, bitstring).
+event ReachAppAccepted(bitstring).
+event ReachAppSecond(bitstring).
+
+let Receiver(tx_key: bitstring, h0: bitstring) =
+  in(net, first_packet: bitstring);
+  let c0_wire(first_seq, received_first) = first_packet in
+  if first_seq = seq0 then
+    let first_plain = open_cell(
+        received_first, tx_key, type_c0, dir_a2b, gen0, seq0,
+        h0, node_a, node_b) in
+    let c0_plain(parent0, sequence0, payload0) = first_plain in
+    if parent0 = c0_initial(h0, gen0, node_a, node_b) then
+    if sequence0 = seq0 then
+      event AppAccepted(tag_noclone, gen0, payload0);
+      event ReachAppAccepted(tag_noclone);
+      let expected_parent = c0_link(parent0, sequence0, received_first, gen0) in
+      in(net, second_packet: bitstring);
+      if second_packet = c0_wire(seq0, received_first) then
+        event DuplicateC0(tag_noclone, gen0, seq0)
+      else
+        let c0_wire(_, received_second) = second_packet in
+        let next_plain = open_cell(
+            received_second, tx_key, type_c0, dir_a2b, gen0, seq1,
+            h0, node_a, node_b) in
+        let c0_plain(parent1, sequence1, payload1) = next_plain in
+        if sequence1 = seq1 then
+        if parent1 = expected_parent then
+          event AppAccepted(tag_noclone, gen0, payload1);
+          event ReachAppSecond(tag_noclone)
+        else
+          event ForkDetected(tag_noclone, gen0, seq1, parent1)
+        else 0
+    else 0
+    else 0
+  else 0.
+
+query event(ReachAppAccepted(tag_noclone)).
+query event(ReachAppSecond(tag_noclone)).
+query s: bitstring, p: bitstring;
+  event(ForkDetected(tag_noclone, gen0, s, p)).
+
+process
+  new tx_key: bitstring;
+  new h0: bitstring;
+  let parent0 = c0_initial(h0, gen0, node_a, node_b) in
+  let c1_plain = c0_plain(parent0, seq0, payload_one) in
+  let c1 = seal_cell(
+      tx_key, type_c0, dir_a2b, gen0, seq0, h0,
+      node_a, node_b, c1_plain) in
+  let parent1 = c0_link(parent0, seq0, c1, gen0) in
+  let c2_plain = c0_plain(parent1, seq1, payload_two) in
+  let c2 = seal_cell(
+      tx_key, type_c0, dir_a2b, gen0, seq1, h0,
+      node_a, node_b, c2_plain) in
+  ( out(net, c0_wire(seq0, c1));
+    out(net, c0_wire(seq1, c2))
+  | Receiver(tx_key, h0) )

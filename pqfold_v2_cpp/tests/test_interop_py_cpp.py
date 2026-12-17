@@ -1,0 +1,408 @@
+import heapq
+import random
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from pqfold_v2 import framing, handshake, primitives
+from pqfold_v2.oqs_backend import OqsBackend
+from pqfold_v2.session import DeepNotConfirmed, NodeConfig, PQFoldNode
+
+
+DRIVER = sys.argv.pop(1)
+PY_ADDR = b"python"
+CPP_ADDR = b"cpp"
+PY_ID = b"P"
+CPP_ID = b"C"
+FAST = 1
+STRICT = 2
+NLM = 8
+FORK_LOCKED = 7
+REJECTED = 2
+BUFFERED = 6
+NO_BINDING = 0xFFFFFFFF
+
+
+def hx(value):
+    return value.hex() if value else "-"
+
+
+class Driver:
+    def __init__(self):
+        self.proc = subprocess.Popen(
+            [DRIVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            text=True, encoding="ascii", bufsize=1
+        )
+
+    def call(self, command):
+        self.proc.stdin.write(command + "\n")
+        self.proc.stdin.flush()
+        line = self.proc.stdout.readline().strip()
+        if not line:
+            raise RuntimeError(f"driver exited: {self.proc.poll()} while handling {command.split()[0]}")
+        return line.split()
+
+    def ok(self, command):
+        response = self.call(command)
+        if response != ["OK"]:
+            raise AssertionError((command.split()[0], response))
+
+    def info(self):
+        fields = self.call("INFO")
+        if len(fields) != 9 or fields[0] != "INFO":
+            raise AssertionError(fields)
+        return tuple(map(int, fields[1:]))
+
+    def tx(self, now):
+        response = self.call(f"TX {now}")
+        if response == ["NO_DATA"]:
+            return None
+        if len(response) != 2 or response[0] != "CELL":
+            raise AssertionError(("TX", response))
+        cell = bytes.fromhex(response[1])
+        if len(cell) != 576:
+            raise AssertionError("wrong cell size")
+        return cell
+
+    def rx(self, cell, now):
+        response = self.call(f"RX {cell.hex()} {PY_ADDR.hex()} {now}")
+        if len(response) != 2 or response[0] != "STATUS":
+            raise AssertionError(("RX", response))
+        return int(response[1])
+
+    def send(self, data, now):
+        self.ok(f"SEND {hx(data)} {now}")
+
+    def recv(self):
+        response = self.call("RECV 65536")
+        if response == ["NO_DATA"]:
+            return b""
+        if len(response) != 2 or response[0] != "OK":
+            raise AssertionError(("RECV", response))
+        return bytes.fromhex(response[1]) if response[1] != "-" else b""
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.stdin.write("QUIT\n")
+            self.proc.stdin.flush()
+            self.proc.stdin.close()
+            status = self.proc.wait(timeout=10)
+        else:
+            status = self.proc.returncode
+        self.proc.stdout.close()
+        if status != 0:
+            raise RuntimeError(f"driver exit status {status}")
+
+
+class Link:
+    def __init__(self, backend, python_initiator, mode, *, driver, loss=0.0, seed=12345,
+                 python_nlm=False, cpp_nlm=False, cpp_fold=0, cpp_deep=4):
+        self.driver = driver
+        self.now = 60000
+        self.rng = random.Random(seed)
+        self.loss = loss
+        self.queue = []
+        self.serial = 0
+        self.sent = 0
+        self.dropped = 0
+        self.reordered = 0
+        self.last_delivered = {"cpp": 0, "python": 0}
+        self.delays = []
+        self.hello_retries = 0
+        self.offers = []
+        self.cts = []
+        self.selected = []
+        cpp_role = 2 if python_initiator else 1
+        flags = (FAST if mode == "FAST_START_1RTT" else STRICT) | (NLM if cpp_nlm else 0)
+        response = self.driver.call(f"CREATE {cpp_role} {flags:x} {CPP_ID.hex()} {cpp_deep} 16 {cpp_fold}")
+        if len(response) != 3 or response[0] != "OK":
+            raise AssertionError(("CREATE", response))
+        cpp_ed, cpp_mldsa = bytes.fromhex(response[1]), bytes.fromhex(response[2])
+        seed_bytes = bytes(range(32))
+        py_pk, py_sk = backend.mldsa_keypair()
+        identity = handshake.Identity(PY_ID, CPP_ID, seed_bytes, py_sk, cpp_ed, cpp_mldsa)
+        self.driver.ok(f"TRUST {PY_ID.hex()} {primitives.ed25519_public(seed_bytes).hex()} {py_pk.hex()}")
+        role = "initiator" if python_initiator else "responder"
+        self.py = PQFoldNode(NodeConfig(identity, role, mode, bytes([17]) * 32,
+                                        enable_nlm512=python_nlm), backend)
+        self.python_initiator = python_initiator
+        receive_offer = self.py.deep.receive_offer
+        receive_ct = self.py.deep.receive_ct
+        consume = self.py.deep.consume_selected
+
+        def watch_offer(payload):
+            result = receive_offer(payload)
+            self.offers.append(int.from_bytes(payload[:4], "big"))
+            return result
+
+        def watch_ct(payload):
+            result = receive_ct(payload)
+            self.cts.append(int.from_bytes(payload[:4], "big"))
+            return result
+
+        def watch_consume(local, remote):
+            result = consume(local, remote)
+            if result is not None:
+                self.selected.append(result)
+            return result
+
+        self.py.deep.receive_offer = watch_offer
+        self.py.deep.receive_ct = watch_ct
+        self.py.deep.consume_selected = watch_consume
+        if python_initiator:
+            self.py.connect(CPP_ADDR, self.now)
+        else:
+            self.driver.ok(f"CONNECT {PY_ADDR.hex()} {self.now}")
+
+    def enqueue(self, target, cell):
+        if len(cell) != 576:
+            raise AssertionError("not a 576-byte cell")
+        if cell[0] == 0x20 and cell[11] == 1:
+            self.hello_retries += 1
+        self.sent += 1
+        if self.loss and self.rng.random() < self.loss:
+            self.dropped += 1
+            return
+        delay = self.rng.randint(1, 8) if self.loss else 0
+        if self.loss:
+            self.delays.append(delay)
+        self.serial += 1
+        heapq.heappush(self.queue, (self.now + delay, self.serial, target, cell))
+
+    def deliver(self):
+        while self.queue and self.queue[0][0] <= self.now:
+            _, serial, target, cell = heapq.heappop(self.queue)
+            if serial < self.last_delivered[target]:
+                self.reordered += 1
+            self.last_delivered[target] = max(serial, self.last_delivered[target])
+            if target == "cpp":
+                status = self.driver.rx(cell, self.now)
+                if status == FORK_LOCKED:
+                    raise AssertionError("C++ falsely fork locked")
+            else:
+                status = self.py.rx_cell(cell, CPP_ADDR, self.now)
+                if status == "FORK_LOCKED":
+                    raise AssertionError("Python falsely fork locked")
+
+    def step(self):
+        self.deliver()
+        cell = self.py.tx_cell(self.now)
+        if cell is not None:
+            self.enqueue("cpp", cell)
+        cell = self.driver.tx(self.now)
+        if cell is not None:
+            self.enqueue("python", cell)
+        self.deliver()
+        self.now += 1
+
+    def until(self, condition, description, budget=9000):
+        end = self.now + budget
+        while self.now < end:
+            if condition():
+                return
+            self.step()
+        raise AssertionError(f"{description}: Python={self.py.info()}, C++={self.driver.info()}")
+
+    def handshake(self):
+        self.until(lambda: self.py.state == "ACTIVE" and self.driver.info()[0] == 1, "INIT")
+        if not self.hello_retries:
+            raise AssertionError("cookie retry not observed")
+
+    def fold(self, generation):
+        self.py.trigger_fold(self.now)
+        self.until(lambda: self.py.info()["generation"] == generation and self.driver.info()[1] == generation,
+                   f"fold {generation}")
+
+    def exchange(self, py_data, cpp_data):
+        self.py.send(py_data, self.now)
+        self.driver.send(cpp_data, self.now)
+        got_cpp = bytearray()
+        got_py = bytearray()
+
+        def received():
+            got_cpp.extend(self.driver.recv())
+            got_py.extend(self.py.recv())
+            if len(got_cpp) > len(py_data) or len(got_py) > len(cpp_data):
+                raise AssertionError("duplicate application delivery")
+            return len(got_cpp) == len(py_data) and len(got_py) == len(cpp_data)
+
+        self.until(received, "application exchange")
+        if bytes(got_cpp) != py_data or bytes(got_py) != cpp_data:
+            raise AssertionError("application data mismatch")
+
+    def deep_ready(self, deep_id):
+        self.until(lambda: self.py.deep.local_binding() == deep_id, "DeepKEM confirmation")
+
+
+class Interoperability(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.backend = OqsBackend()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.backend.close()
+
+    def make_link(self, *args, **kwargs):
+        driver = Driver()
+        self.addCleanup(driver.close)
+        return Link(self.backend, *args, driver=driver, **kwargs)
+
+    def test_python_initiator_fast_early_and_deep(self):
+        link = self.make_link(True, "FAST_START_1RTT")
+        early = b"early-before-confirm"
+        queued = False
+        buffered = False
+        for _ in range(4000):
+            if link.py.epoch is not None and not queued:
+                link.py.send(early, link.now)
+                queued = True
+            cell = link.py.tx_cell(link.now)
+            if cell:
+                if cell[0] == 0x20:
+                    link.enqueue("cpp", cell)
+                elif cell[0] == 0x22:
+                    buffered = link.driver.rx(cell, link.now) == BUFFERED
+            cell = link.driver.tx(link.now)
+            if cell:
+                link.enqueue("python", cell)
+            link.deliver()
+            link.now += 1
+            if buffered:
+                break
+        self.assertTrue(queued and buffered)
+        self.assertEqual(link.driver.info()[7], 1)
+        self.assertEqual(link.driver.recv(), b"")
+        link.handshake()
+        self.assertEqual(link.driver.recv(), early)
+        link.exchange(b"python-g0", b"cpp-g0")
+        self.assertFalse(link.py.info()["hs_a_cached"])
+        self.assertEqual(link.driver.info()[5], 0)
+        link.fold(1)
+        self.assertEqual(link.py.start_deep_offer(link.now), 1)
+        link.deep_ready(1)
+        self.assertIn(1, link.cts)
+        link.fold(2)
+        self.assertIn(1, link.selected)
+        link.exchange(b"python-g2", b"cpp-g2")
+
+    def test_cpp_initiator_strict_auto_fold_and_deep(self):
+        link = self.make_link(False, "STRICT_WAIT_ACK", cpp_fold=1, cpp_deep=1)
+        link.handshake()
+        link.py.send(b"python-g0", link.now)
+        link.driver.send(b"cpp-g0", link.now)
+        data, reverse = bytearray(), bytearray()
+
+        def received_and_folded():
+            data.extend(link.py.recv())
+            reverse.extend(link.driver.recv())
+            if len(data) > 6 or len(reverse) > 9:
+                raise AssertionError("duplicate g0 application data")
+            return (data == b"cpp-g0" and reverse == b"python-g0" and link.py.info()["generation"] == 1
+                    and link.driver.info()[1] == 1)
+
+        link.until(received_and_folded, "automatic fold")
+        link.until(lambda: 1 in link.offers, "C++ DeepOffer")
+
+        def cpp_deep_confirmed():
+            try:
+                return link.py.deep.selected(NO_BINDING, 1) is not None
+            except DeepNotConfirmed:
+                return False
+
+        link.until(cpp_deep_confirmed, "C++ DeepKEM confirmation")
+        link.fold(2)
+        self.assertIn(1, link.selected)
+        link.exchange(b"python-g2", b"cpp-g2")
+
+    def test_loss_and_reordering(self):
+        link = self.make_link(True, "FAST_START_1RTT", loss=0.2, seed=44021)
+        link.handshake()
+        link.exchange(b"loss-python-g0", b"loss-cpp-g0")
+        link.fold(1)
+        self.assertEqual(link.py.start_deep_offer(link.now), 1)
+        link.deep_ready(1)
+        self.assertIn(1, link.cts)
+        link.fold(2)
+        self.assertIn(1, link.selected)
+        link.exchange(b"loss-python-g2", b"loss-cpp-g2")
+        for _ in range(300):
+            link.step()
+        self.assertEqual(link.py.recv(), b"")
+        self.assertEqual(link.driver.recv(), b"")
+        self.assertGreater(link.dropped, 0)
+        self.assertGreater(link.reordered, 0)
+        self.assertTrue(all(1 <= delay <= 8 for delay in link.delays))
+
+    def test_python_snapshot_fork(self):
+        link = self.make_link(True, "FAST_START_1RTT")
+        for _ in range(4000):
+            cell = link.py.tx_cell(link.now)
+            if cell:
+                self.assertNotEqual(link.driver.rx(cell, link.now), FORK_LOCKED)
+            if link.driver.info()[0] == 1:
+                break
+            cell = link.driver.tx(link.now)
+            if cell:
+                if cell[0] == 0x20 and cell[11] == 1:
+                    link.hello_retries += 1
+                self.assertNotEqual(link.py.rx_cell(cell, CPP_ADDR, link.now), "FORK_LOCKED")
+            link.now += 1
+        self.assertEqual(link.driver.info()[0], 1)
+        self.assertEqual(link.py.state, "INIT")
+        clone = link.py.clone_for_test()
+        link.py.send(b"x" * 453, link.now)
+        clone.send(b"alternate", link.now)
+        peer_ack = link.driver.tx(link.now)
+        self.assertIsNotNone(peer_ack)
+        self.assertNotEqual(link.py.rx_cell(peer_ack, CPP_ADDR, link.now), "REJECTED")
+        self.assertNotEqual(clone.rx_cell(peer_ack, CPP_ADDR, link.now), "REJECTED")
+        self.assertEqual(link.py.state, "ACTIVE")
+        self.assertEqual(clone.state, "ACTIVE")
+        self.assertIsNotNone(link.py.tx_cell(link.now))
+        self.assertIsNotNone(clone.tx_cell(link.now))
+        first = link.py.tx_cell(link.now)
+        second = link.py.tx_cell(link.now)
+        alternate = clone.tx_cell(link.now)
+        self.assertTrue(first and second and alternate and first != alternate)
+        seq = lambda cell: framing.open_cell(link.py.epoch.tx_key, cell, link.py.h0, PY_ID, CPP_ID)["c0_seq"]
+        self.assertEqual((seq(first), seq(second), seq(alternate)), (1, 2, 1))
+        self.assertEqual(link.driver.rx(second, link.now), 0)
+        self.assertEqual(link.driver.rx(alternate, link.now), FORK_LOCKED)
+        self.assertEqual(link.driver.info()[0], 2)
+        self.assertEqual(link.driver.call(f"SEND 01 {link.now}"), ["ERR", str(FORK_LOCKED)])
+        self.assertEqual(link.driver.call(f"TX {link.now}"), ["ERR", str(FORK_LOCKED)])
+
+    def test_nlm_opt_in_and_mismatch(self):
+        link = self.make_link(True, "STRICT_WAIT_ACK", python_nlm=True, cpp_nlm=True)
+        link.handshake()
+        link.fold(1)
+        link.fold(2)
+        link.exchange(b"nlm-python", b"nlm-cpp")
+        mismatch = self.make_link(True, "STRICT_WAIT_ACK", python_nlm=True, cpp_nlm=False)
+        mismatch.handshake()
+        mismatch.fold(1)
+        mismatch.py.send(b"must-not-decrypt", mismatch.now)
+        rejected = False
+        for _ in range(2000):
+            cell = mismatch.py.tx_cell(mismatch.now)
+            if cell and cell[0] == 0x22 and int.from_bytes(cell[2:6], "big") == 1:
+                inner = framing.open_cell(mismatch.py.epoch.tx_key, cell, mismatch.py.h0, PY_ID, CPP_ID)
+                if inner["kind"] == 1:
+                    rejected |= mismatch.driver.rx(cell, mismatch.now) == REJECTED
+            cell = mismatch.driver.tx(mismatch.now)
+            if cell:
+                mismatch.py.rx_cell(cell, CPP_ADDR, mismatch.now)
+            mismatch.now += 1
+            if rejected:
+                break
+        self.assertTrue(rejected, "mismatched NLM C0 was not rejected")
+        self.assertNotEqual(mismatch.driver.info()[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,823 @@
+#!/usr/bin/env python3
+"""Run the S2B single-stream comparison, or an isolated container worker."""
+
+import argparse
+import ctypes
+import hashlib
+import json
+import os
+import re
+import selectors
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+import uuid
+from pathlib import Path
+from statistics import median
+
+SIZE = 65536
+LIMIT = 90
+CLIENT = "172.30.1.2"
+SERVER = "172.30.2.2"
+ROUTER_A = "172.30.1.254"
+ROUTER_B = "172.30.2.254"
+UDP_PORT = 40100
+TCP_PORT = 30100
+STORE = Path("/run/pqfold-store")
+WORKER = "/opt/bench/bench.py"
+GROUP = "p521_mlkem1024"
+DATA = hashlib.shake_256(b"PQ-Fold S2B-2 deterministic stream").digest(SIZE)
+DIGEST = hashlib.sha256(DATA).hexdigest()
+ACK = ("OK:" + DIGEST + "\n").encode("ascii")
+PROFILES = {
+    "loss_0": ["delay", "10ms"],
+    "loss_15": ["delay", "10ms", "loss", "random", "15%"],
+    "loss_30": ["delay", "10ms", "loss", "random", "30%"],
+    "gemodel": ["delay", "10ms", "loss", "gemodel", "5%", "25%", "90%", "10%"],
+}
+
+
+def remaining(deadline):
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError("90-second trial deadline exceeded")
+    return seconds
+
+
+def read_exact_socket(sock, length, deadline):
+    data = bytearray()
+    while len(data) < length:
+        sock.settimeout(remaining(deadline))
+        chunk = sock.recv(length - len(data))
+        if not chunk:
+            raise RuntimeError(f"TCP EOF after {len(data)}/{length} bytes")
+        data.extend(chunk)
+    return bytes(data)
+
+
+def pipe_io(fd, *, data=None, length=None, deadline):
+    os.set_blocking(fd, False)
+    result = bytearray()
+    offset = 0
+    with selectors.DefaultSelector() as selector:
+        selector.register(fd, selectors.EVENT_WRITE if data is not None else selectors.EVENT_READ)
+        while offset < len(data) if data is not None else len(result) < length:
+            if not selector.select(remaining(deadline)):
+                raise TimeoutError("TLS pipe timed out")
+            try:
+                if data is not None:
+                    offset += os.write(fd, data[offset:offset + 16384])
+                else:
+                    chunk = os.read(fd, min(16384, length - len(result)))
+                    if not chunk:
+                        raise RuntimeError(f"TLS EOF after {len(result)}/{length} bytes")
+                    result.extend(chunk)
+            except BlockingIOError:
+                continue
+    return bytes(result)
+
+
+def terminate(proc):
+    if proc is None:
+        return
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=3)
+    for pipe in (proc.stdin, proc.stdout):
+        if pipe is not None:
+            pipe.close()
+
+
+def read_log(file):
+    file.flush()
+    file.seek(0)
+    return file.read().decode("utf-8", errors="replace")
+
+
+def max_generation(stderr):
+    generations = []
+    for line in stderr.splitlines():
+        if line.startswith("{"):
+            try:
+                record = json.loads(line)
+                if isinstance(record.get("gen"), int):
+                    generations.append(record["gen"])
+            except (json.JSONDecodeError, AttributeError):
+                continue
+    return max(generations) if generations else None
+
+
+def prepare(config):
+    STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    library = ctypes.CDLL("/opt/liboqs/lib/liboqs.so")
+    library.OQS_SIG_new.argtypes = [ctypes.c_char_p]
+    library.OQS_SIG_new.restype = ctypes.c_void_p
+    library.OQS_SIG_keypair.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(ctypes.c_ubyte), ctypes.POINTER(ctypes.c_ubyte)
+    ]
+    library.OQS_SIG_keypair.restype = ctypes.c_int
+    library.OQS_SIG_free.argtypes = [ctypes.c_void_p]
+    signature = library.OQS_SIG_new(b"ML-DSA-87")
+    if not signature:
+        raise RuntimeError("liboqs ML-DSA-87 is unavailable")
+    public = (ctypes.c_ubyte * 2592)()
+    private = (ctypes.c_ubyte * 4896)()
+    try:
+        if library.OQS_SIG_keypair(signature, public, private) != 0:
+            raise RuntimeError("ML-DSA-87 key generation failed")
+        fd = os.open(STORE / "identity.key", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as file:
+            file.write(b"PQFKEY01" + os.urandom(32) + bytes(public) + bytes(private))
+    finally:
+        ctypes.memset(private, 0, ctypes.sizeof(private))
+        library.OQS_SIG_free(signature)
+    identity = subprocess.run(
+        ["pqfold_tunnel", "--print-identity", "--key-file", str(STORE / "identity.key")],
+        capture_output=True, text=True, check=True, timeout=30
+    )
+    fields = dict(line.split("=", 1) for line in identity.stdout.splitlines())
+    if not re.fullmatch(r"[0-9a-f]{64}", fields.get("ed_pk", "")):
+        raise RuntimeError("invalid Ed25519 public key")
+    if not re.fullmatch(r"[0-9a-f]{5184}", fields.get("mldsa_pk", "")):
+        raise RuntimeError("invalid ML-DSA public key")
+    if config["role"] == "server":
+        subprocess.run([
+            "openssl", "req", "-x509", "-newkey", "ec",
+            "-pkeyopt", "ec_paramgen_curve:secp384r1", "-nodes",
+            "-subj", "/CN=localhost", "-keyout", str(STORE / "tls.key"),
+            "-out", str(STORE / "tls.crt"), "-days", "1",
+        ], check=True, capture_output=True, timeout=30)
+        fields["certificate"] = (STORE / "tls.crt").read_text(encoding="ascii")
+    fields["openssl"] = subprocess.check_output(["openssl", "version"], text=True).strip()
+    fields["providers"] = subprocess.check_output(
+        ["openssl", "list", "-providers", "-provider", "default", "-provider", "oqsprovider"],
+        text=True,
+    )
+    return fields
+
+
+def tunnel_command(config, role):
+    peer = config["peer"]
+    store_dir = Path("/tmp") if config["store_fs"] == "overlayfs" else STORE
+    counter = store_dir / (config["token"] + ".counter")
+    if counter.exists():
+        raise RuntimeError("counter already exists; refusing to reuse it")
+    common = [
+        "--peer-ed", peer["ed_pk"], "--peer-mldsa", peer["mldsa_pk"],
+        "--key-file", str(STORE / "identity.key"), "--store", str(counter),
+        "--store-key", os.urandom(32).hex(), "--allow-roaming",
+        "--fold-interval", str(config["fold"]), "--stats-ms", "50",
+    ]
+    if role == "server":
+        command = ["pqfold_tunnel", "--server", "0.0.0.0", str(UDP_PORT), *common]
+        mode = ["--tcp-connect", f"127.0.0.1:{TCP_PORT}"]
+    else:
+        command = ["pqfold_tunnel", "--client", config.get("relay_host", SERVER),
+                   str(config.get("relay_port", UDP_PORT)), *common]
+        mode = ["--tcp-listen", f"127.0.0.1:{TCP_PORT}"]
+    return command + (["--tun", "tun0"] if config.get("scenario") == "tun" else mode)
+
+
+def stats_samples(text):
+    samples = []
+    for line in text.splitlines():
+        if line.startswith("{"):
+            try:
+                record = json.loads(line)
+                if isinstance(record, dict):
+                    samples.append(record)
+            except json.JSONDecodeError:
+                continue
+    return samples
+
+
+def timing(stderr, started, elapsed):
+    active = next((sample["ts_ms"] for sample in stats_samples(stderr)
+                   if sample.get("state") == 1 and isinstance(sample.get("ts_ms"), int)),
+                  None)
+    if active is None or elapsed is None:
+        return None, None
+    init = round(active - started * 1000, 2)
+    if init < 0 or init > elapsed:
+        return None, None
+    return init, round(elapsed - init, 2)
+
+
+class RoamingRelay:
+    def __init__(self):
+        self.front = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.front.bind(("127.0.0.1", 0))
+        self.back = self.new_back()
+        self.old_port = self.back.getsockname()[1]
+        self.new_port = None
+        self.responses_after_switch = 0
+        self.switch_requested = threading.Event()
+        self.switched = threading.Event()
+        self.stop_requested = threading.Event()
+        self.error = None
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    @staticmethod
+    def new_back():
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.bind((CLIENT, 0))
+        sock.connect((SERVER, UDP_PORT))
+        return sock
+
+    def run(self):
+        client = None
+        try:
+            while not self.stop_requested.is_set():
+                if self.switch_requested.is_set() and not self.switched.is_set():
+                    new_back = self.new_back()
+                    self.new_port = new_back.getsockname()[1]
+                    self.back.close()
+                    self.back = new_back
+                    self.switched.set()
+                with selectors.DefaultSelector() as selector:
+                    selector.register(self.front, selectors.EVENT_READ, "front")
+                    selector.register(self.back, selectors.EVENT_READ, "back")
+                    for key, _ in selector.select(0.02):
+                        if key.data == "front":
+                            data, client = self.front.recvfrom(65535)
+                            self.back.send(data)
+                        elif client is not None:
+                            data = self.back.recv(65535)
+                            self.front.sendto(data, client)
+                            if self.switched.is_set():
+                                self.responses_after_switch += 1
+        except OSError as exc:
+            self.error = str(exc)
+            self.switched.set()
+
+    def switch(self, deadline):
+        self.switch_requested.set()
+        if not self.switched.wait(remaining(deadline)):
+            raise TimeoutError("UDP relay port switch timed out")
+        if self.error or self.new_port == self.old_port:
+            raise RuntimeError(f"UDP relay switch failed: {self.error}")
+
+    def close(self):
+        self.stop_requested.set()
+        self.thread.join(timeout=2)
+        self.front.close()
+        self.back.close()
+        if self.thread.is_alive():
+            raise RuntimeError("UDP relay did not stop")
+
+
+def wait_active(proc, log, deadline):
+    while True:
+        if proc.poll() is not None:
+            raise RuntimeError(f"tunnel exited with status {proc.returncode}")
+        text = os.pread(log.fileno(), os.fstat(log.fileno()).st_size, 0).decode(
+            "utf-8", errors="replace")
+        if any(s.get("state") == 1 for s in stats_samples(text)):
+            return
+        time.sleep(min(0.05, remaining(deadline)))
+
+
+def tun_trial(config):
+    role = config["role"]
+    deadline = time.monotonic() + LIMIT
+    proc = None
+    listener = None
+    conn = None
+    result = {"status": "ERROR", "sha256_ok": False}
+    payload = DATA[:8192]
+    with tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as out:
+        try:
+            proc = subprocess.Popen(tunnel_command(config, role), stdin=subprocess.DEVNULL,
+                                    stdout=out, stderr=err, start_new_session=True)
+            while True:
+                if proc.poll() is not None:
+                    raise RuntimeError(f"tunnel exited with status {proc.returncode}")
+                check = subprocess.run(["ip", "link", "show", "dev", "tun0"],
+                                       capture_output=True)
+                if check.returncode == 0:
+                    break
+                time.sleep(min(0.05, remaining(deadline)))
+            address = "10.200.0.1/24" if role == "client" else "10.200.0.2/24"
+            subprocess.run(["ip", "addr", "replace", address, "dev", "tun0"], check=True)
+            subprocess.run(["ip", "link", "set", "dev", "tun0", "mtu", "1200", "up"],
+                           check=True)
+            if role == "server":
+                listener = socket.socket()
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                listener.bind(("10.200.0.2", TCP_PORT))
+                listener.listen(1)
+            wait_active(proc, err, deadline)
+            if role == "server":
+                listener.settimeout(remaining(deadline))
+                conn, _ = listener.accept()
+                received = read_exact_socket(conn, len(payload), deadline)
+                digest = hashlib.sha256(received).hexdigest()
+                conn.sendall(("OK:" + digest + "\n").encode())
+                result["sha256_ok"] = received == payload
+                time.sleep(min(2, remaining(deadline)))
+            else:
+                ping = subprocess.run(["ping", "-c", "3", "-W", "3", "10.200.0.2"],
+                                      capture_output=True, text=True,
+                                      timeout=remaining(deadline))
+                result["ping"] = ping.stdout + ping.stderr
+                if ping.returncode:
+                    raise RuntimeError(f"TUN ping failed: {ping.returncode}")
+                conn = socket.create_connection(("10.200.0.2", TCP_PORT),
+                                                timeout=remaining(deadline))
+                conn.settimeout(remaining(deadline))
+                conn.sendall(payload)
+                response = read_exact_socket(conn, len(ACK), deadline)
+                result["sha256_ok"] = response == (
+                    "OK:" + hashlib.sha256(payload).hexdigest() + "\n").encode()
+            if not result["sha256_ok"]:
+                raise RuntimeError("TUN SHA-256 mismatch")
+            result["status"] = "PASS"
+        except (OSError, RuntimeError, subprocess.SubprocessError, TimeoutError) as exc:
+            result["status"] = "TIMEOUT" if isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)) else "ERROR"
+            result["error"] = str(exc)
+        finally:
+            if conn is not None:
+                conn.close()
+            if listener is not None:
+                listener.close()
+            terminate(proc)
+            result["stderr"] = read_log(err)
+            if "PQ-Fold status" in result["stderr"] or "FORK_LOCKED" in result["stderr"]:
+                result["status"] = "ERROR"
+                result["error"] = "PQ-Fold reported an error; see stderr"
+    return result
+
+
+def tls_command(role):
+    common = ["-tls1_3", "-groups", GROUP, "-provider", "default", "-provider", "oqsprovider"]
+    if role == "server":
+        return ["openssl", "s_server", "-accept", f"{SERVER}:{TCP_PORT}", "-quiet",
+                "-cert", str(STORE / "tls.crt"), "-key", str(STORE / "tls.key"), *common]
+    return ["openssl", "s_client", "-connect", f"{SERVER}:{TCP_PORT}", "-quiet", "-brief",
+            "-servername", "localhost", "-verify_hostname", "localhost", "-verify_return_error",
+            "-CAfile", str(STORE / "tls.crt"), *common]
+
+
+def trial(config):
+    role = config["role"]
+    is_tls = config["kind"] == "pq_tls"
+    scenario = config.get("scenario")
+    started = time.monotonic()
+    deadline = started + LIMIT
+    result = {"status": "ERROR", "sha256_ok": False, "elapsed_ms": None,
+              "max_gen": None, "stderr": ""}
+    proc = None
+    listener = None
+    conn = None
+    relay = None
+    with tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as out:
+        try:
+            if scenario == "roaming" and role == "client":
+                relay = RoamingRelay()
+                config = {**config, "relay_host": "127.0.0.1",
+                          "relay_port": relay.front.getsockname()[1]}
+            if is_tls and role == "client":
+                (STORE / "tls.crt").write_text(config["certificate"], encoding="ascii")
+            if not is_tls and role == "server":
+                listener = socket.socket()
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                listener.bind(("127.0.0.1", TCP_PORT))
+                listener.listen(1)
+            cmd = tls_command(role) if is_tls else tunnel_command(config, role)
+            proc = subprocess.Popen(
+                cmd, stdin=subprocess.PIPE if is_tls else subprocess.DEVNULL,
+                stdout=subprocess.PIPE if is_tls else out, stderr=err,
+                start_new_session=True,
+            )
+            if is_tls:
+                if role == "server":
+                    payload = pipe_io(proc.stdout.fileno(), length=SIZE, deadline=deadline)
+                    digest = hashlib.sha256(payload).hexdigest()
+                    pipe_io(proc.stdin.fileno(), data=("OK:" + digest + "\n").encode(),
+                            deadline=deadline)
+                    result["sha256_ok"] = digest == DIGEST
+                    try:
+                        proc.wait(timeout=min(remaining(deadline), 5))
+                    except subprocess.TimeoutExpired:
+                        pass
+                else:
+                    pipe_io(proc.stdin.fileno(), data=DATA, deadline=deadline)
+                    response = pipe_io(proc.stdout.fileno(), length=len(ACK), deadline=deadline)
+                    result["sha256_ok"] = response == ACK
+            elif role == "server":
+                listener.settimeout(remaining(deadline))
+                conn, _ = listener.accept()
+                if scenario == "roaming":
+                    first = read_exact_socket(conn, 16384, deadline)
+                    conn.sendall(b"GO\n")
+                    payload = first + read_exact_socket(conn, SIZE - len(first), deadline)
+                    digest = hashlib.sha256(payload).hexdigest()
+                    conn.sendall(("OK:" + digest + "\n").encode())
+                    result["sha256_ok"] = digest == DIGEST
+                else:
+                    count = 3 if scenario == "rollback" else 1
+                    result["sha256_ok"] = True
+                    for _ in range(count):
+                        payload = read_exact_socket(conn, SIZE, deadline)
+                        digest = hashlib.sha256(payload).hexdigest()
+                        conn.settimeout(remaining(deadline))
+                        conn.sendall(("OK:" + digest + "\n").encode())
+                        result["sha256_ok"] &= digest == DIGEST
+                conn.settimeout(remaining(deadline))
+                if conn.recv(1) != b"":
+                    raise RuntimeError("unexpected data after SHA-256 response")
+            else:
+                while conn is None:
+                    if proc.poll() is not None:
+                        raise RuntimeError(f"tunnel exited with status {proc.returncode}")
+                    try:
+                        conn = socket.create_connection(("127.0.0.1", TCP_PORT),
+                                                        timeout=min(remaining(deadline), 1))
+                    except (ConnectionRefusedError, socket.timeout):
+                        time.sleep(min(0.1, remaining(deadline)))
+                if scenario == "roaming":
+                    conn.settimeout(remaining(deadline))
+                    conn.sendall(DATA[:16384])
+                    if read_exact_socket(conn, 3, deadline) != b"GO\n":
+                        raise RuntimeError("roaming pre-switch acknowledgement mismatch")
+                    relay.switch(deadline)
+                    conn.settimeout(remaining(deadline))
+                    conn.sendall(DATA[16384:])
+                    result["sha256_ok"] = read_exact_socket(conn, len(ACK), deadline) == ACK
+                    result["roaming"] = {"old_port": relay.old_port, "new_port": relay.new_port,
+                                         "responses_new_port": relay.responses_after_switch}
+                    result["roamed"] = relay.responses_after_switch > 0
+                    if not result["roamed"]:
+                        raise RuntimeError("no server response received on new UDP port")
+                elif scenario == "rollback":
+                    counter = STORE / (config["token"] + ".counter")
+                    for index in range(3):
+                        conn.settimeout(remaining(deadline))
+                        conn.sendall(DATA)
+                        response = read_exact_socket(conn, len(ACK), deadline)
+                        if response != ACK:
+                            raise RuntimeError("rollback-stage SHA-256 mismatch")
+                        if index == 0:
+                            old = counter.read_bytes()
+                        elif index == 1:
+                            advanced = counter.read_bytes()
+                            if old == advanced:
+                                raise RuntimeError("counter did not advance")
+                            replacement = counter.with_suffix(".rollback")
+                            replacement.write_bytes(old)
+                            os.replace(replacement, counter)
+                            result["rollback"] = {
+                                "old_sha256": hashlib.sha256(old).hexdigest(),
+                                "advanced_sha256": hashlib.sha256(advanced).hexdigest(),
+                                "restored_old": counter.read_bytes() == old,
+                            }
+                    result["sha256_ok"] = True
+                    result["rollback"]["third_transfer_sha256_ok"] = True
+                    result["rollback"]["fail_closed"] = False
+                else:
+                    conn.settimeout(remaining(deadline))
+                    conn.sendall(DATA)
+                    response = read_exact_socket(conn, len(ACK), deadline)
+                    result["sha256_ok"] = response == ACK
+            result["status"] = "PASS" if result["sha256_ok"] else "ERROR"
+            if scenario == "rollback" and role == "client":
+                result["status"] = "ERROR"
+                result["error"] = "valid older counter was restored and another transfer succeeded"
+            if not result["sha256_ok"]:
+                result["error"] = "SHA-256 confirmation mismatch"
+            if role == "client":
+                result["elapsed_ms"] = round((time.monotonic() - started) * 1000, 2)
+                if not is_tls and result["sha256_ok"]:
+                    try:
+                        conn.shutdown(socket.SHUT_WR)
+                    except OSError as exc:
+                        result["shutdown_error"] = str(exc)
+                    conn.close()
+                    conn = None
+                    time.sleep(min(5, remaining(deadline)))
+        except (TimeoutError, socket.timeout, subprocess.TimeoutExpired) as exc:
+            result["status"] = "TIMEOUT"
+            result["error"] = str(exc)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            result["error"] = f"{type(exc).__name__}: {exc}"
+        finally:
+            if result["elapsed_ms"] is None:
+                result["elapsed_ms"] = round((time.monotonic() - started) * 1000, 2)
+            if conn is not None:
+                conn.close()
+            if listener is not None:
+                listener.close()
+            terminate(proc)
+            result["stderr"] = read_log(err)
+            result["max_gen"] = max_generation(result["stderr"])
+            if role == "client" and not is_tls:
+                result["init_ms"], result["transfer_ms"] = timing(
+                    result["stderr"], started, result["elapsed_ms"])
+            if relay is not None:
+                relay.close()
+            if "PQ-Fold status" in result["stderr"] or "FORK_LOCKED" in result["stderr"]:
+                result["status"] = "ERROR"
+                result["error"] = "PQ-Fold reported an error; see stderr"
+    return result
+
+
+def worker(mode):
+    config = json.load(sys.stdin)
+    if mode == "prepare":
+        return prepare(config)
+    if mode == "stop":
+        path = STORE / (config["token"] + ".pid")
+        if path.exists():
+            pid = int(path.read_text(encoding="ascii"))
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        return {"stopped": True}
+    path = STORE / (config["token"] + ".pid")
+    path.write_text(str(os.getpid()), encoding="ascii")
+
+    def interrupted(_signum, _frame):
+        raise InterruptedError("worker stopped by orchestrator")
+
+    signal.signal(signal.SIGTERM, interrupted)
+    try:
+        return tun_trial(config) if config.get("scenario") == "tun" else trial(config)
+    finally:
+        path.unlink(missing_ok=True)
+
+
+class Bench:
+    def __init__(self):
+        self.project = "pqfold-s2b-" + uuid.uuid4().hex[:12]
+        self.compose = ["docker", "compose", "-p", self.project, "-f",
+                        str(Path(__file__).with_name("docker-compose.yml"))]
+        self.records = []
+        self.resilience = []
+        self.qdiscs = {}
+        self.image_id = None
+
+    def run(self, *args, timeout=120, input_text=None):
+        return subprocess.run([*self.compose, *args], input=input_text, text=True,
+                              capture_output=True, check=True, timeout=timeout)
+
+    def exec(self, service, *args, timeout=120, input_text=None):
+        return self.run("exec", "-T", service, *args, timeout=timeout, input_text=input_text)
+
+    def worker(self, service, mode, config, timeout=120):
+        result = self.exec(service, "python3", WORKER, "--worker", mode,
+                           input_text=json.dumps(config), timeout=timeout)
+        return json.loads(result.stdout)
+
+    def launch_server(self, config):
+        command = [*self.compose, "exec", "-T", "server", "python3", WORKER,
+                   "--worker", "trial"]
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+        proc.stdin.write(json.dumps(config))
+        proc.stdin.close()
+        proc.stdin = None
+        return proc
+
+    def stop_worker(self, service, token):
+        return self.worker(service, "stop", {"token": token}, timeout=15)
+
+    def setup(self):
+        self.run("up", "-d", "--build", timeout=900)
+        self.image_id = subprocess.check_output(
+            ["docker", "image", "inspect", "pqfold-s2b:local", "--format", "{{.Id}}"],
+            text=True,
+        ).strip()
+        self.exec("client", "ip", "route", "replace", "172.30.2.0/24", "via", ROUTER_A)
+        self.exec("server", "ip", "route", "replace", "172.30.1.0/24", "via", ROUTER_B)
+        self.exec("client", "ping", "-c", "1", "-W", "3", SERVER, timeout=10)
+        addr = json.loads(self.exec("router", "ip", "-j", "addr", "show").stdout)
+        interfaces = {}
+        for item in addr:
+            for entry in item.get("addr_info", []):
+                if entry.get("local") in (ROUTER_A, ROUTER_B):
+                    interfaces[entry["local"]] = item["ifname"]
+        if set(interfaces) != {ROUTER_A, ROUTER_B} or len(set(interfaces.values())) != 2:
+            raise RuntimeError(f"cannot identify router interfaces: {interfaces}")
+        self.interfaces = interfaces
+        self.client = self.worker("client", "prepare", {"role": "client"})
+        self.server = self.worker("server", "prepare", {"role": "server"})
+        self.kernel = self.exec("router", "uname", "-r").stdout.strip()
+        self.filesystems = {}
+        for service in ("client", "server"):
+            self.filesystems[service] = {
+                path: self.exec(service, "stat", "-f", "-c", "%T", path).stdout.strip()
+                for path in ("/run/pqfold-store", "/tmp")
+            }
+            if self.filesystems[service] != {
+                "/run/pqfold-store": "tmpfs", "/tmp": "overlayfs"
+            }:
+                raise RuntimeError(f"unexpected filesystems on {service}: "
+                                   f"{self.filesystems[service]}")
+        print(self.server["openssl"], flush=True)
+        print(self.server["providers"].strip(), flush=True)
+        print("Filesystems:", json.dumps(self.filesystems), flush=True)
+
+    def set_profile(self, name):
+        outputs = {}
+        for ip, interface in self.interfaces.items():
+            self.exec("router", "tc", "qdisc", "replace", "dev", interface,
+                      "root", "netem", *PROFILES[name])
+            outputs[ip] = self.exec("router", "tc", "qdisc", "show", "dev", interface).stdout.strip()
+            print(f"{name} {interface} ({ip}): {outputs[ip]}", flush=True)
+        self.qdiscs[name] = outputs
+
+    def run_trial(self, profile, kind, scenario=None):
+        token = "s2b" + uuid.uuid4().hex
+        is_tls = kind == "pq_tls"
+        config = {
+            "token": token, "kind": kind, "fold": 20 if kind == "pqfold_f20" else 0,
+            "store_fs": "overlayfs" if kind == "pqfold_f0_overlayfs" else "tmpfs",
+            "scenario": scenario,
+        }
+        server_config = {**config, "role": "server", "peer": self.client}
+        client_config = {**config, "role": "client", "peer": self.server,
+                         "certificate": self.server["certificate"]}
+        server = self.launch_server(server_config)
+        client_result = None
+        server_result = None
+        try:
+            time.sleep(0.5)
+            if server.poll() is not None:
+                raise RuntimeError("server worker exited before trial")
+            client_result = self.worker("client", "trial", client_config, timeout=LIMIT + 15)
+        except (subprocess.SubprocessError, OSError, RuntimeError, ValueError) as exc:
+            client_result = {"status": "TIMEOUT" if isinstance(exc, subprocess.TimeoutExpired)
+                             else "ERROR", "error": str(exc), "sha256_ok": False,
+                             "elapsed_ms": None, "max_gen": None, "stderr": ""}
+        finally:
+            if client_result["status"] != "PASS":
+                self.stop_worker("client", token)
+                self.stop_worker("server", token)
+            try:
+                stdout, stderr = server.communicate(timeout=20)
+                if server.returncode != 0:
+                    raise RuntimeError(f"server worker exit {server.returncode}: {stderr}")
+                server_result = json.loads(stdout)
+            except (subprocess.TimeoutExpired, ValueError, RuntimeError) as exc:
+                self.stop_worker("server", token)
+                try:
+                    stdout, stderr = server.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    stdout, stderr = server.communicate()
+                try:
+                    worker_result = json.loads(stdout)
+                except (ValueError, TypeError):
+                    worker_result = {}
+                server_result = {"status": "ERROR", "error": str(exc),
+                                 "stderr": worker_result.get("stderr", "") + stderr,
+                                 "stdout": stdout, "sha256_ok": False}
+        passed = client_result["status"] == server_result["status"] == "PASS"
+        if passed and not is_tls and not scenario and client_result.get("init_ms") is None:
+            passed = False
+            client_result["status"] = "ERROR"
+            client_result["error"] = "no ACTIVE sample before transfer completion"
+        cancelled_server = "worker stopped by orchestrator" in server_result.get("error", "")
+        status = "PASS" if passed else (
+            "TIMEOUT" if client_result["status"] == "TIMEOUT" and cancelled_server
+            else "ERROR" if "ERROR" in (client_result["status"], server_result["status"])
+            else "TIMEOUT"
+        )
+        elapsed = client_result.get("elapsed_ms")
+        item = {
+            "profile": kind, "loss_profile": profile, "status": status,
+            "completion": passed, "elapsed_ms": elapsed,
+            "init_ms": client_result.get("init_ms"),
+            "transfer_ms": client_result.get("transfer_ms"),
+            "goodput_kbps": round((SIZE * 8 / 1000) / (elapsed / 1000), 2)
+            if passed and elapsed else None,
+            "goodput_kib_s": round((SIZE / 1024) / (elapsed / 1000), 2)
+            if passed and elapsed else None,
+            "sha256_ok": bool(client_result.get("sha256_ok") and
+                              server_result.get("sha256_ok")),
+            "store_fs": None if is_tls else config["store_fs"],
+            "scenario": scenario, "roamed": client_result.get("roamed", False),
+            "max_gen": max((n for n in (client_result.get("max_gen"),
+                                        server_result.get("max_gen")) if n is not None),
+                           default=None),
+            "max_gen_basis": "largest 50 ms statistics sample" if not is_tls else None,
+            "tls_group": GROUP if is_tls else None,
+            "tls_signature": "ECDSA secp384r1" if is_tls else None,
+            "client": client_result, "server": server_result,
+        }
+        (self.resilience if scenario else self.records).append(item)
+        print(json.dumps({k: v for k, v in item.items() if k not in ("client", "server")}),
+              flush=True)
+        if not passed:
+            for name, result in (("CLIENT", client_result), ("SERVER", server_result)):
+                print(f"{name}: {result.get('status')}: {result.get('error', '')}",
+                      file=sys.stderr, flush=True)
+                print("\n".join(result.get("stderr", "").splitlines()[-12:]),
+                      file=sys.stderr, flush=True)
+        return item
+
+    def cleanup(self):
+        self.run("down", "-v", "--remove-orphans", timeout=120)
+        if self.image_id:
+            current = subprocess.run(
+                ["docker", "image", "inspect", "pqfold-s2b:local", "--format", "{{.Id}}"],
+                capture_output=True, text=True,
+            )
+            if current.returncode == 0:
+                if current.stdout.strip() != self.image_id:
+                    raise RuntimeError("image tag changed; refusing to remove another image")
+                subprocess.run(["docker", "image", "rm", "pqfold-s2b:local"],
+                               check=True, capture_output=True, text=True)
+
+
+def print_table(records):
+    def cell(items):
+        if not items:
+            return "not run"
+        successful = [item for item in items if item["status"] == "PASS"]
+        if not successful:
+            return f"0/{len(items)} PASS"
+        times = [item["elapsed_ms"] for item in successful]
+        text = (f'{len(successful)}/{len(items)} PASS; {median(times):.2f} '
+                f'[{min(times):.2f}..{max(times):.2f}] ms')
+        init = [item["init_ms"] for item in successful if item["init_ms"] is not None]
+        transfer = [item["transfer_ms"] for item in successful if item["transfer_ms"] is not None]
+        if len(init) == len(successful):
+            text += f'; INIT/transfer {median(init):.2f}/{median(transfer):.2f} ms'
+        return text
+
+    kinds = ("pqfold_f0", "pqfold_f20", "pq_tls")
+    print("| loss | PQ-Fold f0 tmpfs | PQ-Fold f20 tmpfs | PQ-TLS ECDSA |")
+    print("|---|---|---|---|")
+    for profile in PROFILES:
+        row = [[r for r in records if r["loss_profile"] == profile
+                and r["profile"] == kind] for kind in kinds]
+        print("| " + profile + " | " + " | ".join(cell(item) for item in row) + " |")
+    overlay = [r for r in records if r["profile"] == "pqfold_f0_overlayfs"]
+    if overlay:
+        print("loss_0 /tmp overlayfs: " + cell(overlay))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--worker", choices=["prepare", "trial", "stop"])
+    parser.add_argument("--smoke", action="store_true", help="run one loss_0 trial per profile")
+    args = parser.parse_args()
+    if args.worker:
+        try:
+            print(json.dumps(worker(args.worker)))
+        except Exception:
+            traceback.print_exc()
+            return 1
+        return 0
+    image = subprocess.run(["docker", "image", "inspect", "pqfold-s2b:local"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if image.returncode == 0:
+        raise RuntimeError("pqfold-s2b:local already exists; refusing to overwrite it")
+    bench = Bench()
+    try:
+        bench.setup()
+        for profile in (["loss_0"] if args.smoke else PROFILES):
+            bench.set_profile(profile)
+            for kind in ("pqfold_f0", "pqfold_f20", "pq_tls"):
+                for _ in range(1 if args.smoke else 3):
+                    bench.run_trial(profile, kind)
+        if not args.smoke:
+            bench.set_profile("loss_0")
+            bench.run_trial("loss_0", "pqfold_f0_overlayfs")
+            for scenario in ("roaming", "rollback", "tun"):
+                bench.run_trial("loss_0", "pqfold_f0", scenario)
+    finally:
+        try:
+            bench.cleanup()
+        finally:
+            print_table(bench.records)
+            result = {"project": bench.project, "qdiscs": bench.qdiscs,
+                      "profiles": PROFILES, "payload_bytes": SIZE, "limit_seconds": LIMIT,
+                      "openssl": getattr(bench, "server", {}).get("openssl"),
+                      "providers": getattr(bench, "server", {}).get("providers"),
+                      "kernel": getattr(bench, "kernel", None),
+                      "filesystems": getattr(bench, "filesystems", {}),
+                      "records": bench.records, "resilience": bench.resilience}
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json",
+                                             prefix="pqfold-s2b-", delete=False) as file:
+                json.dump(result, file, indent=2)
+                file.write("\n")
+                print("JSON:", file.name, flush=True)
+    results = bench.records + bench.resilience
+    return 0 if results and all(r["completion"] for r in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,538 @@
+"""Experimental wire session for PQ-Fold v2."""
+from collections import deque
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import Callable, Optional
+
+from cryptography.exceptions import InvalidTag
+
+from . import framing, nlm512, primitives as p
+from .deep_manager import DeepManager, DeepNotConfirmed
+from .duplex import DuplexFold, NO_DEEP_BINDING
+from .epoch_state import EpochState, RollbackRejected
+from .fec_manager import DEADLINE_MS, NACK_MS, FecTimeout
+from .framechain import NEW_ACCEPT, DUPLICATE, FORK_LOCKED
+from .handshake import Identity
+from .init_fsm import InitFSM
+
+
+@dataclass(frozen=True)
+class NodeConfig:
+    identity: Identity
+    role: str
+    mode: str
+    cookie_key: bytes
+    chaff_enable: bool = False
+    enable_nlm512: bool = False
+    deep_interval_epochs: int = 4
+    max_epochs_without_deep: int = 16
+    monotonic_cb: Optional[Callable[[int, int], bool]] = None
+    extra_entropy_cb: Optional[Callable[[], bytes]] = None
+    ewma_alpha: float = 0.25
+
+    def __post_init__(self):
+        if self.role not in ("initiator", "responder"):
+            raise ValueError("invalid role")
+        if not isinstance(self.identity, Identity):
+            raise TypeError("identity must be an Identity")
+        if self.mode not in ("FAST_START_1RTT", "STRICT_WAIT_ACK"):
+            raise ValueError("invalid mode")
+        if not isinstance(self.cookie_key, bytes) or len(self.cookie_key) != 32:
+            raise ValueError("cookie key must be 32 bytes")
+        if not isinstance(self.chaff_enable, bool) or not isinstance(self.enable_nlm512, bool):
+            raise TypeError("profile switches must be boolean")
+        if self.monotonic_cb is not None and not callable(self.monotonic_cb):
+            raise ValueError("invalid monotonic callback")
+        if self.extra_entropy_cb is not None and not callable(self.extra_entropy_cb):
+            raise ValueError("invalid entropy callback")
+
+
+class PQFoldNode:
+    def __init__(self, config, backend):
+        if not isinstance(config, NodeConfig):
+            raise TypeError("expected NodeConfig")
+        self.config, self.backend = config, backend
+        self.direction = 1 if config.role == "initiator" else 2
+        self.state = "INIT"
+        self.init = InitFSM(config.identity, backend, config.role, config.cookie_key,
+                            config.extra_entropy_cb, config.ewma_alpha)
+        self.deep = DeepManager(backend, config.role, config.deep_interval_epochs,
+                                config.max_epochs_without_deep)
+        self.epoch = None
+        self.drains = {}
+        self._app_unacked = {}
+        self._peer_seen_next_gen = set()
+        self.h0 = self.hinit = None
+        self.x_sk = self.m_sk = self.peer_x = self.peer_m = None
+        self.nlm_state = None
+        self.ready_time = None
+        self.init_timed_out = False
+        self.early = deque()
+        self.delivered = bytearray()
+        self.next_msg_id = 3
+        self.peer_addr = None
+
+    def connect(self, addr, now_ms):
+        if self.state != "INIT":
+            raise ValueError("session already initialized")
+        self.init.connect(addr, now_ms)
+        self.peer_addr = addr
+
+    def _prepare(self, now_ms):
+        ready = self.init.ready
+        self.h0, self.hinit = ready["h0"], ready["hinit"]
+        self.x_sk, self.m_sk = ready["x1_sk"], ready["m1_sk"]
+        peer = ready["b"] if self.direction == 1 else ready["a"]
+        self.peer_x, self.peer_m = peer["x1"], peer["m1"]
+        self.epoch = EpochState(0, ready["rk"], self.h0, self.config.identity,
+                                self.direction, self.config.ewma_alpha)
+        if self.direction == 2:
+            self.peer_addr = self.init.validated_addr
+            self.epoch.rx.other = dict(self.init.hs_nonce_cells)
+            self.epoch.rx.max_nonce = self.init.max_hs_nonce
+        self.nlm_state = nlm512.nlm512_init(self.h0, ready["rk"]) if self.config.enable_nlm512 else None
+        self.init.ready = {"hs_a": ready["hs_a"], "hinit": ready["hinit"]}
+        self.ready_time = now_ms
+
+    def _erase_handshake(self):
+        if self.init is not None and self.init.ready is not None:
+            self.init.ready.pop("hs_a", None)
+            self.init.stop_confirm()
+
+    def _expire(self, now_ms):
+        if not isinstance(now_ms, int) or now_ms < 0:
+            raise ValueError("invalid time")
+        if (self.state == "INIT" and self.init is not None and
+                self.init.b_state is not None and self.init.started is not None and
+                now_ms - self.init.started >= DEADLINE_MS):
+            self.init.b_state = self.init.outbound = None
+            self.early.clear()
+            self.init_timed_out = True
+        if self.ready_time is not None and now_ms - self.ready_time >= DEADLINE_MS:
+            self._erase_handshake()
+            if self.state == "INIT" and self.direction == 1:
+                self.init_timed_out = True
+        for generation, epoch in list(self.drains.items()):
+            if now_ms >= epoch.expires:
+                self._release_drain(generation)
+        if self.init_timed_out:
+            self.epoch = None
+            self.h0 = self.hinit = self.x_sk = self.m_sk = self.peer_x = self.peer_m = None
+            self.nlm_state = None
+            self.init.ready = None
+            raise FecTimeout("INIT confirmation deadline exceeded")
+
+    def _release_drain(self, generation):
+        old = self.drains.pop(generation)
+        self._app_unacked.pop(generation, None)
+        self._peer_seen_next_gen.discard(generation)
+        if old.retired is not None:
+            self.deep.release_retired(old.retired)
+
+    def _lock(self):
+        if self.deep is not None:
+            for record in self.deep._records.values():
+                secret = record.get("sk")
+                if isinstance(secret, bytearray):
+                    secret[:] = bytes(len(secret))
+        self.state = FORK_LOCKED
+        self.config = self.init = self.deep = self.epoch = None
+        self.drains.clear()
+        self._app_unacked.clear()
+        self._peer_seen_next_gen.clear()
+        self.early.clear()
+        self.delivered.clear()
+        self.h0 = self.hinit = self.x_sk = self.m_sk = self.peer_x = self.peer_m = None
+        self.nlm_state = None
+        return FORK_LOCKED
+
+    def _check_send(self):
+        if self.state == FORK_LOCKED:
+            raise RuntimeError("session is fork locked")
+        if self.epoch is None or (self.state != "ACTIVE" and
+                                  (self.direction != 1 or self.config.mode != "FAST_START_1RTT")):
+            raise RuntimeError("session is not ready to send")
+        if self.deep.deep_overdue:
+            raise RuntimeError("DeepKEM overdue")
+
+    def send(self, data, now_ms):
+        self._expire(now_ms)
+        self._check_send()
+        if not isinstance(data, bytes):
+            raise TypeError("application data must be bytes")
+        count = (len(data) + 451) // 452
+        if len(self.epoch.unacked) + count > 64:
+            raise RuntimeError("C0 window full")
+        if self.epoch.tx_seq + count >= 2**64 or self.epoch.nonce + count >= 2**64:
+            raise OverflowError("C0 sequence or nonce exhausted")
+        for offset in range(1, count + 1):
+            self.epoch.check_monotonic(self.config.monotonic_cb, self.epoch.tx_seq + offset)
+        for index in range(count):
+            seq, _ = self.epoch.make_c0(data[index * 452:(index + 1) * 452], self.deep,
+                                        self.config.monotonic_cb, checked=True)
+            self.epoch.app.append(seq)
+            self._app_unacked.setdefault(self.epoch.generation, set()).add(seq)
+
+    def recv(self):
+        data = bytes(self.delivered)
+        self.delivered.clear()
+        return data
+
+    def _outgoing(self, epoch, stream, payload, now_ms):
+        if self.next_msg_id >= 2**32:
+            raise OverflowError("message ID exhausted")
+        msg_id = self.next_msg_id
+        self.next_msg_id += 1
+        epoch.queue_fec(msg_id, stream, payload, now_ms)
+        return msg_id
+
+    def start_deep_offer(self, now_ms):
+        self._expire(now_ms)
+        if self.state != "ACTIVE":
+            raise RuntimeError("DeepKEM requires an active session")
+        payload = self.deep.create_offer()
+        self._outgoing(self.epoch, 0x12, payload, now_ms)
+        return int.from_bytes(payload[:4], "big")
+
+    def trigger_fold(self, now_ms):
+        self._expire(now_ms)
+        if self.state != "ACTIVE":
+            raise RuntimeError("fold requires an active session")
+        epoch = self.epoch
+        if epoch.generation >= 2**32 - 1:
+            raise OverflowError("generation exhausted")
+        if epoch.fold is None:
+            identity = self.config.identity
+            epoch.fold = DuplexFold(self.backend, self.config.role, epoch.generation, self.h0,
+                                    epoch.rk, identity.node_id, identity.peer_id, self.x_sk,
+                                    self.m_sk, self.peer_x, self.peer_m, epoch.tx_parent,
+                                    nlm_state=self.nlm_state, extra_entropy_cb=self.config.extra_entropy_cb)
+        if epoch.fold.local is None:
+            payload = epoch.fold.make_contribution(self.deep.local_binding())
+            self._outgoing(epoch, 0x11, payload, now_ms)
+        self._candidate(epoch)
+
+    def _candidate(self, epoch):
+        fold = epoch.fold
+        if epoch.candidate is not None or fold is None or fold.local is None or fold.peer is None:
+            return
+        try:
+            deep = self.deep.selected(fold.local["bind"], fold.peer["bind"])
+        except DeepNotConfirmed:
+            return
+        candidate = fold.candidate(deep)
+        selected_id = self.deep.consume_selected(fold.local["bind"], fold.peer["bind"])
+        if candidate[2] != selected_id:
+            raise RuntimeError("inconsistent DeepKEM selection")
+        epoch.candidate = candidate
+
+    def _commit(self, now_ms):
+        old = self.epoch
+        fold = old.fold
+        rk, next_nlm, selected_id = old.candidate
+        old.retired = self.deep.commit_consumed(fold.local["bind"], fold.peer["bind"], selected_id)
+        self.x_sk, self.m_sk = fold.local["x_sk"], fold.local["m_sk"]
+        self.peer_x, self.peer_m = fold.peer["x_pk"], fold.peer["m_pk"]
+        self.nlm_state = next_nlm
+        old.expires = now_ms + DEADLINE_MS
+        old.fold = old.candidate = None
+        old.rk = None
+        self.drains[old.generation] = old
+        self.epoch = EpochState(old.generation + 1, rk, self.h0, self.config.identity,
+                                self.direction, self.config.ewma_alpha)
+        self.epoch.fec.loss.p_hat = old.fec.loss.p_hat
+        self.epoch.urgent = True
+        if self.deep.offer_due and not any(
+                record["own"] for record in self.deep._records.values()):
+            self.start_deep_offer(now_ms)
+
+    def _advance(self, epoch, now_ms):
+        self._candidate(epoch)
+        if epoch is self.epoch and epoch.candidate is not None and epoch.fold_acked:
+            self._commit(now_ms)
+
+    def _control(self, epoch, inner, now_ms):
+        if epoch.acknowledge(inner["peer_rx_ack"]):
+            epoch.urgent = True
+        if epoch.generation in self._app_unacked:
+            self._app_unacked[epoch.generation].intersection_update(epoch.unacked)
+        deep_id = inner["deep_ack_id"]
+        self.deep.receive_ack(deep_id)
+        if deep_id != NO_DEEP_BINDING:
+            if deep_id not in epoch.seen_deep_acks:
+                epoch.seen_deep_acks.add(deep_id)
+                epoch.urgent = True
+            for outgoing in list(self.drains.values()) + [self.epoch]:
+                for msg_id, (stream, _, item_id, _) in list(outgoing.outbound.items()):
+                    if item_id == deep_id and stream in (0x12, 0x13):
+                        del outgoing.outbound[msg_id]
+                        outgoing.fec.loss.update(0.0)
+        epoch.feedback(inner["ir_nack_msg_id"], inner["ir_nack_missing"], now_ms,
+                       ("c0", inner["c0_seq"]))
+        if epoch.fold is not None and epoch.fold.local is not None:
+            if inner["contrib_ack_digest"] == epoch.fold.local_digest():
+                epoch.fold_acked = True
+                for msg_id, (stream, _, _, _) in list(epoch.outbound.items()):
+                    if stream == 0x11:
+                        del epoch.outbound[msg_id]
+                        epoch.fec.loss.update(0.0)
+        if inner["contrib_ack_digest"] != bytes(32) and inner["contrib_ack_digest"] != epoch.seen_digest:
+            epoch.seen_digest = inner["contrib_ack_digest"]
+            epoch.urgent = True
+        self._advance(epoch, now_ms)
+
+    def _receive_fec(self, epoch, inner, now_ms):
+        stream, msg_id = inner["stream_type"], inner["msg_id"]
+        if msg_id in epoch.completed and epoch.completed[msg_id] != stream:
+            raise ValueError("conflicting FEC message ID")
+        if any(other_id == msg_id and other_stream != stream
+               for other_stream, other_id in epoch.fec.inbound):
+            raise ValueError("conflicting FEC message ID")
+        ack = inner["piggyback_ack"]
+        epoch.acknowledge(int.from_bytes(ack[:8], "big"))
+        if epoch.generation in self._app_unacked:
+            self._app_unacked[epoch.generation].intersection_update(epoch.unacked)
+        epoch.feedback(int.from_bytes(ack[8:12], "big"), ack[12], now_ms,
+                       ("fec", msg_id, inner["shard_idx"]))
+        if msg_id in epoch.completed:
+            return
+        key = (stream, msg_id)
+        entry = epoch.fec.open(key, inner["k"], inner["orig_len"], now_ms, cookie_validated=True)
+        payload = epoch.fec.add(key, inner["shard_idx"], inner["shard"], now_ms, lambda _: True)
+        if payload is None:
+            if entry.exhausted:
+                raise ValueError("authenticated FEC decode exhausted")
+            return
+        epoch.completed[msg_id] = stream
+        if stream == 0x11:
+            if epoch is not self.epoch:
+                return
+            if epoch.fold is None or epoch.fold.local is None:
+                self.trigger_fold(now_ms)
+            epoch.fold.receive_contribution(payload)
+            epoch.peer_digest = p.sha3_256(payload)
+            epoch.urgent = True
+            self._advance(epoch, now_ms)
+        elif stream == 0x12:
+            result = self.deep.receive_offer(payload)
+            self._outgoing(self.epoch, 0x13, result, now_ms)
+            self.epoch.urgent = True
+        elif stream == 0x13:
+            self.deep.receive_ct(payload)
+            self.epoch.urgent = True
+        else:
+            raise ValueError("unknown active FEC stream")
+
+    def _receive_active(self, epoch, cell, now_ms):
+        identity = self.config.identity
+        decoded = framing.open_cell(epoch.rx_key, cell, self.h0, identity.peer_id, identity.node_id)
+        ack = (decoded["peer_rx_ack"] if decoded["kind"] == 1 else
+               int.from_bytes(decoded["piggyback_ack"][:8], "big") if decoded["kind"] == 2 else 0)
+        if (not epoch.ack_is_possible(ack) or
+                (decoded["kind"] == 1 and not self.deep.knows_ack(decoded["deep_ack_id"]))):
+            probe = deepcopy(epoch.rx)
+            status, _, _ = probe.receive(epoch.rx_key, self.h0, cell, epoch.highest_sent)
+            if status == FORK_LOCKED:
+                return self._lock()
+            raise ValueError("invalid acknowledgement")
+        previous = epoch.rx.contiguous
+        status, delivered, inner = epoch.rx.receive(epoch.rx_key, self.h0, cell, epoch.highest_sent)
+        if status == FORK_LOCKED:
+            return self._lock()
+        if status == DUPLICATE:
+            if inner["kind"] == 1 and inner["app_payload"]:
+                epoch.urgent = True
+            return status
+        if status != NEW_ACCEPT:
+            return status
+        if inner["kind"] == 1:
+            epoch.controls[inner["c0_seq"]] = inner
+            for seq in range(previous + 1, epoch.rx.contiguous + 1):
+                control = epoch.controls.pop(seq)
+                self._control(epoch, control, now_ms)
+            for data in delivered:
+                self.delivered.extend(data)
+                if data:
+                    epoch.urgent = True
+            if epoch.generation == 0 and self.state == "INIT" and self.direction == 1:
+                self.state = "ACTIVE"
+                epoch.urgent = True
+            self._erase_handshake()
+            if epoch is self.epoch:
+                for generation in list(self.drains):
+                    if generation < epoch.generation:
+                        if self._app_unacked.get(generation):
+                            self._peer_seen_next_gen.add(generation)
+                        else:
+                            self._release_drain(generation)
+        elif inner["kind"] == 2:
+            self._receive_fec(epoch, inner, now_ms)
+        if (self.drains.get(epoch.generation) is epoch and
+                epoch.generation in self._peer_seen_next_gen and
+                not self._app_unacked.get(epoch.generation)):
+            self._release_drain(epoch.generation)
+        return status
+
+    def rx_cell(self, cell, addr, now_ms):
+        if self.state == FORK_LOCKED:
+            return FORK_LOCKED
+        self._expire(now_ms)
+        if not isinstance(cell, bytes) or len(cell) != 576:
+            raise ValueError("cell must be 576 bytes")
+        if not isinstance(addr, bytes) or not addr:
+            raise ValueError("invalid source address")
+        try:
+            if cell[0] == 0x20:
+                result = self.init.receive_open(cell, addr, now_ms)
+                if result == "PROVISIONAL":
+                    self._prepare(now_ms)
+                return result
+            if cell[0] == 0x21:
+                if self.epoch is not None:
+                    if "hs_a" not in self.init.ready:
+                        return "REJECTED"
+                    framing.open_cell(self.init.ready["hs_a"], cell, self.hinit,
+                                      self.config.identity.peer_id, self.config.identity.node_id)
+                    nonce = int.from_bytes(cell[6:14], "big")
+                    old = self.epoch if self.epoch.generation == 0 else self.drains.get(0)
+                    if old is None:
+                        return "TOO_OLD"
+                    chain = old.rx
+                    if any(item["nonce"] == nonce and item["cell"] != cell for item in chain.c0.values()):
+                        return self._lock()
+                    if nonce in chain.other and chain.other[nonce] != cell:
+                        return self._lock()
+                    if chain.max_nonce and nonce + 255 < chain.max_nonce:
+                        return "TOO_OLD"
+                result = self.init.receive_confirm(cell, addr, now_ms)
+                if result == FORK_LOCKED:
+                    return self._lock()
+                if result == "READY":
+                    self._prepare(now_ms)
+                    self.state = "ACTIVE"
+                    self.epoch.urgent = True
+                    rejected = 0
+                    while self.early and self.state != FORK_LOCKED:
+                        buffered = self.early.popleft()
+                        try:
+                            self._receive_active(self.epoch, buffered, now_ms)
+                        except (ValueError, InvalidTag):
+                            rejected += 1
+                    if self.state == FORK_LOCKED:
+                        return FORK_LOCKED
+                    if rejected:
+                        return "READY_WITH_REJECTIONS"
+                elif self.epoch is not None and result not in ("TOO_OLD",):
+                    chain.max_nonce = max(chain.max_nonce, nonce)
+                    chain.other[nonce] = cell
+                    chain.other = {n: v for n, v in chain.other.items() if n + 255 >= chain.max_nonce}
+                return result
+            if cell[0] != 0x22:
+                return "REJECTED"
+            generation = int.from_bytes(cell[2:6], "big")
+            if self.epoch is None:
+                if (self.direction == 2 and self.init.validated_addr == addr and generation == 0
+                        and len(self.early) < 8):
+                    self.early.append(cell)
+                    return "BUFFERED"
+                return "REJECTED"
+            if addr != self.peer_addr:
+                return "REJECTED"
+            epoch = self.epoch if generation == self.epoch.generation else self.drains.get(generation)
+            if epoch is None and generation == self.epoch.generation + 1 and self.epoch.candidate is not None:
+                rk = self.epoch.candidate[0]
+                probe = EpochState(generation, rk, self.h0, self.config.identity,
+                                   self.direction, self.config.ewma_alpha)
+                status, _, inner = probe.rx.receive(probe.rx_key, self.h0, cell, 0)
+                if (status != NEW_ACCEPT or inner["kind"] != 1 or
+                        not self.deep.knows_ack(inner["deep_ack_id"])):
+                    return "REJECTED"
+                self._commit(now_ms)
+                epoch = self.epoch
+            if epoch is None:
+                return "REJECTED"
+            return self._receive_active(epoch, cell, now_ms)
+        except (ValueError, InvalidTag) as exc:
+            if (cell[0] == 0x21 and self.epoch is None and
+                    str(exc) == "InitConfirmA FEC validation attempts exhausted"):
+                self.early.clear()
+            return "REJECTED"
+
+    def tx_cell(self, now_ms):
+        if self.state == FORK_LOCKED:
+            raise RuntimeError("session is fork locked")
+        self._expire(now_ms)
+        epochs = [self.drains[g] for g in sorted(self.drains)]
+        epochs += [self.epoch] if self.epoch is not None else []
+        blocking_gen = next((epoch.generation for epoch in epochs
+                             if epoch is not self.epoch and self._app_unacked.get(epoch.generation)),
+                            None)
+        for epoch in epochs:
+            for _, outbound, _, _ in epoch.outbound.values():
+                outbound.check_deadline(now_ms)
+        for epoch in epochs:
+            for (stream, msg_id), entry in list(epoch.fec.inbound.items()):
+                missing = entry.nack(now_ms)
+                if missing is not None:
+                    epoch.nack = (msg_id, missing)
+                    epoch.urgent = True
+                    break
+            if blocking_gen is not None and epoch.generation > blocking_gen:
+                continue
+            if epoch.urgent and len(epoch.unacked) < 64:
+                _, cell = epoch.make_c0(b"", self.deep, self.config.monotonic_cb)
+                epoch.urgent = False
+                epoch.unacked[epoch.tx_seq][1] = now_ms
+                epoch.highest_sent = epoch.tx_seq
+                return cell
+            for cell, last, _ in epoch.unacked.values():
+                if last is not None and now_ms - last >= NACK_MS:
+                    for entry in epoch.unacked.values():
+                        if entry[0] is cell:
+                            entry[1] = now_ms
+                            break
+                    return cell
+        if self.init.outbound is not None or self.init.retry_cell is not None:
+            cell = self.init.poll(now_ms, self.epoch.next_nonce if self.epoch else lambda: 1)
+            if cell is not None:
+                return cell
+        for epoch in epochs:
+            cell = epoch.poll_fec(now_ms, (0x11,))
+            if cell is not None:
+                return cell
+        for epoch in epochs:
+            if blocking_gen is not None and (epoch is self.epoch or
+                                             epoch.generation > blocking_gen):
+                continue
+            while epoch.app:
+                seq = epoch.app.popleft()
+                if seq in epoch.unacked:
+                    epoch.unacked[seq][1] = now_ms
+                    epoch.highest_sent = max(epoch.highest_sent, seq)
+                    return epoch.unacked[seq][0]
+        for epoch in epochs:
+            cell = epoch.poll_fec(now_ms, (0x12, 0x13))
+            if cell is not None:
+                return cell
+        if self.state == "ACTIVE" and self.config.chaff_enable:
+            ident = self.config.identity
+            return framing.seal_cell(self.epoch.tx_key, 0x22, self.direction, self.epoch.generation,
+                                     self.epoch.next_nonce(), self.h0, ident.node_id, ident.peer_id,
+                                     framing.pack_chaff())
+        return None
+
+    def info(self):
+        epoch = self.epoch
+        return dict(state=self.state, generation=epoch.generation if epoch else 0,
+                    c0_tx_seq=epoch.tx_seq if epoch else 0,
+                    c0_rx_contiguous=epoch.rx.contiguous if epoch else 0,
+                    deep_overdue=self.deep.deep_overdue if self.deep else False,
+                    active_init_buffers=len(self.init.fec.inbound) if self.init else 0,
+                    early_c0_buffered=len(self.early),
+                    p_hat=epoch.fec.loss.p_hat if epoch else (self.init.fec.loss.p_hat if self.init else 0),
+                    hs_a_cached=bool(self.init and
+                                     ((self.init.ready and "hs_a" in self.init.ready) or
+                                      (self.init.b_state and "hs_a" in self.init.b_state))))
+
+    def clone_for_test(self):
+        return deepcopy(self, {id(self.backend): self.backend})

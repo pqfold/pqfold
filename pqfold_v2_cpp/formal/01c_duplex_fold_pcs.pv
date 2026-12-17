@@ -1,0 +1,124 @@
+free gen1, seq1, type_c0, dir_a2b: bitstring.
+free secret_app_g1, secret_rk1_probe: bitstring [private].
+free reach_pcs: bitstring.
+
+event ReachPCSDelivered(bitstring).
+event Epoch1Committed(bitstring).
+
+let FoldA(rk0: bitstring, h0: bitstring,
+          sk_ed_a: bitstring, sk_sig_a: bitstring,
+          pk_ed_b: bitstring, pk_sig_b: bitstring) =
+  new x_a: bitstring;
+  new sk_kem_a: bitstring;
+  let x_pub_a = dh_pub(x_a) in
+  let pk_kem_a = mlkem_pk(sk_kem_a) in
+  let init_body = frame3(x_pub_a, pk_kem_a, zero_salt) in
+  out(net, signed_fold_msg(
+      x_pub_a, pk_kem_a, zero_salt,
+      ed_sign(sk_ed_a, init_body), mldsa_sign(sk_sig_a, init_body)));
+  in(net, fold_response: bitstring);
+  let signed_fold_msg(x_pub_b, pk_kem_b, ct_m_ba, sig_ed_b, sig_ml_b) =
+      fold_response in
+  let response_body =
+      frame5(h0, x_pub_a, pk_kem_a, x_pub_b, frame2(pk_kem_b, ct_m_ba)) in
+  if ed_verify(pk_ed_b, response_body, sig_ed_b) = response_body then
+  if mldsa_verify(pk_sig_b, response_body, sig_ml_b) = response_body then
+    let ss_x = dh(x_a, x_pub_b) in
+    let ss_m_ba = mlkem_dec(ct_m_ba, sk_kem_a) in
+    new kem_r_ab: bitstring;
+    let ct_m_ab = mlkem_enc_ct(pk_kem_b, kem_r_ab) in
+    let ss_m_ab = mlkem_enc_ss(pk_kem_b, kem_r_ab) in
+    let final_body =
+        frame5(h0, x_pub_a, x_pub_b, frame2(pk_kem_a, pk_kem_b),
+               frame2(ct_m_ab, ct_m_ba)) in
+    out(net, signed_fold_msg(
+        x_pub_a, pk_kem_a, ct_m_ab,
+        ed_sign(sk_ed_a, final_body), mldsa_sign(sk_sig_a, final_body)));
+    let fold_ctx = frame5(
+        x_pub_a, x_pub_b, pk_kem_a, pk_kem_b, frame2(ct_m_ab, ct_m_ba)) in
+    let ss_fold = comb2(ss_x, pair(ss_m_ab, ss_m_ba), fold_ctx) in
+    let rk1 = derive_rk_next(rk0, ss_fold, h0, gen1) in
+    let cell_key1 = derive_cell_key(rk1, h0, gen1, node_a, node_b) in
+    let app_cell = seal_cell(
+        cell_key1, type_c0, dir_a2b, gen1, seq1, h0,
+        node_a, node_b,
+        c0_plain(c0_initial(h0, gen1, node_a, node_b), seq1, secret_app_g1)) in
+    let rk_probe = seal_cell(
+        rk1, type_c0, dir_a2b, gen1, seq1, h0,
+        node_a, node_b, secret_rk1_probe) in
+    event Epoch1Committed(node_a);
+    out(net, app_cell);
+    out(net, rk_probe)
+  else 0
+  else 0.
+
+let FoldB(rk0: bitstring, h0: bitstring,
+          sk_ed_b: bitstring, sk_sig_b: bitstring,
+          pk_ed_a: bitstring, pk_sig_a: bitstring) =
+  in(net, fold_init: bitstring);
+  let signed_fold_msg(x_pub_a, pk_kem_a, _, sig_ed_a, sig_ml_a) = fold_init in
+  let init_body = frame3(x_pub_a, pk_kem_a, zero_salt) in
+  if ed_verify(pk_ed_a, init_body, sig_ed_a) = init_body then
+  if mldsa_verify(pk_sig_a, init_body, sig_ml_a) = init_body then
+    new x_b: bitstring;
+    new sk_kem_b: bitstring;
+    new kem_r_ba: bitstring;
+    let x_pub_b = dh_pub(x_b) in
+    let pk_kem_b = mlkem_pk(sk_kem_b) in
+    let ct_m_ba = mlkem_enc_ct(pk_kem_a, kem_r_ba) in
+    let ss_m_ba = mlkem_enc_ss(pk_kem_a, kem_r_ba) in
+    let response_body =
+        frame5(h0, x_pub_a, pk_kem_a, x_pub_b, frame2(pk_kem_b, ct_m_ba)) in
+    out(net, signed_fold_msg(
+        x_pub_b, pk_kem_b, ct_m_ba,
+        ed_sign(sk_ed_b, response_body), mldsa_sign(sk_sig_b, response_body)));
+    in(net, fold_final: bitstring);
+    let signed_fold_msg(_, _, ct_m_ab, sig_ed_final, sig_ml_final) = fold_final in
+    let final_body =
+        frame5(h0, x_pub_a, x_pub_b, frame2(pk_kem_a, pk_kem_b),
+               frame2(ct_m_ab, ct_m_ba)) in
+    if ed_verify(pk_ed_a, final_body, sig_ed_final) = final_body then
+    if mldsa_verify(pk_sig_a, final_body, sig_ml_final) = final_body then
+      let ss_x = dh(x_b, x_pub_a) in
+      let ss_m_ab = mlkem_dec(ct_m_ab, sk_kem_b) in
+      let fold_ctx = frame5(
+          x_pub_a, x_pub_b, pk_kem_a, pk_kem_b, frame2(ct_m_ab, ct_m_ba)) in
+      let ss_fold = comb2(ss_x, pair(ss_m_ab, ss_m_ba), fold_ctx) in
+      let rk1 = derive_rk_next(rk0, ss_fold, h0, gen1) in
+      let cell_key1 = derive_cell_key(rk1, h0, gen1, node_a, node_b) in
+      in(net, app_cell: bitstring);
+      let app = open_cell(
+          app_cell, cell_key1, type_c0, dir_a2b, gen1, seq1,
+          h0, node_a, node_b) in
+      let c0_plain(parent, sequence, app_data) = app in
+      if parent = c0_initial(h0, gen1, node_a, node_b) then
+      if sequence = seq1 then
+        event Epoch1Committed(node_a);
+        event ReachPCSDelivered(reach_pcs)
+      else 0
+      else 0
+    else 0
+    else 0
+  else 0
+  else 0.
+
+query event(ReachPCSDelivered(reach_pcs)).
+query event(Epoch1Committed(node_a)).
+query attacker(secret_app_g1).
+query attacker(secret_rk1_probe).
+
+process
+  new sk_ed_a: bitstring;
+  new sk_sig_a: bitstring;
+  new sk_ed_b: bitstring;
+  new sk_sig_b: bitstring;
+  new rk0: bitstring;
+  new h0: bitstring;
+  out(net, rk0);
+  out(net, h0);
+  let pk_ed_a = ed_pk(sk_ed_a) in
+  let pk_sig_a = mldsa_pk(sk_sig_a) in
+  let pk_ed_b = ed_pk(sk_ed_b) in
+  let pk_sig_b = mldsa_pk(sk_sig_b) in
+  ( FoldA(rk0, h0, sk_ed_a, sk_sig_a, pk_ed_b, pk_sig_b)
+  | FoldB(rk0, h0, sk_ed_b, sk_sig_b, pk_ed_a, pk_sig_a) )

@@ -1,0 +1,114 @@
+(* Symbolic PQ-Fold v2 primitives. Hash, HKDF, AEAD, and signatures are ideal
+   constructors/destructors; byte encodings and length prefixes are abstracted. *)
+
+free net: channel.
+free node_a, node_b: bitstring.
+free counter_zero, zero_salt: bitstring.
+
+(* Public symbolic names for the literal domain separators in the C++ profile. *)
+free dom_init_rkpre: bitstring.       (* PQFOLD_V2_INIT_RKPRE *)
+free dom_hs_b2a: bitstring.           (* PQFOLD_V2_HS_B2A *)
+free dom_hs_a2b: bitstring.           (* PQFOLD_V2_HS_A2B *)
+free dom_mac_b: bitstring.            (* PQFOLD_V2_MAC_B *)
+free dom_mac_a: bitstring.            (* PQFOLD_V2_MAC_A *)
+free dom_rk0: bitstring.              (* PQFOLD_V2_RK0 *)
+free dom_cell_key: bitstring.         (* PQFOLD_V2_CELL_KEY *)
+free dom_epoch_rk: bitstring.         (* PQFOLD_V2_EPOCH_RK *)
+free dom_epoch_rk_nlm: bitstring.     (* PQFOLD_V2_EPOCH_RK_NLM *)
+free dom_hedge_key: bitstring.        (* PQFOLD_V2_HEDGE_KEY *)
+free dom_x25519_kem: bitstring.       (* PQFOLD_V2_X25519_KEM *)
+free dom_comb_init: bitstring.        (* PQFOLD_V2_COMB_INIT *)
+free dom_comb_2: bitstring.           (* PQFOLD_V2_COMB_2 *)
+free dom_comb_3: bitstring.           (* PQFOLD_V2_COMB_3 *)
+free dom_c0_initial: bitstring.
+free dom_c0_link: bitstring.
+
+fun frame2(bitstring, bitstring): bitstring.
+fun frame3(bitstring, bitstring, bitstring): bitstring.
+fun frame4(bitstring, bitstring, bitstring, bitstring): bitstring.
+fun frame5(bitstring, bitstring, bitstring, bitstring, bitstring): bitstring.
+fun pair(bitstring, bitstring): bitstring.
+fun sha3_256(bitstring): bitstring.
+fun hkdf(bitstring, bitstring, bitstring): bitstring.
+fun normalize_x25519(bitstring, bitstring, bitstring): bitstring.
+
+fun dh_pub(bitstring): bitstring.
+fun dh(bitstring, bitstring): bitstring.
+equation forall a: bitstring, b: bitstring;
+  dh(a, dh_pub(b)) = dh(b, dh_pub(a)).
+
+fun mlkem_pk(bitstring): bitstring.
+fun mlkem_enc_ct(bitstring, bitstring): bitstring.
+fun mlkem_enc_ss(bitstring, bitstring): bitstring.
+fun mlkem_dec(bitstring, bitstring): bitstring.
+equation forall sk: bitstring, r: bitstring;
+  mlkem_dec(mlkem_enc_ct(mlkem_pk(sk), r), sk) =
+  mlkem_enc_ss(mlkem_pk(sk), r).
+
+fun hqc_pk(bitstring): bitstring.
+fun hqc_enc_ct(bitstring, bitstring): bitstring.
+fun hqc_enc_ss(bitstring, bitstring): bitstring.
+fun hqc_dec(bitstring, bitstring): bitstring.
+equation forall sk: bitstring, r: bitstring;
+  hqc_dec(hqc_enc_ct(hqc_pk(sk), r), sk) = hqc_enc_ss(hqc_pk(sk), r).
+
+fun ed_pk(bitstring): bitstring.
+fun ed_sign(bitstring, bitstring): bitstring.
+reduc forall sk: bitstring, m: bitstring;
+  ed_verify(ed_pk(sk), m, ed_sign(sk, m)) = m.
+
+fun mldsa_pk(bitstring): bitstring.
+fun mldsa_sign(bitstring, bitstring): bitstring.
+reduc forall sk: bitstring, m: bitstring;
+  mldsa_verify(mldsa_pk(sk), m, mldsa_sign(sk, m)) = m.
+
+fun seal_cell(bitstring, bitstring, bitstring, bitstring, bitstring,
+              bitstring, bitstring, bitstring, bitstring): bitstring.
+reduc forall k: bitstring, cty: bitstring, dir: bitstring, gen: bitstring,
+             nonce: bitstring, h0: bitstring, sender: bitstring,
+             receiver: bitstring, msg: bitstring;
+  open_cell(seal_cell(k, cty, dir, gen, nonce, h0, sender, receiver, msg),
+            k, cty, dir, gen, nonce, h0, sender, receiver) = msg.
+
+fun compute_h_init2(bitstring, bitstring, bitstring, bitstring, bitstring,
+                    bitstring, bitstring, bitstring, bitstring, bitstring,
+                    bitstring, bitstring): bitstring.
+fun compute_h0(bitstring, bitstring, bitstring, bitstring, bitstring): bitstring.
+
+(* These distinct HKDF constructors encode the literal labels above. *)
+fun derive_rkpre(bitstring, bitstring): bitstring.
+fun derive_hs_b2a(bitstring, bitstring): bitstring.
+fun derive_hs_a2b(bitstring, bitstring): bitstring.
+fun derive_mac_b(bitstring, bitstring): bitstring.
+fun derive_mac_a(bitstring, bitstring): bitstring.
+fun derive_rk0(bitstring, bitstring): bitstring.
+fun derive_cell_key(bitstring, bitstring, bitstring, bitstring, bitstring): bitstring.
+fun derive_rk_next(bitstring, bitstring, bitstring, bitstring): bitstring.
+fun derive_rk_next_nlm(bitstring, bitstring, bitstring, bitstring,
+                        bitstring): bitstring.
+
+fun comb_init(bitstring, bitstring, bitstring): bitstring.
+fun comb2(bitstring, bitstring, bitstring): bitstring.
+fun comb3(bitstring, bitstring, bitstring, bitstring): bitstring.
+
+fun c0_initial(bitstring, bitstring, bitstring, bitstring): bitstring.
+fun c0_link(bitstring, bitstring, bitstring, bitstring): bitstring.
+
+fun cookie_mac(bitstring, bitstring): bitstring.
+fun init_a(bitstring, bitstring, bitstring, bitstring): bitstring [data].
+fun init_b(bitstring, bitstring, bitstring, bitstring): bitstring [data].
+fun cell_body(bitstring, bitstring, bitstring, bitstring): bitstring.
+fun wire_from(bitstring, bitstring): bitstring [data].
+fun init_a_msg(bitstring, bitstring, bitstring): bitstring [data].
+fun init_b_msg(bitstring, bitstring, bitstring, bitstring, bitstring): bitstring [data].
+fun confirm_body(bitstring, bitstring, bitstring): bitstring [data].
+fun c0_plain(bitstring, bitstring, bitstring): bitstring [data].
+fun c0_wire(bitstring, bitstring): bitstring [data].
+fun fold_msg(bitstring, bitstring, bitstring): bitstring [data].
+fun deep_offer(bitstring): bitstring [data].
+fun deep_ct_msg(bitstring): bitstring [data].
+fun signed_fold_msg(bitstring, bitstring, bitstring, bitstring,
+                    bitstring): bitstring [data].
+fun signed_deep_offer(bitstring, bitstring, bitstring): bitstring [data].
+fun signed_deep_ct_msg(bitstring, bitstring, bitstring, bitstring,
+                       bitstring): bitstring [data].

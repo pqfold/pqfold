@@ -1,0 +1,7 @@
+build*/
+*.exe
+*.dll
+*.so
+*.o
+__pycache__/
+.venv/

@@ -1,0 +1,51 @@
+version = 1
+
+# These patterns work here and when copied to the standalone repository root.
+[[annotations]]
+path = [
+  "src/**", "include/**", "tests/**", "examples/**", "apps/**", "fuzz/**",
+  "formal/**", "analysis/**", "docs/**", "scripts/**", "*.md",
+  "CMakeLists.txt", "Dockerfile.verify", "pqfold_v2.pc.in", ".gitignore",
+  "REUSE.toml", "pqfold_v2_cpp/**", "pqfold_v2/**",
+  "PQ_FOLD_V2_ARCHITECTURE.md", ".gitattributes", ".github/**"
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Andrii Kostin (andykostin1-maker)"
+SPDX-License-Identifier = "AGPL-3.0-or-later OR LicenseRef-PI-LABYRINTH-Commercial"
+
+[[annotations]]
+path = ["third_party/monocypher/**", "pqfold_v2_cpp/third_party/monocypher/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = [
+  "2017-2023 Loup Vaillant",
+  "2017-2019 Michael Savage",
+  "2017-2023 Fabio Scotoni"
+]
+SPDX-License-Identifier = "BSD-2-Clause OR CC0-1.0"
+
+[[annotations]]
+path = ["tests/vectors/wycheproof/**", "pqfold_v2_cpp/tests/vectors/wycheproof/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2016-2026 The Wycheproof Authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["tests/vectors/acvp/**", "pqfold_v2_cpp/tests/vectors/acvp/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "National Institute of Standards and Technology"
+SPDX-License-Identifier = "LicenseRef-NIST-ACVP-Notice"
+SPDX-FileComment = "NIST ACVP Server vectors; review the upstream README license notice before redistribution."
+
+[[annotations]]
+path = ["tests/vectors/hqc*.rsp", "pqfold_v2_cpp/tests/vectors/hqc*.rsp"]
+precedence = "closest"
+SPDX-FileCopyrightText = "HQC project contributors"
+SPDX-License-Identifier = "LicenseRef-HQC-Public-Domain"
+SPDX-FileComment = "HQC upstream KATs; verify both revision-specific notices."
+
+[[annotations]]
+path = ["tests/rfc8452_c2.txt", "pqfold_v2_cpp/tests/rfc8452_c2.txt"]
+precedence = "closest"
+SPDX-FileCopyrightText = "IETF Trust and the persons identified as the document authors"
+SPDX-License-Identifier = "LicenseRef-IETF-Trust-TLP"
+SPDX-FileComment = "RFC 8452 Appendix C.2 test vectors; check IETF Trust terms."

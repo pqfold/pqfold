@@ -1,0 +1,116 @@
+free gen2, seq2, type_c0, dir_a2b: bitstring.
+free h0_public: bitstring.
+free secret_app_g2, secret_rk2_probe: bitstring [private].
+free reach_hqc: bitstring.
+
+event ReachHQCDelivered(bitstring).
+event Epoch2Committed(bitstring).
+
+let DeepA(sk_ed_a: bitstring, sk_sig_a: bitstring,
+          pk_ed_b: bitstring, pk_sig_b: bitstring,
+          rk_prev: bitstring, h0: bitstring) =
+  new x_a: bitstring;
+  new sk_ml_a: bitstring;
+  new sk_hqc_a: bitstring;
+  let x_pub_a = dh_pub(x_a) in
+  let pk_ml_a = mlkem_pk(sk_ml_a) in
+  let pk_hqc_a = hqc_pk(sk_hqc_a) in
+  let offer_context = frame5(h0, x_pub_a, pk_ml_a, pk_hqc_a, node_a) in
+  let offer_sig_ed = ed_sign(sk_ed_a, offer_context) in
+  let offer_sig_ml = mldsa_sign(sk_sig_a, offer_context) in
+  out(net, x_a);
+  out(net, sk_ml_a);
+  out(net, fold_msg(x_pub_a, pk_ml_a, zero_salt));
+  out(net, signed_deep_offer(pk_hqc_a, offer_sig_ed, offer_sig_ml));
+  in(net, deep_response: bitstring);
+  let signed_deep_ct_msg(x_pub_b, ct_ml, ct_hqc, sig_ed_b, sig_ml_b) =
+      deep_response in
+  let response_context =
+      frame5(h0, x_pub_a, x_pub_b, frame2(pk_hqc_a, ct_ml), ct_hqc) in
+  if ed_verify(pk_ed_b, response_context, sig_ed_b) = response_context then
+  if mldsa_verify(pk_sig_b, response_context, sig_ml_b) = response_context then
+    let ss_x = dh(x_a, x_pub_b) in
+    let ss_ml = mlkem_dec(ct_ml, sk_ml_a) in
+    let ss_hqc = hqc_dec(ct_hqc, sk_hqc_a) in
+    let ctx3 =
+        frame5(h0, x_pub_a, x_pub_b, ct_ml, frame2(pk_hqc_a, ct_hqc)) in
+    let mixed = comb3(ss_x, ss_ml, ss_hqc, ctx3) in
+    let rk2 = derive_rk_next(rk_prev, mixed, h0, gen2) in
+    let cell_key2 = derive_cell_key(rk2, h0, gen2, node_a, node_b) in
+    let app_cell = seal_cell(
+        cell_key2, type_c0, dir_a2b, gen2, seq2, h0,
+        node_a, node_b,
+        c0_plain(c0_initial(h0, gen2, node_a, node_b), seq2, secret_app_g2)) in
+    let rk_probe = seal_cell(
+        rk2, type_c0, dir_a2b, gen2, seq2, h0,
+        node_a, node_b, secret_rk2_probe) in
+    event Epoch2Committed(node_a);
+    out(net, app_cell);
+    out(net, rk_probe)
+  else 0
+  else 0.
+
+let DeepB(sk_ed_b: bitstring, sk_sig_b: bitstring,
+          pk_ed_a: bitstring, pk_sig_a: bitstring,
+          rk_prev: bitstring, h0: bitstring) =
+  in(net, initiation: bitstring);
+  let fold_msg(x_pub_a, pk_ml_a, _) = initiation in
+  in(net, hqc_offer: bitstring);
+  let signed_deep_offer(pk_hqc_a, sig_ed_a, sig_ml_a) = hqc_offer in
+  let offer_context = frame5(h0, x_pub_a, pk_ml_a, pk_hqc_a, node_a) in
+  if ed_verify(pk_ed_a, offer_context, sig_ed_a) = offer_context then
+  if mldsa_verify(pk_sig_a, offer_context, sig_ml_a) = offer_context then
+    new x_b: bitstring;
+    new kem_r_ml: bitstring;
+    new kem_r_hqc: bitstring;
+    let x_pub_b = dh_pub(x_b) in
+    out(net, x_b);
+    out(net, kem_r_ml);
+    let ct_ml = mlkem_enc_ct(pk_ml_a, kem_r_ml) in
+    let ss_ml = mlkem_enc_ss(pk_ml_a, kem_r_ml) in
+    let ct_hqc = hqc_enc_ct(pk_hqc_a, kem_r_hqc) in
+    let ss_hqc = hqc_enc_ss(pk_hqc_a, kem_r_hqc) in
+    let ss_x = dh(x_b, x_pub_a) in
+    let response_context =
+        frame5(h0, x_pub_a, x_pub_b, frame2(pk_hqc_a, ct_ml), ct_hqc) in
+    let sig_ed_b = ed_sign(sk_ed_b, response_context) in
+    let sig_ml_b = mldsa_sign(sk_sig_b, response_context) in
+    out(net, signed_deep_ct_msg(
+        x_pub_b, ct_ml, ct_hqc, sig_ed_b, sig_ml_b));
+    let ctx3 =
+        frame5(h0, x_pub_a, x_pub_b, ct_ml, frame2(pk_hqc_a, ct_hqc)) in
+    let mixed = comb3(ss_x, ss_ml, ss_hqc, ctx3) in
+    let rk2 = derive_rk_next(rk_prev, mixed, h0, gen2) in
+    let cell_key2 = derive_cell_key(rk2, h0, gen2, node_a, node_b) in
+    in(net, app_cell: bitstring);
+    let app = open_cell(
+        app_cell, cell_key2, type_c0, dir_a2b, gen2, seq2,
+        h0, node_a, node_b) in
+    let c0_plain(parent, sequence, app_data) = app in
+    if parent = c0_initial(h0, gen2, node_a, node_b) then
+    if sequence = seq2 then
+      event Epoch2Committed(node_a);
+      event ReachHQCDelivered(reach_hqc)
+    else 0
+    else 0
+  else 0
+  else 0.
+
+query event(ReachHQCDelivered(reach_hqc)).
+query event(Epoch2Committed(node_a)).
+query attacker(secret_app_g2).
+query attacker(secret_rk2_probe).
+
+process
+  new sk_ed_a: bitstring;
+  new sk_sig_a: bitstring;
+  new sk_ed_b: bitstring;
+  new sk_sig_b: bitstring;
+  new rk_prev: bitstring;
+  out(net, rk_prev);
+  let pk_ed_a = ed_pk(sk_ed_a) in
+  let pk_sig_a = mldsa_pk(sk_sig_a) in
+  let pk_ed_b = ed_pk(sk_ed_b) in
+  let pk_sig_b = mldsa_pk(sk_sig_b) in
+  ( DeepA(sk_ed_a, sk_sig_a, pk_ed_b, pk_sig_b, rk_prev, h0_public)
+  | DeepB(sk_ed_b, sk_sig_b, pk_ed_a, pk_sig_a, rk_prev, h0_public) )
