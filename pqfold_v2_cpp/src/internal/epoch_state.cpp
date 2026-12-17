@@ -17,9 +17,9 @@ EpochState::EpochState(std::uint32_t gen, Bytes root, Bytes hash, Bytes from, By
     auto chain = std::make_unique<FrameChain>(hash, gen, to, from, static_cast<std::uint8_t>(3 - dir));
     const auto parent = c0_initial(hash, gen, from, to);
     auto tx = cell_key(root, hash, gen, from, to);
-    pi_labyrinth::detail::WipeGuard tx_guard(tx);
+    pqfold_v2::detail::WipeGuard tx_guard(tx);
     auto rx_value = cell_key(root, hash, gen, to, from);
-    pi_labyrinth::detail::WipeGuard rx_guard(rx_value);
+    pqfold_v2::detail::WipeGuard rx_guard(rx_value);
     std::copy(root.begin(), root.end(), rk.begin());
     std::copy(hash.begin(), hash.end(), h0.begin());
     tx_key = tx; rx_key = rx_value; tx_parent = parent; rx = std::move(chain);
@@ -76,7 +76,7 @@ std::pair<std::uint64_t, Cell576> EpochState::make_c0(Bytes data, DeepManager& d
     if (nonce == std::numeric_limits<std::uint64_t>::max()) throw std::overflow_error("nonce exhausted");
     const auto deep_id = deep.pending_ack();
     auto inner = pack_c0(seq, tx_parent, rx->contiguous(), peer_digest, nack_id, nack_missing, deep_id, data);
-    pi_labyrinth::detail::WipeGuard guard(inner);
+    pqfold_v2::detail::WipeGuard guard(inner);
     auto cell = seal_cell(tx_key, 0x22, direction, generation, nonce + 1, h0, sender, receiver, inner);
     const auto next_parent = c0_link(tx_parent, seq, cell, generation);
     const bool eliciting = !data.empty() || nack_missing || deep_id != NO_DEEP_BINDING || peer_digest != sent_digest;
@@ -187,7 +187,7 @@ std::optional<Cell576> EpochState::poll_fec(std::uint64_t now, std::span<const s
                               static_cast<std::uint8_t>(out.fec->k()),
                               static_cast<std::uint32_t>(out.fec->orig_len()), shard, rx->contiguous(),
                               nack_id, nack_missing, loss_q16(fec.loss.p_hat()));
-        pi_labyrinth::detail::WipeGuard guard(inner);
+        pqfold_v2::detail::WipeGuard guard(inner);
         auto cell = seal_cell(tx_key, 0x22, direction, generation, nonce + 1, h0, sender, receiver, inner);
         ++nonce;
         nack_id = 0; nack_missing = 0;

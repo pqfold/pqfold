@@ -184,11 +184,20 @@
   Источник: [AUDIT_SCOPE.md:90](audit_pack/AUDIT_SCOPE.md#L90).
 - [ ] **R25.** Сверить и включить необходимые тексты лицензий и уведомления
   третьих сторон, особенно NIST ACVP, HQC и IETF, до публикации.
-  Источники: [REUSE.toml:31](../REUSE.toml#L31),
-  [export_standalone_repo.sh:133](../scripts/export_standalone_repo.sh#L133).
-- [ ] **S15.** Синхронно заменить `LicenseRef-PI-LABYRINTH-Commercial` на
-  `LicenseRef-PQFold-Commercial` в `secure_wipe.hpp`, `REUSE.toml` и
-  `COMMERCIAL_LICENSING.md`; проверить согласованность и лицензионные тексты.
+  Источники: [REUSE.toml:31](../REUSE.toml#L31).
+- [ ] **S15.** Синхронно переименовать коммерческий SPDX идентификатор на
+  `LicenseRef-PQFold-Commercial` во всех проектных текстах и исходниках:
+  `CLA.md`, `COMMERCIAL_LICENSING.md`, `REUSE.toml`,
+  `pqfold_v2_cpp/CLA.md`, `pqfold_v2_cpp/COMMERCIAL_LICENSING.md`,
+  `pqfold_v2_cpp/REUSE.toml`, `pqfold_v2_cpp/docs/V2_1_RELEASE_CHECKLIST.md`,
+  `pqfold_v2_cpp/src/internal/hash_internal/sha256.hpp`,
+  `pqfold_v2_cpp/src/internal/hash_internal/sha3.hpp`,
+  `pqfold_v2_cpp/src/internal/hash_internal/sha512.hpp`,
+  `pqfold_v2_cpp/src/internal/secure_wipe.hpp`,
+  `pqfold_v2_cpp/src/internal/sha256.cpp`,
+  `pqfold_v2_cpp/src/internal/sha3.cpp`; переименование выполнено в Срезе A.
+  Осталось добавить юридические текстовые файлы коммерческой лицензии и
+  других недостающих `LicenseRef-*` идентификаторов в Срезе B.
   Источники: [REUSE.toml:14](../REUSE.toml#L14),
   [COMMERCIAL_LICENSING.md:3](../COMMERCIAL_LICENSING.md#L3).
 - [ ] **S16.** После фактической публикации обновить проверенные контакты на

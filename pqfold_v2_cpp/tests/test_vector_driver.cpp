@@ -160,23 +160,23 @@ int main() {
             } else if (op == "PQSMOKE") {
                 need(0);
                 auto mk = pq.mlkem_keypair();
-                pi_labyrinth::detail::WipeGuard mk_guard(mk.second);
+                pqfold_v2::detail::WipeGuard mk_guard(mk.second);
                 auto mc = pq.mlkem_encaps(mk.first);
-                pi_labyrinth::detail::WipeGuard mc_guard(mc.second);
+                pqfold_v2::detail::WipeGuard mc_guard(mc.second);
                 auto ms = pq.mlkem_decaps(mc.first, mk.second);
-                pi_labyrinth::detail::WipeGuard ms_guard(ms);
+                pqfold_v2::detail::WipeGuard ms_guard(ms);
                 if (mc.second != ms) throw std::runtime_error("ML-KEM smoke mismatch");
                 auto hk = pq.hqc_keypair();
-                pi_labyrinth::detail::WipeGuard hk_guard(hk.second);
+                pqfold_v2::detail::WipeGuard hk_guard(hk.second);
                 auto hc = pq.hqc_encaps(hk.first);
-                pi_labyrinth::detail::WipeGuard hc_guard(hc.second);
+                pqfold_v2::detail::WipeGuard hc_guard(hc.second);
                 auto hs = pq.hqc_decaps_and_zero(hc.first, hk.second);
-                pi_labyrinth::detail::WipeGuard hs_guard(hs);
+                pqfold_v2::detail::WipeGuard hs_guard(hs);
                 if (hc.second != hs ||
                     !std::all_of(hk.second.begin(), hk.second.end(), [](auto x) { return x == 0; }))
                     throw std::runtime_error("HQC smoke mismatch or secret not wiped");
                 auto dk = pq.mldsa_keypair();
-                pi_labyrinth::detail::WipeGuard dk_guard(dk.second);
+                pqfold_v2::detail::WipeGuard dk_guard(dk.second);
                 const Buffer message{0x71, 0x72};
                 auto signature = pq.mldsa_sign(message, dk.second);
                 if (!pq.mldsa_verify(message, signature, dk.first))

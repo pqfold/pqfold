@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PI-LABYRINTH-Commercial
+// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial
 #pragma once
 
 #include <atomic>
@@ -14,7 +14,7 @@
 #include <string.h>
 #endif
 
-namespace pi_labyrinth::detail {
+namespace pqfold_v2::detail {
 
 inline void secure_wipe(void* data, std::size_t size) noexcept {
     if (size == 0) return;
@@ -47,4 +47,4 @@ private:
     Container& value_;
 };
 
-} // namespace pi_labyrinth::detail
+} // namespace pqfold_v2::detail

@@ -44,7 +44,7 @@ EccKey x25519_public_from_private(std::span<const std::uint8_t, 32> secret) {
 bool x25519_dh(std::span<const std::uint8_t, 32> secret,
                std::span<const std::uint8_t, 32> peer, EccKey& shared) {
     EccKey result{};
-    pi_labyrinth::detail::WipeGuard guard(result);
+    pqfold_v2::detail::WipeGuard guard(result);
     crypto_x25519(result.data(), secret.data(), peer.data());
     std::uint8_t any = 0;
     for (auto byte : result) any |= byte;
@@ -54,8 +54,8 @@ bool x25519_dh(std::span<const std::uint8_t, 32> secret,
 EccKey ed25519_public_from_seed(std::span<const std::uint8_t, 32> seed) {
     std::array<std::uint8_t, 32> seed_copy{};
     std::array<std::uint8_t, 64> secret{};
-    pi_labyrinth::detail::WipeGuard seed_guard(seed_copy);
-    pi_labyrinth::detail::WipeGuard secret_guard(secret);
+    pqfold_v2::detail::WipeGuard seed_guard(seed_copy);
+    pqfold_v2::detail::WipeGuard secret_guard(secret);
     std::copy(seed.begin(), seed.end(), seed_copy.begin());
     EccKey public_key{};
     crypto_ed25519_key_pair(secret.data(), public_key.data(), seed_copy.data());
@@ -65,8 +65,8 @@ EdSignature ed25519_sign(std::span<const std::uint8_t, 32> seed,
                          std::span<const std::uint8_t> message) {
     std::array<std::uint8_t, 32> seed_copy{};
     std::array<std::uint8_t, 64> secret{};
-    pi_labyrinth::detail::WipeGuard seed_guard(seed_copy);
-    pi_labyrinth::detail::WipeGuard secret_guard(secret);
+    pqfold_v2::detail::WipeGuard seed_guard(seed_copy);
+    pqfold_v2::detail::WipeGuard secret_guard(secret);
     std::copy(seed.begin(), seed.end(), seed_copy.begin());
     EccKey public_key{};
     crypto_ed25519_key_pair(secret.data(), public_key.data(), seed_copy.data());

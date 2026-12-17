@@ -127,7 +127,7 @@ pqfold_status_t pqfold_create(const pqfold_config* cfg, pqfold_ctx** out_ctx) {
                 return PQFOLD_STATUS_INVALID_ARG;
         } else {
             auto keys = ctx->backend.mldsa_keypair();
-            pi_labyrinth::detail::WipeGuard wipe(keys.second);
+            pqfold_v2::detail::WipeGuard wipe(keys.second);
             if (keys.first.size() != ctx->mldsa_pk.size() || keys.second.size() != ctx->mldsa_sk.size())
                 throw std::runtime_error("invalid ML-DSA key sizes");
             std::copy(keys.first.begin(), keys.first.end(), ctx->mldsa_pk.begin());

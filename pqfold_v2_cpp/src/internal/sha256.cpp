@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PI-LABYRINTH-Commercial
-#include "pi_labyrinth/sha256.hpp"
+// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial
+#include "hash_internal/sha256.hpp"
 #include "secure_wipe.hpp"
 
 #include <algorithm>
@@ -7,7 +7,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace pi_labyrinth {
+namespace pqfold_v2 {
 namespace {
 
 constexpr std::array<std::uint32_t, 64> constants{
@@ -195,4 +195,4 @@ bool constant_time_equal(std::span<const std::uint8_t> a, std::span<const std::u
     return difference == 0;
 }
 
-} // namespace pi_labyrinth
+} // namespace pqfold_v2

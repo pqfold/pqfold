@@ -11,7 +11,7 @@ path = [
 ]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Andrii Kostin (andykostin1-maker)"
-SPDX-License-Identifier = "AGPL-3.0-or-later OR LicenseRef-PI-LABYRINTH-Commercial"
+SPDX-License-Identifier = "AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial"
 
 [[annotations]]
 path = ["third_party/monocypher/**", "pqfold_v2_cpp/third_party/monocypher/**"]

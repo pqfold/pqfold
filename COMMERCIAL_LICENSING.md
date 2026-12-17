@@ -2,7 +2,7 @@
 
 PQ-Fold v2 project-authored material is offered under either
 `AGPL-3.0-or-later` or a separately negotiated
-`LicenseRef-PI-LABYRINTH-Commercial` agreement. A commercial license can
+`LicenseRef-PQFold-Commercial` agreement. A commercial license can
 permit proprietary firmware, embedded devices, closed-source gateways, and
 commercial SaaS without AGPL source-disclosure obligations for the licensed
 project material. Third-party components and test vectors retain their own
@@ -20,7 +20,7 @@ licenses and notices. No commercial rights are granted by this page alone.
    packages.
 
 Terms, pricing, support, and availability require a signed agreement.
-Contact [andykostin1-maker](https://github.com/andykostin1-maker) or
+Contact [andykostin1-maker](https://github.com/pqfold/pqfold) or
 [pqfold@proton.me](mailto:pqfold@proton.me) for commercial inquiries and NRE pilots.
 
 ## Release status

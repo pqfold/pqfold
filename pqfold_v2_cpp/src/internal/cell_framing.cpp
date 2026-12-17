@@ -180,7 +180,7 @@ Cell576 seal_cell(std::span<const std::uint8_t, 32> key, std::uint8_t phase, std
                   std::uint32_t generation, std::uint64_t nonce, Bytes context, Bytes sender,
                   Bytes receiver, std::span<const std::uint8_t, 544> payload) {
     auto parsed = unpack_inner(payload, phase, direction, generation);
-    pi_labyrinth::detail::WipeGuard guard(parsed.raw);
+    pqfold_v2::detail::WipeGuard guard(parsed.raw);
     const auto h = header(phase, direction, generation, nonce);
     std::array<std::uint8_t, 512> ad{};
     const auto n = aad(ad, h, context, sender, receiver);
@@ -199,7 +199,7 @@ InnerCell open_cell(std::span<const std::uint8_t, 32> key, std::span<const std::
     std::array<std::uint8_t, 512> ad{};
     const auto n = aad(ad, h, context, sender, receiver);
     Inner544 plain{};
-    pi_labyrinth::detail::WipeGuard guard(plain);
+    pqfold_v2::detail::WipeGuard guard(plain);
     const auto status = aes256_gcm_siv_open(key, std::span<const std::uint8_t, 12>(h.data() + 2, 12),
                                              Bytes(ad).first(n), cell.subspan(16), plain);
     if (status != AeadStatus::ok) throw std::runtime_error("cell authentication failed");

@@ -87,10 +87,10 @@ std::unique_ptr<DuplexFold> DuplexFold::clone_for_test() const {
 void DuplexFold::random(std::string_view purpose, std::span<std::uint8_t> output) {
     std::array<std::uint8_t, 64> entropy{};
     std::array<std::uint8_t, 4096> extra{};
-    pi_labyrinth::detail::WipeGuard eg(entropy);
-    pi_labyrinth::detail::WipeGuard xg(extra);
+    pqfold_v2::detail::WipeGuard eg(entropy);
+    pqfold_v2::detail::WipeGuard xg(extra);
     auto key = hedge_key(state_->rk, state_->h0, generation_, state_->node);
-    pi_labyrinth::detail::WipeGuard kg(key);
+    pqfold_v2::detail::WipeGuard kg(key);
     os_random(entropy);
     std::optional<Bytes> additional;
     if (extra_) {
@@ -115,8 +115,8 @@ Bytes DuplexFold::make_contribution(std::uint32_t bind) {
     write32(std::span(s->payload).subspan(4, 4), bind);
     Key32 ephemeral{}, dh{}, seed{};
     std::array<std::uint8_t, 64> keyseed{};
-    pi_labyrinth::detail::WipeGuard e(ephemeral), d(dh), sd(seed);
-    pi_labyrinth::detail::WipeGuard ks(keyseed);
+    pqfold_v2::detail::WipeGuard e(ephemeral), d(dh), sd(seed);
+    pqfold_v2::detail::WipeGuard ks(keyseed);
     random("X25519_ENCAP", ephemeral);
     auto ctx = x25519_public_from_private(ephemeral);
     if (!x25519_dh(ephemeral, state_->peer_x, dh)) throw std::invalid_argument("invalid peer X25519 key");
@@ -124,7 +124,7 @@ Bytes DuplexFold::make_contribution(std::uint32_t bind) {
     std::copy(ctx.begin(), ctx.end(), s->payload.begin() + 8);
     random("MLKEM_ENCAP", seed);
     auto encaps = backend_.mlkem_encaps_derand(state_->peer_m, seed);
-    pi_labyrinth::detail::WipeGuard ss_guard(encaps.second);
+    pqfold_v2::detail::WipeGuard ss_guard(encaps.second);
     copy_exact(encaps.second, s->ssm);
     std::copy(encaps.first.begin(), encaps.first.end(), s->payload.begin() + 40);
     random("X25519_KEYGEN", s->next_x_sk);
@@ -132,7 +132,7 @@ Bytes DuplexFold::make_contribution(std::uint32_t bind) {
     std::copy(next_x.begin(), next_x.end(), s->payload.begin() + 1608);
     random("MLKEM_KEYGEN", keyseed);
     auto pair = backend_.mlkem_keypair_derand(keyseed);
-    pi_labyrinth::detail::WipeGuard sk_guard(pair.second);
+    pqfold_v2::detail::WipeGuard sk_guard(pair.second);
     copy_exact(pair.second, s->next_m_sk);
     std::copy(pair.first.begin(), pair.first.end(), s->payload.begin() + 1640);
     state_->local = std::move(s);
@@ -150,7 +150,7 @@ void DuplexFold::receive_contribution(Bytes payload) {
     if (read32(payload) != generation_ || (bind != NO_DEEP_BINDING && (!bind || bind % 2 != parity)))
         throw std::invalid_argument("invalid FastContrib generation or binding");
     Key32 next_x{}, probe_secret{}, probe_dh{};
-    pi_labyrinth::detail::WipeGuard probe_guard(probe_dh);
+    pqfold_v2::detail::WipeGuard probe_guard(probe_dh);
     copy_exact(payload.subspan(1608, 32), next_x);
     if (!x25519_dh(probe_secret, next_x, probe_dh) ||
         !backend_.mlkem_public_key_check(payload.subspan(1640, 1568)))
@@ -159,13 +159,13 @@ void DuplexFold::receive_contribution(Bytes payload) {
     s->bind = bind;
     std::copy(payload.begin(), payload.end(), s->payload.begin());
     Key32 dh{}, ctx{};
-    pi_labyrinth::detail::WipeGuard dh_guard(dh);
+    pqfold_v2::detail::WipeGuard dh_guard(dh);
     copy_exact(s->ctx(), ctx);
     if (!x25519_dh(state_->x_sk, ctx, dh)) throw std::invalid_argument("invalid X25519 ciphertext");
     auto own_x = x25519_public_from_private(state_->x_sk);
     s->ssx = normalize_x25519(dh, ctx, own_x);
     auto ss = backend_.mlkem_decaps(s->ctm(), state_->m_sk);
-    pi_labyrinth::detail::WipeGuard ss_guard(ss);
+    pqfold_v2::detail::WipeGuard ss_guard(ss);
     copy_exact(ss, s->ssm);
     state_->remote = std::move(s);
 }
@@ -181,7 +181,7 @@ std::unique_ptr<FoldCandidate> DuplexFold::candidate(const DeepContribution* dee
     auto ss = deep ? combine_epoch_3(state_->h0, generation_, id, deep->epk_hqc, keys,
                                      deep->ct_hqc, deep->ss_hqc, components)
                    : combine_epoch_2(state_->h0, generation_, keys, components);
-    pi_labyrinth::detail::WipeGuard guard(ss);
+    pqfold_v2::detail::WipeGuard guard(ss);
     auto result = std::make_unique<FoldCandidate>();
     if (state_->nlm) {
         result->next_nlm_state = state_->nlm;
@@ -191,7 +191,7 @@ std::unique_ptr<FoldCandidate> DuplexFold::candidate(const DeepContribution* dee
         NlmDeep deep_fields{id, deep ? Bytes(deep->epk_hqc) : Bytes{}, deep ? Bytes(deep->ct_hqc) : Bytes{}};
         auto squeeze = nlm512_step(*result->next_nlm_state, state_->h0, generation_, ciphertexts,
                                    keys, deep ? &deep_fields : nullptr);
-        pi_labyrinth::detail::WipeGuard squeeze_guard(squeeze);
+        pqfold_v2::detail::WipeGuard squeeze_guard(squeeze);
         result->rk_next = epoch_key(state_->rk, state_->h0, generation_, ss, squeeze);
     } else result->rk_next = epoch_key(state_->rk, state_->h0, generation_, ss);
     if (deep) result->selected_deep_id = id;

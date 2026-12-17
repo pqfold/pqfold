@@ -23,18 +23,18 @@ Key32 plain_candidate(PqBackend& backend, Bytes a, Bytes b, const Key32& xa, con
     Key32 ac{}, bc{}, adh{}, bdh{};
     std::copy(actx.begin(), actx.end(), ac.begin());
     std::copy(bctx.begin(), bctx.end(), bc.begin());
-    pi_labyrinth::detail::WipeGuard ag(adh), bg(bdh);
+    pqfold_v2::detail::WipeGuard ag(adh), bg(bdh);
     check(x25519_dh(xb, ac, adh) && x25519_dh(xa, bc, bdh), "dh");
     auto ax = normalize_x25519(adh, actx, x25519_public_from_private(xb));
     auto bx = normalize_x25519(bdh, bctx, x25519_public_from_private(xa));
     auto am = backend.mlkem_decaps(actm, mb), bm = backend.mlkem_decaps(bctm, ma);
-    pi_labyrinth::detail::WipeGuard axg(ax), bxg(bx);
-    pi_labyrinth::detail::WipeGuard amg(am), bmg(bm);
+    pqfold_v2::detail::WipeGuard axg(ax), bxg(bx);
+    pqfold_v2::detail::WipeGuard amg(am), bmg(bm);
     auto keys = canonical_public_keys(a.subspan(1608, 32), a.subspan(1640, 1568),
                                       b.subspan(1608, 32), b.subspan(1640, 1568));
     FastKemComponents components{{{actx, ax}, {actm, am}, {bctx, bx}, {bctm, bm}}};
     auto fold = combine_epoch_2(h0, 0, keys, components);
-    pi_labyrinth::detail::WipeGuard fg(fold);
+    pqfold_v2::detail::WipeGuard fg(fold);
     return epoch_key(rk, h0, 0, fold);
 }
 void run() {
@@ -43,7 +43,7 @@ void run() {
     xa[0] = 3; xb[0] = 7; h0[0] = 8; rk[0] = 9;
     const auto pxa = x25519_public_from_private(xa), pxb = x25519_public_from_private(xb);
     auto ma = backend.mlkem_keypair(), mb = backend.mlkem_keypair();
-    pi_labyrinth::detail::WipeGuard ga(ma.second), gb(mb.second);
+    pqfold_v2::detail::WipeGuard ga(ma.second), gb(mb.second);
     DuplexFold a(backend, Role::initiator, 0, h0, rk, text("a"), text("b"), xa, ma.second, pxb, mb.first, chain);
     DuplexFold b(backend, Role::responder, 0, h0, rk, text("b"), text("a"), xb, mb.second, pxa, ma.first, chain);
     auto pa = a.make_contribution(), pb = b.make_contribution();
@@ -81,7 +81,7 @@ void run() {
     check(nlm_snapshot->rk_next == na->rk_next &&
           nlm_snapshot->next_nlm_state == na->next_nlm_state, "NLM clone");
     auto plain = plain_candidate(backend, npa, npb, xa, xb, ma.second, mb.second, h0, rk);
-    pi_labyrinth::detail::WipeGuard plain_guard(plain);
+    pqfold_v2::detail::WipeGuard plain_guard(plain);
     check(na->next_nlm_state && na->next_nlm_state == nb->next_nlm_state &&
           na->rk_next == nb->rk_next && na->rk_next != plain, "nlm glare");
     nlm512_clear(nlm);

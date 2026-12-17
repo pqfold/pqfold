@@ -754,8 +754,8 @@ All wire cells are caller-owned fixed-size 576-byte buffers. No C++ exception
 may cross the ABI. `pqfold_config` contains node/peer IDs, optional cookie and
 identity material, mode flags (`FAST_START_1RTT`, `STRICT_WAIT_ACK`,
 `CHAFF_ENABLE`), deep-KEM interval/maximum policy, monotonic callback, and a
-neutral optional `extra_entropy_cb`. The v2 core has no Split-Anchor
-references or dependencies; any adapter must live outside the protocol core.
+neutral optional `extra_entropy_cb`. Any adapter must live outside the
+protocol core.
 
 Internal implementation target:
 
@@ -782,9 +782,8 @@ pqfold_v2_cpp/
 ```
 
 Do not delete or rewrite the v1 monolith during Gate 0 or Gate 1. Do not mix
-v1 wire formats, KATs, or APIs into v2. Split-Anchor remains an independent
-project; the neutral entropy callback is only an extension point, not a
-dependency or protocol integration.
+v1 wire formats, KATs, or APIs into v2. The neutral entropy callback is only
+an extension point, not a dependency or protocol integration.
 
 ## 10. Gate sequence and acceptance
 

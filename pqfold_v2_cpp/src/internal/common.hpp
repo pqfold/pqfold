@@ -4,6 +4,6 @@
 
 namespace pqfold_v2 {
 inline void secure_zero(void* p, std::size_t n) noexcept {
-    pi_labyrinth::detail::secure_wipe(p, n);
+    pqfold_v2::detail::secure_wipe(p, n);
 }
 }

@@ -31,7 +31,7 @@ std::size_t signature(Bytes h, const InitFields& f, std::optional<Bytes> digest,
 Key32 mac(Bytes key, Bytes sig, std::string_view domain) {
     wire::size(key, 32);
     std::array<std::uint8_t, 7050> buffer{};
-    pi_labyrinth::detail::WipeGuard guard(buffer);
+    pqfold_v2::detail::WipeGuard guard(buffer);
     wire::Writer w(buffer);
     w.add(text(domain)); w.add(sig);
     return hmac_sha256(key, w.bytes());
@@ -39,7 +39,7 @@ Key32 mac(Bytes key, Bytes sig, std::string_view domain) {
 }
 Key32 compute_h_init2(const InitFields& f) {
     validate(f);
-    pi_labyrinth::Sha3_256 hash;
+    pqfold_v2::Sha3_256 hash;
     for (auto label : {"PQFOLD_V2_HINIT2", "PQFOLD_V2", "X25519", "ML-KEM-1024",
                        "HQC-5-161cd4f", "Ed25519", "ML-DSA-87", "AES-256-GCM-SIV",
                        "IR-RS-CAUCHY-64"})
@@ -49,7 +49,7 @@ Key32 compute_h_init2(const InitFields& f) {
 }
 Key32 compute_h0(Bytes h, Bytes core, Bytes body, Bytes auth_b, Bytes auth_a) {
     wire::size(h, 32); wire::size(core, 3232);
-    pi_labyrinth::Sha3_256 hash;
+    pqfold_v2::Sha3_256 hash;
     for (auto part : {text("PQFOLD_V2_TRANSCRIPT"), h, core, body, auth_b, auth_a})
         wire::hash_field(hash, part);
     return hash.finish();
@@ -80,7 +80,7 @@ std::array<std::uint8_t, 20> compute_cookie(Bytes key, std::uint32_t bucket, Byt
     wire::Writer w(scratch);
     for (auto v : {Bytes(b), addr, text("PQFOLD_V2"), Bytes(id), digest}) w.add(v);
     auto tag = hmac_sha256(key, w.bytes());
-    pi_labyrinth::detail::WipeGuard guard(tag);
+    pqfold_v2::detail::WipeGuard guard(tag);
     std::array<std::uint8_t, 20> result{};
     std::copy(b.begin(), b.end(), result.begin());
     std::copy_n(tag.begin(), 16, result.begin() + 4);

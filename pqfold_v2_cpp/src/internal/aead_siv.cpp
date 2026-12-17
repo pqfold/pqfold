@@ -158,7 +158,7 @@ public:
         std::uint8_t rcon=1;
         while(pos<240) {
             std::array<std::uint8_t,4> word{};
-            pi_labyrinth::detail::WipeGuard wg(word);
+            pqfold_v2::detail::WipeGuard wg(word);
             std::copy_n(expanded.begin()+pos-4,4,word.begin());
             if((pos/4)%8==0) {
                 std::rotate(word.begin(),word.begin()+1,word.end());
@@ -173,16 +173,16 @@ public:
         }
         for(unsigned r=0;r<15;++r)
             std::copy_n(expanded.begin()+r*16,16,keys_[r].begin());
-        pi_labyrinth::detail::secure_wipe(expanded.data(),expanded.size());
+        pqfold_v2::detail::secure_wipe(expanded.data(),expanded.size());
     }
     ~AesPortable() {
-        for(auto& k:keys_)pi_labyrinth::detail::secure_wipe(k.data(),k.size());
+        for(auto& k:keys_)pqfold_v2::detail::secure_wipe(k.data(),k.size());
     }
     AesPortable(const AesPortable&)=delete;
     AesPortable& operator=(const AesPortable&)=delete;
     Block encrypt(const Block& input) const {
         std::array<std::array<std::uint8_t,4>,4> state{};
-        pi_labyrinth::detail::WipeGuard sg(state);
+        pqfold_v2::detail::WipeGuard sg(state);
         for(unsigned i=0;i<16;++i)state[i%4][i/4]=input[i];
         add(state,0);
         for(unsigned r=1;r<14;++r) {
@@ -256,7 +256,7 @@ public:
         keys_[14]=exp_first<64>(a,b);
     }
     PQFOLD_X86_HW_TARGET ~AesX86() {
-        pi_labyrinth::detail::secure_wipe(keys_.data(),sizeof(keys_));
+        pqfold_v2::detail::secure_wipe(keys_.data(),sizeof(keys_));
     }
     PQFOLD_X86_HW_TARGET Block encrypt(const Block& input) const {
         auto x=_mm_xor_si128(_mm_loadu_si128(
@@ -294,7 +294,7 @@ public:
         std::uint8_t rcon=1;
         while(pos<240) {
             std::array<std::uint8_t,4> word{};
-            pi_labyrinth::detail::WipeGuard wg(word);
+            pqfold_v2::detail::WipeGuard wg(word);
             std::copy_n(expanded.begin()+pos-4,4,word.begin());
             if((pos/4)%8==0) {
                 std::rotate(word.begin(),word.begin()+1,word.end());
@@ -309,10 +309,10 @@ public:
         }
         for(unsigned r=0;r<15;++r)
             std::copy_n(expanded.begin()+r*16,16,keys_[r].begin());
-        pi_labyrinth::detail::secure_wipe(expanded.data(),expanded.size());
+        pqfold_v2::detail::secure_wipe(expanded.data(),expanded.size());
     }
     PQFOLD_ARM_HW_TARGET ~AesArm() {
-        for(auto& k:keys_)pi_labyrinth::detail::secure_wipe(k.data(),k.size());
+        for(auto& k:keys_)pqfold_v2::detail::secure_wipe(k.data(),k.size());
     }
     PQFOLD_ARM_HW_TARGET Block encrypt(const Block& input) const {
         uint8x16_t state=vld1q_u8(input.data());
@@ -348,11 +348,11 @@ enum class Backend { x86, arm, portable };
 template<class Aes>
 void derive(const Aes& master,std::span<const std::uint8_t,12> nonce,
             Block& auth,SecretKey& enc) {
-    Block input{};pi_labyrinth::detail::WipeGuard ig(input);
+    Block input{};pqfold_v2::detail::WipeGuard ig(input);
     std::copy(nonce.begin(),nonce.end(),input.begin()+4);
     for(unsigned i=0;i<6;++i) {
         input[0]=static_cast<std::uint8_t>(i);
-        auto e=master.encrypt(input);pi_labyrinth::detail::WipeGuard eg(e);
+        auto e=master.encrypt(input);pqfold_v2::detail::WipeGuard eg(e);
         if(i<2)std::copy_n(e.begin(),8,auth.begin()+8*i);
         else std::copy_n(e.begin(),8,enc.begin()+8*(i-2));
     }
@@ -363,7 +363,7 @@ Block make_tag(const Aes& aes,const Block& auth,
                std::span<const std::uint8_t> aad,
                std::span<const std::uint8_t> input,
                const Block* ciphertext_tag) {
-    Block state{},counter{};pi_labyrinth::detail::WipeGuard sg(state),cg(counter);
+    Block state{},counter{};pqfold_v2::detail::WipeGuard sg(state),cg(counter);
     if(ciphertext_tag) {
         counter=*ciphertext_tag;counter[15]|=0x80;
     }
@@ -372,7 +372,7 @@ Block make_tag(const Aes& aes,const Block& auth,
             const auto count=std::min<std::size_t>(16,data.size());
             if(decrypt) {
                 auto stream=aes.encrypt(counter);
-                pi_labyrinth::detail::WipeGuard wg(stream);
+                pqfold_v2::detail::WipeGuard wg(stream);
                 for(std::size_t i=0;i<count;++i)state[i]^=data[i]^stream[i];
                 increment_counter(counter);
             } else if(count==16) {
@@ -424,11 +424,11 @@ void crypt(const Aes& aes,const Block& tag,
            std::span<const std::uint8_t> input,
            std::span<std::uint8_t> output) {
     auto counter=tag;counter[15]|=0x80;
-    pi_labyrinth::detail::WipeGuard cg(counter);
+    pqfold_v2::detail::WipeGuard cg(counter);
     std::size_t offset=0;
     while(input.size()-offset>=64) {
         std::array<Block,4> streams{};
-        pi_labyrinth::detail::WipeGuard sg(streams);
+        pqfold_v2::detail::WipeGuard sg(streams);
         for(unsigned i=0;i<4;++i){streams[i]=counter;increment_counter(counter);}
         aes.encrypt_four(streams);
 #if defined(_M_X64)||defined(__x86_64__)||defined(_M_IX86)||defined(__i386__)
@@ -451,7 +451,7 @@ void crypt(const Aes& aes,const Block& tag,
     }
     while(offset<input.size()) {
         auto stream=aes.encrypt(counter);
-        pi_labyrinth::detail::WipeGuard sg(stream);
+        pqfold_v2::detail::WipeGuard sg(stream);
         const auto count=std::min<std::size_t>(16,input.size()-offset);
 #if defined(_M_X64)||defined(__x86_64__)||defined(_M_IX86)||defined(__i386__)
         if constexpr(std::is_same_v<Aes,AesX86>) {
@@ -590,9 +590,9 @@ AeadStatus aes256_gcm_siv_seal_portable(
        output.size()!=plaintext.size()+16||!valid_overlap(plaintext,output))
         return AeadStatus::invalid_input;
     Block auth{},tag{};SecretKey enc{};
-    pi_labyrinth::detail::WipeGuard ag(auth);
-    pi_labyrinth::detail::WipeGuard eg(enc);
-    pi_labyrinth::detail::WipeGuard tg(tag);
+    pqfold_v2::detail::WipeGuard ag(auth);
+    pqfold_v2::detail::WipeGuard eg(enc);
+    pqfold_v2::detail::WipeGuard tg(tag);
     {AesPortable master(key);derive(master,nonce,auth,enc);}
     AesPortable aes(enc);
     tag=make_tag<AesPortable,Backend::portable>(aes,auth,nonce,aad,plaintext,nullptr);
@@ -608,15 +608,15 @@ AeadStatus aes256_gcm_siv_open_portable(
        output.size()!=ciphertext.size()-16||!valid_overlap(ciphertext,output))
         return AeadStatus::invalid_input;
     Block auth{},tag{};SecretKey enc{};
-    pi_labyrinth::detail::WipeGuard ag(auth);
-    pi_labyrinth::detail::WipeGuard eg(enc);
-    pi_labyrinth::detail::WipeGuard tg(tag);
+    pqfold_v2::detail::WipeGuard ag(auth);
+    pqfold_v2::detail::WipeGuard eg(enc);
+    pqfold_v2::detail::WipeGuard tg(tag);
     {AesPortable master(key);derive(master,nonce,auth,enc);}
     AesPortable aes(enc);
     const auto size=ciphertext.size()-16;
     std::copy(ciphertext.begin()+size,ciphertext.end(),tag.begin());
     auto expected=make_tag<AesPortable,Backend::portable>(aes,auth,nonce,aad,ciphertext.first(size),&tag);
-    pi_labyrinth::detail::WipeGuard eg2(expected);
+    pqfold_v2::detail::WipeGuard eg2(expected);
     std::uint8_t diff=0;
     for(unsigned i=0;i<16;++i)diff|=tag[i]^expected[i];
     if(diff)return AeadStatus::authentication_failed;
@@ -639,9 +639,9 @@ AeadStatus aes256_gcm_siv_seal(
        output.size()!=plaintext.size()+16||!valid_overlap(plaintext,output))
         return AeadStatus::invalid_input;
     Block auth{},tag{};SecretKey enc{};
-    pi_labyrinth::detail::WipeGuard ag(auth);
-    pi_labyrinth::detail::WipeGuard eg(enc);
-    pi_labyrinth::detail::WipeGuard tg(tag);
+    pqfold_v2::detail::WipeGuard ag(auth);
+    pqfold_v2::detail::WipeGuard eg(enc);
+    pqfold_v2::detail::WipeGuard tg(tag);
     {AesX86 master(key);derive(master,nonce,auth,enc);}
     AesX86 aes(enc);
     tag=make_tag<AesX86,Backend::x86>(aes,auth,nonce,aad,plaintext,nullptr);
@@ -655,9 +655,9 @@ AeadStatus aes256_gcm_siv_seal(
        output.size()!=plaintext.size()+16||!valid_overlap(plaintext,output))
         return AeadStatus::invalid_input;
     Block auth{},tag{};SecretKey enc{};
-    pi_labyrinth::detail::WipeGuard ag(auth);
-    pi_labyrinth::detail::WipeGuard eg(enc);
-    pi_labyrinth::detail::WipeGuard tg(tag);
+    pqfold_v2::detail::WipeGuard ag(auth);
+    pqfold_v2::detail::WipeGuard eg(enc);
+    pqfold_v2::detail::WipeGuard tg(tag);
     {AesArm master(key);derive(master,nonce,auth,enc);}
     AesArm aes(enc);
     tag=make_tag<AesArm,Backend::arm>(aes,auth,nonce,aad,plaintext,nullptr);
@@ -679,15 +679,15 @@ AeadStatus aes256_gcm_siv_open(
        output.size()!=ciphertext.size()-16||!valid_overlap(ciphertext,output))
         return AeadStatus::invalid_input;
     Block auth{},tag{};SecretKey enc{};
-    pi_labyrinth::detail::WipeGuard ag(auth);
-    pi_labyrinth::detail::WipeGuard eg(enc);
-    pi_labyrinth::detail::WipeGuard tg(tag);
+    pqfold_v2::detail::WipeGuard ag(auth);
+    pqfold_v2::detail::WipeGuard eg(enc);
+    pqfold_v2::detail::WipeGuard tg(tag);
     {AesX86 master(key);derive(master,nonce,auth,enc);}
     AesX86 aes(enc);
     const auto size=ciphertext.size()-16;
     std::copy(ciphertext.begin()+size,ciphertext.end(),tag.begin());
     auto expected=make_tag<AesX86,Backend::x86>(aes,auth,nonce,aad,ciphertext.first(size),&tag);
-    pi_labyrinth::detail::WipeGuard eg2(expected);
+    pqfold_v2::detail::WipeGuard eg2(expected);
     std::uint8_t diff=0;
     for(unsigned i=0;i<16;++i)diff|=tag[i]^expected[i];
     if(diff)return AeadStatus::authentication_failed;
@@ -700,15 +700,15 @@ AeadStatus aes256_gcm_siv_open(
        output.size()!=ciphertext.size()-16||!valid_overlap(ciphertext,output))
         return AeadStatus::invalid_input;
     Block auth{},tag{};SecretKey enc{};
-    pi_labyrinth::detail::WipeGuard ag(auth);
-    pi_labyrinth::detail::WipeGuard eg(enc);
-    pi_labyrinth::detail::WipeGuard tg(tag);
+    pqfold_v2::detail::WipeGuard ag(auth);
+    pqfold_v2::detail::WipeGuard eg(enc);
+    pqfold_v2::detail::WipeGuard tg(tag);
     {AesArm master(key);derive(master,nonce,auth,enc);}
     AesArm aes(enc);
     const auto size=ciphertext.size()-16;
     std::copy(ciphertext.begin()+size,ciphertext.end(),tag.begin());
     auto expected=make_tag<AesArm,Backend::arm>(aes,auth,nonce,aad,ciphertext.first(size),&tag);
-    pi_labyrinth::detail::WipeGuard eg2(expected);
+    pqfold_v2::detail::WipeGuard eg2(expected);
     std::uint8_t diff=0;
     for(unsigned i=0;i<16;++i)diff|=tag[i]^expected[i];
     if(diff)return AeadStatus::authentication_failed;

@@ -23,7 +23,7 @@ store alone is not protection against a full VM snapshot rollback.
 ## Reporting a vulnerability
 
 Please report suspected vulnerabilities privately through
-[GitHub Security Advisories](https://github.com/andykostin1-maker/PI-LABYRINTH/security/advisories/new)
+[GitHub Security Advisories](https://github.com/pqfold/pqfold/security/advisories/new)
 or by email to [pqfold@proton.me](mailto:pqfold@proton.me).
 Include the affected version or commit, platform, impact, and a minimal
 reproduction where possible. Do not publish exploit details before maintainers

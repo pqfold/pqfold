@@ -34,7 +34,7 @@ std::uint64_t load_be(Bytes bytes) {
 
 void chi(NlmState& state, bool inverse) {
     auto in = state;
-    pi_labyrinth::detail::WipeGuard guard(in);
+    pqfold_v2::detail::WipeGuard guard(in);
     for (unsigned i = 0; i < 8; ++i) {
         const unsigned base = i < 5 ? 0 : 5;
         const unsigned n = i < 5 ? 5 : 3;
@@ -63,14 +63,14 @@ void forward_round(NlmState& state) {
     }
     chi(state, false);
     auto t = state;
-    pi_labyrinth::detail::WipeGuard guard(t);
+    pqfold_v2::detail::WipeGuard guard(t);
     for (unsigned i = 0; i < 8; ++i)
         state[i] = std::rotl(t[sigma[i]] * multiplier, tau[i]);
 }
 template<std::uint64_t constant>
 void inverse_round(NlmState& state) {
     auto t = state;
-    pi_labyrinth::detail::WipeGuard guard(t);
+    pqfold_v2::detail::WipeGuard guard(t);
     for (unsigned i = 0; i < 8; ++i)
         state[sigma[i]] = std::rotr(t[i], tau[i]) * inverse_multiplier;
     chi(state, true);
@@ -111,9 +111,9 @@ void nlm512_permute_inv(NlmState& state, unsigned rounds) {
 NlmState nlm512_init(std::span<const std::uint8_t, 32> h0,
                      std::span<const std::uint8_t, 32> rk0) {
     auto encoded = frame({text("PQFOLD_V2_NLM_INIT"), h0, rk0});
-    pi_labyrinth::detail::WipeGuard encoded_guard(encoded);
+    pqfold_v2::detail::WipeGuard encoded_guard(encoded);
     auto hash = sha3_512(encoded);
-    pi_labyrinth::detail::WipeGuard hash_guard(hash);
+    pqfold_v2::detail::WipeGuard hash_guard(hash);
     NlmState result{};
     for (unsigned i = 0; i < 8; ++i)
         result[i] = load_be(Bytes(hash).subspan(i * 8, 8));
@@ -138,7 +138,7 @@ std::array<std::uint8_t, 32> nlm512_step(
         encoded = frame({text("PQFOLD_V2_NLM_STEP"), h0, g, ciphertexts, public_keys});
     }
     auto hash = sha3_512(encoded);
-    pi_labyrinth::detail::WipeGuard hash_guard(hash);
+    pqfold_v2::detail::WipeGuard hash_guard(hash);
     for (unsigned block = 0; block < 2; ++block) {
         for (unsigned i = 0; i < 4; ++i)
             state[i] ^= load_be(Bytes(hash).subspan(block * 32 + i * 8, 8));

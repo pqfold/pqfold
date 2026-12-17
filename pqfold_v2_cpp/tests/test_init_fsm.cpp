@@ -90,12 +90,12 @@ void rebind_clone_test(Fixture& f) {
         check(mismatch, "clone accepted different identity");
     };
     auto wrong_ed = f.ed_a;
-    pi_labyrinth::detail::WipeGuard ed_guard(wrong_ed);
+    pqfold_v2::detail::WipeGuard ed_guard(wrong_ed);
     wrong_ed[0] ^= 1;
     Identity wrong_seed(text("A"), text("B"), wrong_ed, f.m_a.second, f.a->peer_ed_pk, f.m_b.first);
     reject_identity(wrong_seed);
     auto wrong_sk = f.m_a.second;
-    pi_labyrinth::detail::WipeGuard sk_guard(wrong_sk);
+    pqfold_v2::detail::WipeGuard sk_guard(wrong_sk);
     wrong_sk.back() ^= 1;
     Identity wrong_mldsa(text("A"), text("B"), f.ed_a, wrong_sk, f.a->peer_ed_pk, f.m_b.first);
     reject_identity(wrong_mldsa);
@@ -163,17 +163,17 @@ void invalid_init_b_key(Fixture& f, bool invalid_x) {
     auto b = std::make_unique<std::array<std::uint8_t, 3232>>();
     auto prefix = std::span(*b);
     Key32 ephemeral{}, peer_x{}, dh{};
-    pi_labyrinth::detail::WipeGuard ephemeral_guard(ephemeral), dh_guard(dh);
+    pqfold_v2::detail::WipeGuard ephemeral_guard(ephemeral), dh_guard(dh);
     ephemeral[0] = 17;
     std::copy_n(core.begin() + 32, 32, peer_x.begin());
     check(x25519_dh(ephemeral, peer_x, dh), "InitB test X25519");
     const auto ctx = x25519_public_from_private(ephemeral);
     std::copy(ctx.begin(), ctx.end(), prefix.begin() + 32);
     auto enc = f.backend.mlkem_encaps(core_view.subspan(64, 1568));
-    pi_labyrinth::detail::WipeGuard enc_guard(enc.second);
+    pqfold_v2::detail::WipeGuard enc_guard(enc.second);
     std::copy(enc.first.begin(), enc.first.end(), prefix.begin() + 64);
     auto next = f.backend.mlkem_keypair();
-    pi_labyrinth::detail::WipeGuard next_guard(next.second);
+    pqfold_v2::detail::WipeGuard next_guard(next.second);
     std::copy(next.first.begin(), next.first.end(), prefix.begin() + 1664);
     if (!invalid_x) {
         const auto next_x = x25519_public_from_private(f.ed_b);
@@ -189,8 +189,8 @@ void invalid_init_b_key(Fixture& f, bool invalid_x) {
     auto ss = combine_init(fields.ct_x0, sx, fields.ct_m0, enc.second, h, fields.x0_a, fields.m0_a);
     auto pre = rk_pre0(ss, h);
     auto keys = handshake_keys(pre, h);
-    pi_labyrinth::detail::WipeGuard sxg(sx), ssg(ss), preg(pre);
-    pi_labyrinth::detail::WipeGuard keysg(keys);
+    pqfold_v2::detail::WipeGuard sxg(sx), ssg(ss), preg(pre);
+    pqfold_v2::detail::WipeGuard keysg(keys);
     auto sig_buffer = std::make_unique<std::array<std::uint8_t, 7017>>();
     const auto sig_len = compute_sig_input_b(h, fields, *sig_buffer);
     const auto sig_input = Bytes(*sig_buffer).first(sig_len);
@@ -227,7 +227,7 @@ void invalid_init_b_key(Fixture& f, bool invalid_x) {
 }
 void handshake(Fixture& f, bool poison, bool drop_confirm, bool bad_ed) {
     Key32 bad_seed{}; bad_seed.fill(0xff);
-    pi_labyrinth::detail::WipeGuard bad_seed_guard(bad_seed);
+    pqfold_v2::detail::WipeGuard bad_seed_guard(bad_seed);
     auto bad = std::make_unique<Identity>(text("B"), text("A"), bad_seed, f.m_b.second,
                                           ed25519_public_from_seed(f.ed_a), f.m_a.first);
     InitFSM a(*f.a, f.backend, Role::initiator, f.cookie_a);

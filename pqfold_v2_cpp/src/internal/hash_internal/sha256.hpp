@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PI-LABYRINTH-Commercial
+// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial
 #pragma once
 
 #include <array>
@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-namespace pi_labyrinth {
+namespace pqfold_v2 {
 
 using Digest256 = std::array<std::uint8_t, 32>;
 
@@ -35,4 +35,4 @@ private:
 [[nodiscard]] bool constant_time_equal(std::span<const std::uint8_t> a,
                                        std::span<const std::uint8_t> b) noexcept;
 
-} // namespace pi_labyrinth
+} // namespace pqfold_v2

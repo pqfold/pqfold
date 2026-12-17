@@ -118,8 +118,8 @@ std::optional<FecBuffer> FecInbound::try_candidate(std::uint64_t mask, FecValida
     std::array<unsigned, 32> indices{};
     std::array<std::uint8_t, 32 * 512> decoded{};
     std::array<std::uint8_t, 2048> workspace{};
-    pi_labyrinth::detail::WipeGuard decoded_guard(decoded);
-    pi_labyrinth::detail::WipeGuard workspace_guard(workspace);
+    pqfold_v2::detail::WipeGuard decoded_guard(decoded);
+    pqfold_v2::detail::WipeGuard workspace_guard(workspace);
     unsigned position = 0;
     for (unsigned index = 0; index < 64; ++index) {
         if (mask & (std::uint64_t{1} << index)) {

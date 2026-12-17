@@ -25,7 +25,7 @@ bool equal32(Bytes a, Bytes b) {
 }
 void check_next(PqBackend& backend, Bytes x, Bytes m) {
     Key32 pk{}, sk{}, dh{};
-    pi_labyrinth::detail::WipeGuard guard(dh);
+    pqfold_v2::detail::WipeGuard guard(dh);
     copy(x, pk);
     if (!x25519_dh(sk, pk, dh) || !backend.mlkem_public_key_check(m))
         throw std::invalid_argument("invalid INIT next key");
@@ -143,8 +143,8 @@ std::unique_ptr<InitFSM> InitFSM::clone_for_test(const Identity& identity) const
 void InitFSM::random(std::string_view purpose, std::span<std::uint8_t> out) {
     std::array<std::uint8_t, 64> entropy{};
     std::array<std::uint8_t, 4096> additional{};
-    pi_labyrinth::detail::WipeGuard a(entropy);
-    pi_labyrinth::detail::WipeGuard b(additional);
+    pqfold_v2::detail::WipeGuard a(entropy);
+    pqfold_v2::detail::WipeGuard b(additional);
     os_random(entropy);
     std::optional<Bytes> extra;
     if (extra_) {
@@ -161,16 +161,16 @@ void InitFSM::make_init_a() {
     random("X25519_KEYGEN", s_->x0_sk);
     copy(x25519_public_from_private(s_->x0_sk), core.subspan(32, 32));
     std::array<std::uint8_t, 64> seed{};
-    pi_labyrinth::detail::WipeGuard guard(seed);
+    pqfold_v2::detail::WipeGuard guard(seed);
     random("MLKEM_KEYGEN", seed);
     auto m0 = backend_.mlkem_keypair_derand(seed);
-    pi_labyrinth::detail::WipeGuard m0_guard(m0.second);
+    pqfold_v2::detail::WipeGuard m0_guard(m0.second);
     copy(m0.first, core.subspan(64, 1568)); copy(m0.second, s_->m0_sk);
     random("X25519_KEYGEN", s_->x1_sk);
     copy(x25519_public_from_private(s_->x1_sk), core.subspan(1632, 32));
     random("MLKEM_KEYGEN", seed);
     auto m1 = backend_.mlkem_keypair_derand(seed);
-    pi_labyrinth::detail::WipeGuard m1_guard(m1.second);
+    pqfold_v2::detail::WipeGuard m1_guard(m1.second);
     copy(m1.first, core.subspan(1664, 1568)); copy(m1.second, s_->m1_sk);
 }
 void InitFSM::start_outbound(std::uint8_t kind, Bytes data, unsigned k, Bytes prefix, std::uint64_t now) {
@@ -218,32 +218,32 @@ void InitFSM::make_init_b(Bytes core) {
     auto b = std::span(s_->b_prefix);
     Key32 ephemeral{}, dh{}, seed{};
     std::array<std::uint8_t, 64> long_seed{};
-    pi_labyrinth::detail::WipeGuard eg(ephemeral), dg(dh), sg(seed);
-    pi_labyrinth::detail::WipeGuard lg(long_seed);
+    pqfold_v2::detail::WipeGuard eg(ephemeral), dg(dh), sg(seed);
+    pqfold_v2::detail::WipeGuard lg(long_seed);
     random("X25519_ENCAP", ephemeral);
     copy(x25519_public_from_private(ephemeral), b.subspan(32, 32));
     Key32 x0{}; copy(a.subspan(32, 32), x0);
     if (!x25519_dh(ephemeral, x0, dh)) throw std::invalid_argument("invalid InitA X25519");
     random("MLKEM_ENCAP", seed);
     auto encaps = backend_.mlkem_encaps_derand(a.subspan(64, 1568), seed);
-    pi_labyrinth::detail::WipeGuard enc_guard(encaps.second);
+    pqfold_v2::detail::WipeGuard enc_guard(encaps.second);
     copy(encaps.first, b.subspan(64, 1568));
     random("X25519_KEYGEN", s_->x1_sk);
     copy(x25519_public_from_private(s_->x1_sk), b.subspan(1632, 32));
     random("MLKEM_KEYGEN", long_seed);
     auto pair = backend_.mlkem_keypair_derand(long_seed);
-    pi_labyrinth::detail::WipeGuard pair_guard(pair.second);
+    pqfold_v2::detail::WipeGuard pair_guard(pair.second);
     copy(pair.first, b.subspan(1664, 1568)); copy(pair.second, s_->m1_sk);
     random("INIT_NONCE", b.first(32));
     const auto fields = s_->fields(identity_, role_);
     s_->hinit = compute_h_init2(fields);
     auto sx = normalize_x25519(dh, fields.ct_x0, fields.x0_a);
-    pi_labyrinth::detail::WipeGuard sx_guard(sx);
+    pqfold_v2::detail::WipeGuard sx_guard(sx);
     auto ss = combine_init(fields.ct_x0, sx, fields.ct_m0, encaps.second, s_->hinit, fields.x0_a, fields.m0_a);
-    pi_labyrinth::detail::WipeGuard ss_guard(ss);
+    pqfold_v2::detail::WipeGuard ss_guard(ss);
     s_->pre = rk_pre0(ss, s_->hinit);
     auto keys = handshake_keys(s_->pre, s_->hinit);
-    pi_labyrinth::detail::WipeGuard keys_guard(keys);
+    pqfold_v2::detail::WipeGuard keys_guard(keys);
     s_->hs_b = keys[0]; s_->hs_a = keys[1]; s_->mac_b = keys[2]; s_->mac_a = keys[3];
     auto sig = std::make_unique<std::array<std::uint8_t, 7017>>();
     auto n = compute_sig_input_b(s_->hinit, fields, *sig);
@@ -266,19 +266,19 @@ bool InitFSM::consume_init_b(Bytes body) {
     const auto fields = s_->fields(identity_, role_);
     const auto hinit = compute_h_init2(fields);
     Key32 ct_x{}, dh{};
-    pi_labyrinth::detail::WipeGuard dg(dh);
+    pqfold_v2::detail::WipeGuard dg(dh);
     copy(fields.ct_x0, ct_x);
     if (!x25519_dh(s_->x0_sk, ct_x, dh)) return false;
     auto sm = backend_.mlkem_decaps(fields.ct_m0, s_->m0_sk);
-    pi_labyrinth::detail::WipeGuard smg(sm);
+    pqfold_v2::detail::WipeGuard smg(sm);
     auto sx = normalize_x25519(dh, fields.ct_x0, fields.x0_a);
-    pi_labyrinth::detail::WipeGuard sxg(sx);
+    pqfold_v2::detail::WipeGuard sxg(sx);
     auto ss = combine_init(fields.ct_x0, sx, fields.ct_m0, sm, hinit, fields.x0_a, fields.m0_a);
-    pi_labyrinth::detail::WipeGuard ssg(ss);
+    pqfold_v2::detail::WipeGuard ssg(ss);
     auto pre = rk_pre0(ss, hinit);
-    pi_labyrinth::detail::WipeGuard preg(pre);
+    pqfold_v2::detail::WipeGuard preg(pre);
     auto keys = handshake_keys(pre, hinit);
-    pi_labyrinth::detail::WipeGuard kg(keys);
+    pqfold_v2::detail::WipeGuard kg(keys);
     std::array<std::uint8_t, 512> aad{};
     const auto aad_len = compute_init_b_auth_aad(hinit, identity_.peer_id, identity_.node_id, aad);
     auto auth_b = PqBuffer(body.size() - 3232 - 16);
@@ -288,13 +288,13 @@ bool InitFSM::consume_init_b(Bytes body) {
     auto sig = std::make_unique<std::array<std::uint8_t, 7017>>();
     auto n = compute_sig_input_b(hinit, fields, *sig);
     auto mac_b = compute_mac_b(keys[2], Bytes(*sig).first(n));
-    pi_labyrinth::detail::WipeGuard mbg(mac_b);
+    pqfold_v2::detail::WipeGuard mbg(mac_b);
     if (!verify_auth(identity_, backend_, auth_b, Bytes(*sig).first(n), mac_b, s_->verify_count)) return false;
     try { check_next(backend_, fields.x1_b, fields.m1_b); }
     catch (const std::invalid_argument&) { return false; }
     n = compute_sig_input_a(hinit, fields, sha3_256(auth_b), *sig);
     auto mac_a = compute_mac_a(keys[3], Bytes(*sig).first(n));
-    pi_labyrinth::detail::WipeGuard mag(mac_a);
+    pqfold_v2::detail::WipeGuard mag(mac_a);
     auto auth_a = make_auth(identity_, backend_, Bytes(*sig).first(n), mac_a);
     auto ready = std::make_unique<InitReady>();
     ready->h_init2 = hinit;
@@ -314,7 +314,7 @@ bool InitFSM::consume_confirm(Bytes auth) {
     auto sig = std::make_unique<std::array<std::uint8_t, 7017>>();
     const auto n = compute_sig_input_a(s_->hinit, fields, sha3_256(s_->auth_b), *sig);
     auto mac = compute_mac_a(s_->mac_a, Bytes(*sig).first(n));
-    pi_labyrinth::detail::WipeGuard mg(mac);
+    pqfold_v2::detail::WipeGuard mg(mac);
     if (!verify_auth(identity_, backend_, auth, Bytes(*sig).first(n), mac, s_->verify_count)) return false;
     auto ready = std::make_unique<InitReady>();
     ready->h_init2 = s_->hinit;
@@ -353,7 +353,7 @@ std::optional<Cell576> InitFSM::poll(std::uint64_t now, NextNonceFn nonce, void*
     }
     auto inner = pack_fec(4, s_->out_id, static_cast<std::uint8_t>(*index), 10,
                           static_cast<std::uint32_t>(s_->outbound->orig_len()), shard);
-    pi_labyrinth::detail::WipeGuard guard(inner);
+    pqfold_v2::detail::WipeGuard guard(inner);
     const auto value = nonce(ctx);
     if (!value || value <= s_->last_tx_nonce) throw std::invalid_argument("reused INIT nonce");
     s_->last_tx_nonce = value;
@@ -454,7 +454,7 @@ InitStatus InitFSM::receive_confirm(std::span<const std::uint8_t, 576> cell, Byt
         throw std::invalid_argument("unexpected InitConfirmA");
     const auto& key = s_->result ? s_->result->hs_a : s_->hs_a;
     auto inner = open_cell(key, cell, s_->hinit, identity_.peer_id, identity_.node_id);
-    pi_labyrinth::detail::WipeGuard guard(inner.raw);
+    pqfold_v2::detail::WipeGuard guard(inner.raw);
     const auto nonce = wire::get(cell.subspan(6, 8));
     const auto found = s_->nonces.find(nonce);
     if (found != s_->nonces.end()) {

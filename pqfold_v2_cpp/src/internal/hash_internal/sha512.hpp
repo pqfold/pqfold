@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PI-LABYRINTH-Commercial
+// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial
 #pragma once
 
 #include <array>
@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace pi_labyrinth {
+namespace pqfold_v2 {
 
 using Digest512 = std::array<std::uint8_t, 64>;
 [[nodiscard]] Digest512 sha512(std::span<const std::uint8_t> data);
@@ -16,4 +16,4 @@ using Digest512 = std::array<std::uint8_t, 64>;
 [[nodiscard]] std::vector<std::uint8_t> hkdf_sha512(std::span<const std::uint8_t> ikm,
     std::span<const std::uint8_t> salt, std::span<const std::uint8_t> info, std::size_t length);
 
-} // namespace pi_labyrinth
+} // namespace pqfold_v2

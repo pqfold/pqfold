@@ -36,7 +36,7 @@ private:
     std::array<std::uint8_t, N> data_{};
     std::size_t used_ = 0;
 };
-void update_variable(pi_labyrinth::Sha3_256& hash, Bytes value) {
+void update_variable(pqfold_v2::Sha3_256& hash, Bytes value) {
     hash.update(value);
     auto n = value.size();
     unsigned width = 1;
@@ -77,7 +77,7 @@ std::string_view combiner_domain(CombinerDomain domain) {
 std::array<std::uint8_t, 32> combine_draft_sha3(
     std::span<const KemComponent> components, Bytes fixed_info) {
     if (components.size() < 2) throw std::invalid_argument("at least two KEM components required");
-    pi_labyrinth::Sha3_256 hash;
+    pqfold_v2::Sha3_256 hash;
     constexpr std::array<std::uint8_t, 4> counter{0, 0, 0, 1};
     hash.update(counter);
     for (const auto& component : components) {

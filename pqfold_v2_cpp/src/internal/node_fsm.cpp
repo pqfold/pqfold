@@ -362,7 +362,7 @@ void NodeFsm::receive_fec(EpochState& e, const InnerCell& inner, std::uint64_t n
 }
 RxStatus NodeFsm::receive_active(EpochState& e, std::span<const std::uint8_t, 576> cell, std::uint64_t now) {
     auto inner = open_cell(e.rx_key, cell, h0_, identity_->peer_id, identity_->node_id);
-    pi_labyrinth::detail::WipeGuard guard(inner.raw);
+    pqfold_v2::detail::WipeGuard guard(inner.raw);
     const auto ack = inner.kind == 1 || inner.kind == 2 ? inner.peer_rx_ack : 0;
     if (ack > e.highest_sent || !e.ack_is_possible(ack) ||
         (inner.kind == 1 && !deep_->knows_ack(inner.deep_ack_id))) {
@@ -379,7 +379,7 @@ RxStatus NodeFsm::receive_active(EpochState& e, std::span<const std::uint8_t, 57
     SliceWipe wipe{rx_scratch_->data(), rx_scratch_->size()};
     auto result = e.rx->receive(e.rx_key, h0_, cell, e.highest_sent, *rx_scratch_);
     wipe.len = result.delivered;
-    pi_labyrinth::detail::WipeGuard result_guard(result.inner.raw);
+    pqfold_v2::detail::WipeGuard result_guard(result.inner.raw);
     if (result.status == ChainStatus::fork_locked) return lock();
     if (result.status == ChainStatus::duplicate && result.inner.kind == 1 && !result.inner.app().empty())
         schedule_ack(e, now);
@@ -393,7 +393,7 @@ RxStatus NodeFsm::receive_active(EpochState& e, std::span<const std::uint8_t, 57
             auto value = it->second;
             secure_zero(it->second.raw.data(), it->second.raw.size());
             e.controls.erase(it);
-            pi_labyrinth::detail::WipeGuard value_guard(value.raw);
+            pqfold_v2::detail::WipeGuard value_guard(value.raw);
             control(e, value, now);
         }
         delivered_.insert(delivered_.end(), rx_scratch_->begin(),
@@ -486,7 +486,7 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
             SliceWipe wipe{rx_scratch_->data(), rx_scratch_->size()};
             auto trial = probe->rx->receive(probe->rx_key, h0_, cell, 0, *rx_scratch_);
             wipe.len = trial.delivered;
-            pi_labyrinth::detail::WipeGuard trial_guard(trial.inner.raw);
+            pqfold_v2::detail::WipeGuard trial_guard(trial.inner.raw);
             if (trial.status != ChainStatus::new_accept || trial.inner.kind != 1 ||
                 !deep_->knows_ack(trial.inner.deep_ack_id)) return RxStatus::rejected;
             commit(now); target = epoch_.get();

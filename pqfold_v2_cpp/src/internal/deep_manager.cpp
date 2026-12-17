@@ -72,7 +72,7 @@ PqBuffer DeepManager::create_offer() {
     const auto id = static_cast<std::uint32_t>(next_id_);
     check_id(id, true);
     auto pair = backend_.hqc_keypair();
-    pi_labyrinth::detail::WipeGuard guard(pair.second);
+    pqfold_v2::detail::WipeGuard guard(pair.second);
     auto record = std::make_unique<Record>();
     record->own = true;
     record->pk = std::move(pair.first);
@@ -104,7 +104,7 @@ PqBuffer DeepManager::receive_offer(PqBytes payload) {
         return result;
     }
     auto pair = backend_.hqc_encaps(pk);
-    pi_labyrinth::detail::WipeGuard guard(pair.second);
+    pqfold_v2::detail::WipeGuard guard(pair.second);
     auto record = std::make_unique<Record>();
     record->pk.assign(pk.begin(), pk.end());
     record->ct = std::move(pair.first);
@@ -132,9 +132,9 @@ void DeepManager::receive_ct(PqBytes payload) {
     }
     if (r.sk.empty()) throw std::invalid_argument("HQC secret key erased");
     auto secret = std::move(r.sk);
-    pi_labyrinth::detail::WipeGuard secret_guard(secret);
+    pqfold_v2::detail::WipeGuard secret_guard(secret);
     auto ss = backend_.hqc_decaps_and_zero(ct, secret);
-    pi_labyrinth::detail::WipeGuard guard(ss);
+    pqfold_v2::detail::WipeGuard guard(ss);
     r.ct.assign(ct.begin(), ct.end());
     std::copy(ss.begin(), ss.end(), r.ss.begin());
     r.has_ss = true;

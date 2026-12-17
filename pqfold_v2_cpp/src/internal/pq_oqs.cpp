@@ -15,7 +15,7 @@ void check(OQS_STATUS status) {
 }
 PqPair keypair(const OQS_KEM* kem, PqBytes seed, bool derand) {
     PqBuffer pk(kem->length_public_key), sk(kem->length_secret_key);
-    pi_labyrinth::detail::WipeGuard sk_guard(sk);
+    pqfold_v2::detail::WipeGuard sk_guard(sk);
     if (derand) {
         require_size(seed, kem->length_keypair_seed);
         check(OQS_KEM_keypair_derand(kem, pk.data(), sk.data(), seed.data()));
@@ -27,7 +27,7 @@ PqPair keypair(const OQS_KEM* kem, PqBytes seed, bool derand) {
 PqPair encaps(const OQS_KEM* kem, PqBytes pk, PqBytes seed, bool derand) {
     require_size(pk, kem->length_public_key);
     PqBuffer ct(kem->length_ciphertext), ss(kem->length_shared_secret);
-    pi_labyrinth::detail::WipeGuard ss_guard(ss);
+    pqfold_v2::detail::WipeGuard ss_guard(ss);
     if (derand) {
         require_size(seed, kem->length_encaps_seed);
         check(OQS_KEM_encaps_derand(kem, ct.data(), ss.data(), pk.data(), seed.data()));
@@ -106,12 +106,12 @@ PqPair PqBackend::hqc_encaps(PqBytes pk) const {
     return encaps(hqc_.get(), pk, {}, false);
 }
 PqBuffer PqBackend::hqc_decaps_and_zero(PqBytes ct, std::span<std::uint8_t> sk) const {
-    pi_labyrinth::detail::WipeGuard guard(sk);
+    pqfold_v2::detail::WipeGuard guard(sk);
     return decaps(hqc_.get(), ct, sk);
 }
 PqPair PqBackend::mldsa_keypair() const {
     PqBuffer pk(mldsa_->length_public_key), sk(mldsa_->length_secret_key);
-    pi_labyrinth::detail::WipeGuard guard(sk);
+    pqfold_v2::detail::WipeGuard guard(sk);
     check(OQS_SIG_keypair(mldsa_.get(), pk.data(), sk.data()));
     return {std::move(pk), std::move(sk)};
 }

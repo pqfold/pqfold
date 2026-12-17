@@ -76,7 +76,7 @@ public:
 void decapsulation_failure() {
     FailingBackend backend;
     auto pair = backend.hqc_keypair();
-    pi_labyrinth::detail::WipeGuard guard(pair.second);
+    pqfold_v2::detail::WipeGuard guard(pair.second);
     rejects<std::invalid_argument>([&] { backend.hqc_decaps_and_zero({}, pair.second); });
     check(std::all_of(pair.second.begin(), pair.second.end(), [](auto byte) { return byte == 0; }),
           "backend did not wipe secret on failure");

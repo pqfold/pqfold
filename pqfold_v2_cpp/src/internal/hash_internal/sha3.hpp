@@ -1,15 +1,15 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PI-LABYRINTH-Commercial
+// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial
 #pragma once
 
-#include "pi_labyrinth/sha256.hpp"
-#include "pi_labyrinth/sha512.hpp"
+#include "hash_internal/sha256.hpp"
+#include "hash_internal/sha512.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 
-namespace pi_labyrinth {
+namespace pqfold_v2 {
 namespace detail {
 
 class KeccakSponge {
@@ -87,4 +87,4 @@ void shake256(std::span<const std::uint8_t> data, std::span<std::uint8_t> output
 [[nodiscard]] Digest512 hmac_sha3_512(std::span<const std::uint8_t> key,
                                       std::span<const std::uint8_t> data);
 
-} // namespace pi_labyrinth
+} // namespace pqfold_v2

@@ -13,7 +13,7 @@ inclusion and identified in the submission or a signed schedule.
    with the right to sublicense through multiple tiers, to reproduce, modify,
    prepare derivative works, distribute, publicly perform and display the
    contribution, in source or other forms. This includes distribution under
-   `AGPL-3.0-or-later`, `LicenseRef-PI-LABYRINTH-Commercial`, or both.
+   `AGPL-3.0-or-later`, `LicenseRef-PQFold-Commercial`, or both.
 3. **Authority and provenance.** Contributor represents that it has authority
    to grant these rights, identifies any third-party material and applicable
    restrictions before submission, and will not submit material it cannot

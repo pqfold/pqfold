@@ -10,7 +10,7 @@ Key32 c0_initial(Bytes h0, std::uint32_t generation, Bytes sender, Bytes receive
     wire::size(h0, 32); validate_ids(sender, receiver);
     std::array<std::uint8_t, 4> g{};
     wire::put(g, generation);
-    pi_labyrinth::Sha3_256 hash;
+    pqfold_v2::Sha3_256 hash;
     for (auto v : {wire::text("PQFOLD_V2_C0_INIT"), h0, Bytes(g), sender, receiver})
         wire::hash_field(hash, v);
     return hash.finish();
@@ -21,7 +21,7 @@ Key32 c0_link(Bytes parent, std::uint64_t seq, std::span<const std::uint8_t, 576
     std::array<std::uint8_t, 8> s{};
     std::array<std::uint8_t, 4> g{};
     wire::put(s, seq); wire::put(g, generation);
-    pi_labyrinth::Sha3_256 hash;
+    pqfold_v2::Sha3_256 hash;
     for (auto v : {wire::text("PQFOLD_V2_C0_LINK"), parent, Bytes(s),
                    Bytes(cell).subspan(16), Bytes(cell).subspan(2, 12), Bytes(g)})
         wire::hash_field(hash, v);
@@ -67,7 +67,7 @@ ChainStatus FrameChain::check_and_record_handshake_cell(std::span<const std::uin
         throw std::invalid_argument("invalid handshake cell metadata");
     auto inner = open_cell(key, cell, context, Bytes(sender_).first(sender_size_),
                            Bytes(receiver_).first(receiver_size_));
-    pi_labyrinth::detail::WipeGuard guard(inner.raw);
+    pqfold_v2::detail::WipeGuard guard(inner.raw);
     for (const auto& entry : c0_)
         if (entry.seq && entry.nonce == nonce && !std::equal(cell.begin(), cell.end(), entry.cell.begin())) {
             locked_ = true;
@@ -108,7 +108,7 @@ void FrameChain::import_handshake_nonces(std::span<const std::uint8_t, 32> key, 
                 throw std::invalid_argument("duplicate imported handshake nonce");
         auto inner = open_cell(key, cell, context, Bytes(sender_).first(sender_size_),
                                Bytes(receiver_).first(receiver_size_));
-        pi_labyrinth::detail::WipeGuard guard(inner.raw);
+        pqfold_v2::detail::WipeGuard guard(inner.raw);
         observed_max = std::max(observed_max, nonce);
     }
     if (observed_max != max_nonce) throw std::invalid_argument("invalid handshake maximum nonce");
@@ -128,7 +128,7 @@ ChainResult FrameChain::receive(std::span<const std::uint8_t, 32> key, Bytes con
         throw std::invalid_argument("wrong active cell phase, direction, or generation");
     auto inner = open_cell(key, cell, context, Bytes(sender_).first(sender_size_),
                            Bytes(receiver_).first(receiver_size_));
-    pi_labyrinth::detail::WipeGuard guard(inner.raw);
+    pqfold_v2::detail::WipeGuard guard(inner.raw);
     if (inner.peer_rx_ack > highest_sent) throw std::invalid_argument("ACK exceeds highest sent");
     const auto nonce = wire::get(cell.subspan(6, 8));
     for (const auto& entry : c0_)

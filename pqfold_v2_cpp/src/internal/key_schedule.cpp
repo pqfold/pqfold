@@ -43,13 +43,13 @@ private:
 };
 Key32 derive(Bytes salt, Bytes ikm, std::initializer_list<Bytes> info) {
     auto prk = hmac_sha256(salt, ikm);
-    pi_labyrinth::detail::WipeGuard guard(prk);
+    pqfold_v2::detail::WipeGuard guard(prk);
     FrameBuffer framed;
     for (auto part : info) framed.add(part);
     framed.add_counter();
     return hmac_sha256(prk, framed.bytes());
 }
-void hash_field(pi_labyrinth::Sha3_512& hash, Bytes b) {
+void hash_field(pqfold_v2::Sha3_512& hash, Bytes b) {
     if (b.size() > std::numeric_limits<std::uint32_t>::max())
         throw std::length_error("entropy field too large");
     hash.update(be32(static_cast<std::uint32_t>(b.size())));
@@ -98,7 +98,7 @@ Key32 epoch_key(Bytes rk, Bytes h0, std::uint32_t generation, Bytes ss_fold,
                 std::optional<Bytes> nlm_squeeze) {
     size32(rk); size32(h0); size32(ss_fold);
     std::array<std::uint8_t, 64> ikm{};
-    pi_labyrinth::detail::WipeGuard guard(ikm);
+    pqfold_v2::detail::WipeGuard guard(ikm);
     std::copy(ss_fold.begin(), ss_fold.end(), ikm.begin());
     std::size_t length = 32;
     if (nlm_squeeze) {
@@ -118,11 +118,11 @@ void init_rng_derive(Bytes entropy, std::string_view purpose, std::optional<Byte
         std::copy_n(entropy.begin(), output.size(), output.begin());
         return;
     }
-    pi_labyrinth::Sha3_512 hash;
+    pqfold_v2::Sha3_512 hash;
     hash_field(hash, text("PQFOLD_V2_INIT_RNG")); hash_field(hash, entropy);
     hash_field(hash, *extra_entropy); hash_field(hash, text(purpose));
     auto digest = hash.finish();
-    pi_labyrinth::detail::WipeGuard guard(digest);
+    pqfold_v2::detail::WipeGuard guard(digest);
     std::copy_n(digest.begin(), output.size(), output.begin());
 }
 void active_hedge_derive(Bytes entropy, Bytes key, Bytes chain, std::uint32_t generation,
@@ -130,13 +130,13 @@ void active_hedge_derive(Bytes entropy, Bytes key, Bytes chain, std::uint32_t ge
                          std::span<std::uint8_t> output) {
     if (entropy.size() != 64) throw std::invalid_argument("entropy must be 64 bytes");
     size32(key); size32(chain); purpose_check(purpose, output, false);
-    pi_labyrinth::Sha3_512 hash;
+    pqfold_v2::Sha3_512 hash;
     hash_field(hash, text("PQFOLD_V2_HEDGE")); hash_field(hash, entropy);
     hash_field(hash, key); hash_field(hash, chain); hash_field(hash, be32(generation));
     hash_field(hash, text(purpose));
     if (extra_entropy) hash_field(hash, *extra_entropy);
     auto digest = hash.finish();
-    pi_labyrinth::detail::WipeGuard guard(digest);
+    pqfold_v2::detail::WipeGuard guard(digest);
     std::copy_n(digest.begin(), output.size(), output.begin());
 }
 }

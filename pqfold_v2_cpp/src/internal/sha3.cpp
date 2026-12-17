@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PI-LABYRINTH-Commercial
-#include "pi_labyrinth/sha3.hpp"
+// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial
+#include "hash_internal/sha3.hpp"
 #include "secure_wipe.hpp"
 
 #include <algorithm>
@@ -7,7 +7,7 @@
 #include <bit>
 #include <stdexcept>
 
-namespace pi_labyrinth::detail {
+namespace pqfold_v2::detail {
 namespace {
 
 constexpr std::array<std::uint64_t, 24> round_constants{
@@ -135,9 +135,9 @@ void KeccakSponge::squeeze(std::span<std::uint8_t> output) {
     }
 }
 
-} // namespace pi_labyrinth::detail
+} // namespace pqfold_v2::detail
 
-namespace pi_labyrinth {
+namespace pqfold_v2 {
 
 Digest256 Sha3_256::finish() {
     if (finished_) throw std::logic_error("SHA3-256 already finalized");
@@ -219,4 +219,4 @@ Digest512 hmac_sha3_512(std::span<const std::uint8_t> key, std::span<const std::
     return mac.finish();
 }
 
-} // namespace pi_labyrinth
+} // namespace pqfold_v2
