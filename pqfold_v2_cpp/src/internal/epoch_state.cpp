@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 
 namespace pqfold_v2 {
@@ -107,8 +108,9 @@ void EpochState::mark_sent(std::uint64_t seq, std::uint64_t now) {
 }
 std::uint64_t EpochState::retransmit_delay(std::uint64_t seq, std::uint32_t retransmits) const {
     auto base = std::clamp(rto_ms, kMinRtoMs, kMaxRtoMs);
-    const auto shift = std::min(retransmits, static_cast<std::uint32_t>(kRtxMaxBackoffShift));
-    base = std::min(kMaxRtoMs, base << shift);
+    const auto step = std::max(kRtxLinearStepMinMs, base / kRtxLinearStepDivisor);
+    const auto cap_steps = (kMaxRtoMs - base) / step + 1;
+    base = std::min(kMaxRtoMs, base + std::min<std::uint64_t>(retransmits, cap_steps) * step);
     std::uint64_t mix = (std::uint64_t{generation} << 32) ^ seq ^
                         (std::uint64_t{retransmits} * 0x9e3779b97f4a7c15ULL);
     mix += 0x9e3779b97f4a7c15ULL;
@@ -120,11 +122,16 @@ std::uint64_t EpochState::retransmit_delay(std::uint64_t seq, std::uint32_t retr
 }
 bool EpochState::acknowledge(std::uint64_t ack, std::uint64_t now) {
     bool eliciting = false;
+    bool batch_clean = true;
     auto end = unacked.upper_bound(ack);
     for (auto it = unacked.begin(); it != end; ++it) {
         eliciting |= it->second.elicits_ack;
-        if (it->second.first_sent && it->second.retransmits == 0 && now >= *it->second.first_sent) {
-            const double rtt = static_cast<double>(now - *it->second.first_sent);
+        batch_clean &= it->second.first_sent.has_value() && it->second.retransmits == 0;
+    }
+    if (batch_clean && end != unacked.begin()) {
+        const auto first_sent = std::prev(end)->second.first_sent;
+        if (now >= *first_sent) {
+            const double rtt = static_cast<double>(now - *first_sent);
             if (!has_rtt) {
                 srtt_ms = rtt;
                 rttvar_ms = rtt * 0.5;

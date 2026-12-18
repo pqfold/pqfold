@@ -17,7 +17,8 @@ inline constexpr std::uint64_t kFecMinCoolingMs = 150;
 inline constexpr std::uint64_t kDupAckMinMs = 50;
 inline constexpr std::uint64_t kDupAckMaxMs = 250;
 inline constexpr unsigned kRtxJitterPercent = 20;
-inline constexpr unsigned kRtxMaxBackoffShift = 5;
+inline constexpr std::uint64_t kRtxLinearStepMinMs = 40;
+inline constexpr std::uint64_t kRtxLinearStepDivisor = 4;
 
 inline void secure_zero(void* p, std::size_t n) noexcept {
     pqfold_v2::detail::secure_wipe(p, n);

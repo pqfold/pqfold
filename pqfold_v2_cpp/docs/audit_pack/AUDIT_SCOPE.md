@@ -2,9 +2,9 @@
 
 ## Snapshot boundary
 
-This inventory fingerprints the v2.0.2-rc2 Iter 2 working-tree snapshot of 43
+This inventory fingerprints the v2.0.2-rc2 Iter 2B working-tree snapshot of 43
 critical source/header files: all `src/internal/*.cpp`,
-`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,323 lines.
+`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,331 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
 Windows checkout with CRLF conversion. They identify the source snapshot
 independently of changes outside the listed paths.
@@ -20,14 +20,14 @@ independently of changes outside the listed paths.
 | `src/internal/cell_framing.hpp` | 56 | `aa98bf7c14578d2ba53eb85ab22d4fa8c087cf18e41f61b2807bc295137c2611` |
 | `src/internal/combiner.cpp` | 154 | `f061a19cc8fb1a00dddb11ab97e2767b4a54f8f0300bb1cc1991509a6fa41302` |
 | `src/internal/combiner.hpp` | 28 | `363ad044fd28e8d4a45a3ee37c7712c0853b8bef236ff6bc4174e6db8ee06a0d` |
-| `src/internal/common.hpp` | 25 | `3467de64db622888048db2d093b682bd24928a6bb5acec8800e3cff5416ed9ad` |
+| `src/internal/common.hpp` | 26 | `48b17d62e8671e154e76e2563e8ebcd51bc36c2e22a97b9c8e92ee1cd0e280f2` |
 | `src/internal/deep_manager.cpp` | 273 | `92c8fba775d2784c93d7b163fcd7e11669a0cf42eb91cc611e8a3a18b200e798` |
 | `src/internal/deep_manager.hpp` | 80 | `988ad3544ab2e98fd4d1405260326875bb2ec116df6a5fc3be9b40a838ba50de` |
 | `src/internal/duplex.cpp` | 230 | `d813f95cfbe116018abd938b98bc978ee99d255bd11657be97a3ae7a27d4711d` |
 | `src/internal/duplex.hpp` | 49 | `7c3ff7632ccb066ad1620d3c6449de7ab367117d7f5c4b9d51aa44c97382d4ab` |
 | `src/internal/ecc_monocypher.cpp` | 87 | `c7bd4c5f92ec4f5863deed12e900063d70012b0ff6b80e57e407a888e9d757fa` |
 | `src/internal/ecc_monocypher.hpp` | 19 | `3e7df69986a1942aec0cb1152e408464833ba0960319bcde44d5b3020316c1f3` |
-| `src/internal/epoch_state.cpp` | 217 | `1b40510ecaeb1531c87a43a11fd2d848c4ea14371e170e94a27cd028977d0a11` |
+| `src/internal/epoch_state.cpp` | 224 | `3c0c6e374616ad42dc0c03a0be7c05d2272937347380c6177daf0d6570f9bc0c` |
 | `src/internal/epoch_state.hpp` | 96 | `add104970da5f01f73075ad65b4ac6e3c8349a36827c4a02795b152a7e9cf86f` |
 | `src/internal/fec_manager.cpp` | 241 | `669df526ee4fb82cf52b6f764c7c21b28b8cfc4d2442d38809afa08cd8d3b36d` |
 | `src/internal/fec_manager.hpp` | 103 | `33512cdb60ccb90fb2362854cdc50c4e109f0f336d4d628dbbd46fd4394d2979` |

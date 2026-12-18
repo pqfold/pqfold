@@ -193,12 +193,56 @@ void rto_and_window_boundaries() {
                   delay == epoch.retransmit_delay(7, retries), "invalid or nondeterministic retry delay");
         }
     }
+    epoch.rto_ms = 80;
+    const auto low_rtt_delay = epoch.retransmit_delay(7, 5);
+    check(low_rtt_delay >= 224 && low_rtt_delay <= 336, "low-RTT backoff is not linear");
+    epoch.rto_ms = 600;
+    const auto high_rtt_delay = epoch.retransmit_delay(7, 2);
+    check(high_rtt_delay >= 720 && high_rtt_delay <= 1080, "high-RTT backoff did not scale");
     epoch.rtx_cursor_seq = 7; epoch.last_dup_ack_ms = 9;
     epoch.last_acked_rx_contiguous = 11; epoch.dup_ack_retry_seq = 13;
     const auto clone = epoch.clone_for_test();
     check(clone->rtx_cursor_seq == 7 && clone->last_dup_ack_ms == 9 &&
           clone->last_acked_rx_contiguous == 11 && clone->dup_ack_retry_seq == 13,
           "retry or duplicate ACK state not cloned");
+}
+void rtt_not_poisoned_by_hol_retransmit() {
+    PqBackend backend;
+    DeepManager deep(backend, Role::initiator);
+    Key32 root{}, hash{};
+    EpochState epoch(0, root, hash, text("A"), text("B"), 1, 0.25);
+    for (unsigned i = 0; i < 3; ++i) {
+        const auto [seq, cell] = epoch.make_c0(text("x"), deep, nullptr, nullptr);
+        (void)cell;
+        epoch.mark_sent(seq, i == 0 ? 100 : 400);
+    }
+    epoch.mark_sent(1, 500);
+    check(epoch.acknowledge(3, 1000), "retransmitted batch lost eliciting status");
+    check(!epoch.has_rtt && epoch.rto_ms == kInitialRtoMs, "HoL delay poisoned RTT");
+    const auto [seq, cell] = epoch.make_c0(text("x"), deep, nullptr, nullptr);
+    (void)cell;
+    epoch.mark_sent(seq, 1000);
+    check(epoch.acknowledge(seq, 1020), "clean acknowledgement lost eliciting status");
+    check(epoch.has_rtt && epoch.srtt_ms == 20 && epoch.rto_ms == kMinRtoMs,
+          "clean RTT sample did not recover RTO");
+}
+void rtt_uses_newest_clean_frame_once() {
+    PqBackend backend;
+    DeepManager deep(backend, Role::initiator);
+    Key32 root{}, hash{};
+    EpochState epoch(0, root, hash, text("A"), text("B"), 1, 0.25);
+    for (unsigned i = 0; i < 3; ++i) {
+        const auto [seq, cell] = epoch.make_c0(text("x"), deep, nullptr, nullptr);
+        (void)cell;
+        epoch.mark_sent(seq, 100 + i * 100);
+    }
+    check(epoch.acknowledge(3, 320), "clean batch lost eliciting status");
+    check(epoch.has_rtt && epoch.srtt_ms == 20 && epoch.rttvar_ms == 10 && epoch.rto_ms == kMinRtoMs,
+          "clean batch did not sample newest frame exactly once");
+    const auto [seq, cell] = epoch.make_c0(text("x"), deep, nullptr, nullptr);
+    (void)cell;
+    check(epoch.acknowledge(seq, 400), "unsent batch lost eliciting status");
+    check(epoch.srtt_ms == 20 && epoch.rttvar_ms == 10, "unsent frame changed RTT");
 }
 void secret_wipe_before_storage_release() {
     Key32 root{}, hash{};
@@ -225,6 +269,7 @@ void secret_wipe_before_storage_release() {
 }
 int main() {
     try { run(); nack_burst(); nack_cooldown_and_pending(); epoch_cell_limit();
-          rto_and_window_boundaries(); secret_wipe_before_storage_release(); }
+          rto_and_window_boundaries(); rtt_not_poisoned_by_hol_retransmit();
+          rtt_uses_newest_clean_frame_once(); secret_wipe_before_storage_release(); }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }
