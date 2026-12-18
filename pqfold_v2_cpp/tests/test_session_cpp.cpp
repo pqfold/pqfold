@@ -1159,6 +1159,132 @@ void fast_before_deep_ack() {
     f.b->rx_cell(*ack, text("A"), f.now);
     check(f.b->has_candidate_for_test() || f.b->info().generation == 1, "candidate not resumed");
 }
+void deep_ack_lost_does_not_deadlock_commit(bool concurrent) {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 30; ++i) f.pump();
+    f.a->start_deep_offer(f.now);
+    if (concurrent) f.b->start_deep_offer(f.now);
+    std::optional<std::uint64_t> first_ack_seq;
+    bool first_ack_confirmed = false, lost_ack = false, drop_ack = true;
+    auto pump = [&] {
+        if (auto cell = f.a->tx_cell(f.now)) {
+            const auto inner = f.a->inspect_outgoing_for_test(*cell);
+            if (inner.kind == 1 && inner.deep_ack_id == 1) {
+                if (!first_ack_seq) first_ack_seq = inner.c0_seq;
+                if (!concurrent && drop_ack) {
+                    lost_ack = true;
+                } else {
+                    f.b->rx_cell(*cell, text("A"), f.now);
+                }
+            } else {
+                f.b->rx_cell(*cell, text("A"), f.now);
+            }
+        }
+        if (auto cell = f.b->tx_cell(f.now)) {
+            const auto inner = f.b->inspect_outgoing_for_test(*cell);
+            const bool delay_offer = concurrent && !first_ack_confirmed &&
+                                     inner.kind == 2 && inner.stream_type() == 0x12;
+            if (concurrent && drop_ack && inner.kind == 1 && inner.deep_ack_id == 2) {
+                lost_ack = true;
+            } else if (!delay_offer) {
+                const auto status = f.a->rx_cell(*cell, text("B"), f.now);
+                if (concurrent && first_ack_seq && (inner.kind == 1 || inner.kind == 2) &&
+                    inner.peer_rx_ack >= *first_ack_seq && status == RxStatus::new_accept)
+                    first_ack_confirmed = true;
+            }
+        }
+        ++f.now;
+    };
+    auto limit = f.now + 9000;
+    while (f.now < limit && !lost_ack) pump();
+    check(lost_ack && (!concurrent || first_ack_confirmed), "Deep ACK loss setup failed");
+    f.a->trigger_fold(f.now);
+    f.b->trigger_fold(f.now);
+    limit = f.now + 3000;
+    while (f.now < limit) pump();
+    auto& owner = concurrent ? f.b : f.a;
+    auto& peer = concurrent ? f.a : f.b;
+    check(owner->info().generation == 0, concurrent ?
+          "unconfirmed nonselected Deep ACK committed" : "unconfirmed Deep ACK committed");
+    check(owner->has_candidate_for_test() && peer->has_remote_fold_for_test() &&
+          !peer->has_candidate_for_test(), "unconfirmed Deep ACK did not defer peer candidate");
+    drop_ack = false;
+    limit = f.now + 9000;
+    while (f.now < limit && (f.a->info().generation == 0 || f.b->info().generation == 0)) pump();
+    check(f.a->info().generation == 1 && f.b->info().generation == 1 &&
+          f.a->current_rk() == f.b->current_rk(), "fold did not recover after Deep ACK");
+    f.b->send(text("deep-reply"), f.now);
+    std::array<std::uint8_t, 32> data{};
+    std::size_t received = 0;
+    limit = f.now + 3000;
+    while (f.now < limit && received == 0) {
+        pump();
+        received = f.a->recv(data);
+    }
+    check(received == text("deep-reply").size() &&
+          std::equal(data.begin(), data.begin() + received, text("deep-reply").begin()),
+          "reply not delivered after Deep ACK recovery");
+    for (unsigned i = 0; i < 100; ++i) pump();
+    check(f.a->recv(data) == 0, "duplicate reply after Deep ACK recovery");
+}
+void alternative_commit_confirms_deep_ack_and_releases_drain() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 30; ++i) f.pump();
+    auto pump_first_fold = [&] {
+        if (auto cell = f.a->tx_cell(f.now)) f.b->rx_cell(*cell, text("A"), f.now);
+        if (auto cell = f.b->tx_cell(f.now))
+            if ((*cell)[5] == 0) f.a->rx_cell(*cell, text("B"), f.now);
+        ++f.now;
+    };
+    f.a->trigger_fold(f.now);
+    f.b->trigger_fold(f.now);
+    auto limit = f.now + 9000;
+    while (f.now < limit && (f.a->info().generation == 0 || f.b->info().generation == 0))
+        pump_first_fold();
+    check(f.a->info().generation == 1 && f.b->info().generation == 1 &&
+          f.a->has_drain_for_test(0), "alternative commit drain setup failed");
+    f.a->start_deep_offer(f.now);
+    bool deep_ack_delivered = false, next_cell_received = false;
+    auto pump = [&] {
+        if (auto cell = f.a->tx_cell(f.now)) {
+            const auto inner = f.a->inspect_outgoing_for_test(*cell);
+            if ((*cell)[5] == 1 && inner.kind == 1 && inner.deep_ack_id == 1)
+                deep_ack_delivered = true;
+            f.b->rx_cell(*cell, text("A"), f.now);
+        }
+        if (auto cell = f.b->tx_cell(f.now)) {
+            const auto generation = (*cell)[5];
+            const auto inner = f.b->inspect_outgoing_for_test(*cell);
+            if (generation == 1 && inner.kind == 2) {
+                const auto raw = pack_fec(inner.stream_type(), inner.msg_id(), inner.shard_idx(),
+                                          inner.k(), inner.orig_len(), inner.shard(), 0,
+                                          inner.piggyback_nack_id(), inner.piggyback_nack_missing(),
+                                          inner.piggyback_loss_q16());
+                const auto delayed_ack = f.b->seal_outgoing_for_test(*cell, raw);
+                f.a->rx_cell(delayed_ack, text("B"), f.now);
+            } else if (generation == 2 && inner.kind == 1 && f.a->has_candidate_for_test()) {
+                check(f.a->has_drain_for_test(0) && f.a->info().generation == 1,
+                      "alternative commit preconditions lost");
+                check(f.a->rx_cell(*cell, text("B"), f.now) == RxStatus::new_accept,
+                      "authenticated next-epoch C0 rejected");
+                next_cell_received = true;
+            }
+        }
+        ++f.now;
+    };
+    limit = f.now + 4000;
+    while (f.now < limit && !deep_ack_delivered) pump();
+    check(deep_ack_delivered, "Deep ACK was not delivered to peer");
+    f.a->trigger_fold(f.now);
+    f.b->trigger_fold(f.now);
+    limit = f.now + 5000;
+    while (f.now < limit && !next_cell_received) pump();
+    check(next_cell_received && f.a->info().generation == 2 && f.b->info().generation == 2 &&
+          !f.a->has_drain_for_test(0) && f.a->current_rk() == f.b->current_rk(),
+          "alternative commit did not confirm Deep ACK and release drain");
+}
 bool address_is(Bytes actual, Bytes expected) {
     return actual.size() == expected.size() &&
            std::equal(actual.begin(), actual.end(), expected.begin());
@@ -1493,6 +1619,9 @@ void periodic_loss_phase_matrix() {
 }
 int main() {
     try {
+        deep_ack_lost_does_not_deadlock_commit(true);
+        deep_ack_lost_does_not_deadlock_commit(false);
+        alternative_commit_confirms_deep_ack_and_releases_drain();
         handshake(SessionMode::strict_wait_ack);
         handshake(SessionMode::fast_start_1rtt);
         folding(false);

@@ -42,6 +42,7 @@ public:
     std::uint32_t pending_ack() const;
     void ack_sent(std::uint32_t id);
     void confirm_ack(std::uint32_t id);
+    bool is_ack_confirmed(std::uint32_t id) const;
     bool requeue_ack(std::uint32_t id);
     bool abandon_unconfirmed_offer(std::uint32_t id);
     bool own_offer_incomplete(std::uint32_t id) const;

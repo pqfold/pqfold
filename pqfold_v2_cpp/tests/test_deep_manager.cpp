@@ -16,6 +16,8 @@ template<class E, class F> void rejects(F f) {
 void run() {
     PqBackend backend;
     DeepManager a(backend, Role::initiator, 1, 2), b(backend, Role::responder);
+    check(a.is_ack_confirmed(NO_DEEP_BINDING) && !a.is_ack_confirmed(1),
+          "unbound or unknown acknowledgement status");
     auto offer_a = a.create_offer(), offer_b = b.create_offer();
     check(offer_a.size() == 7241 && offer_a[3] == 1 && offer_b[3] == 2, "offer");
     check(a.has_secret_key(1) && b.has_secret_key(2), "missing HQC secret keys");
@@ -40,6 +42,11 @@ void run() {
     b.ack_sent(1); a.receive_ack(1);
     a.ack_sent(1); b.receive_ack(1);
     b.ack_sent(2); a.receive_ack(2);
+    check(!a.is_ack_confirmed(1), "sending ACK confirmed delivery");
+    auto confirmed = a.clone_for_test();
+    confirmed->confirm_ack(1);
+    check(confirmed->is_ack_confirmed(1) && !a.is_ack_confirmed(1),
+          "active acknowledgement confirmation was not isolated");
     check(a.local_binding() == 1 && b.local_binding() == 2, "binding");
     auto sa = a.selected(1, 2), sb = b.selected(2, 1);
     check(sa && sb && sa->deep_id == 1 && sa->ss_hqc == sb->ss_hqc, "selected secret");
@@ -56,6 +63,8 @@ void run() {
           "retired acknowledgement not requeued idempotently");
     a.ack_sent(1);
     a.confirm_ack(1);
+    check(a.is_ack_confirmed(1) && !a.is_ack_confirmed(99),
+          "retired or unknown acknowledgement status");
     check(a.pending_ack() == NO_DEEP_BINDING && !a.requeue_ack(1) && !a.requeue_ack(NO_DEEP_BINDING),
           "retired acknowledgement not consumed");
     check(a.deferred() == 2 && b.deferred() == 2, "deferred");

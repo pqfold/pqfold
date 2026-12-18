@@ -171,6 +171,12 @@ void DeepManager::confirm_ack(std::uint32_t id) {
     else throw std::logic_error("unknown confirmed acknowledgement");
     acks_.erase(std::remove(acks_.begin(), acks_.end(), id), acks_.end());
 }
+bool DeepManager::is_ack_confirmed(std::uint32_t id) const {
+    if (id == NO_DEEP_BINDING) return true;
+    if (const auto it = records_.find(id); it != records_.end()) return it->second->ack_confirmed;
+    if (const auto it = retired_.find(id); it != retired_.end()) return it->second.ack_confirmed;
+    return false;
+}
 bool DeepManager::abandon_unconfirmed_offer(std::uint32_t id) {
     const auto it = records_.find(id);
     if (it == records_.end() || !it->second->own)

@@ -152,6 +152,8 @@ bool NodeFsm::can_initiate_local_fold() const {
 bool NodeFsm::can_commit_next() const {
     if (!epoch_ || epoch_->generation == std::numeric_limits<std::uint32_t>::max() ||
         drains_.size() >= kMaxDrains) return false;
+    if (epoch_->fold && epoch_->fold->has_local() &&
+        !deep_->is_ack_confirmed(epoch_->fold->local_bind())) return false;
     return drains_.empty() || epoch_->generation - drains_.begin()->first < 3;
 }
 void NodeFsm::try_commit_pending(std::uint64_t now) {
@@ -617,6 +619,18 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
             if (trial.status != ChainStatus::new_accept || trial.inner.kind != 1 ||
                 !deep_->knows_ack(trial.inner.deep_ack_id)) return RxStatus::rejected;
             epoch_->fold_acked = true;
+            if (epoch_->fold && epoch_->fold->has_local() &&
+                epoch_->fold->local_bind() != NO_DEEP_BINDING)
+                deep_->confirm_ack(epoch_->fold->local_bind());
+            for (auto it = drains_.begin(); it != drains_.end();) {
+                const auto g = it->first;
+                auto& drain = *it->second;
+                ++it;
+                if (g < generation) {
+                    if (drain.has_unacked_app() || has_inbound_fec(g)) drain.peer_seen_next_gen = true;
+                    else release_drain(g);
+                }
+            }
             if (!can_commit_next()) return RxStatus::rejected;
             commit(now); target = epoch_.get();
         }
