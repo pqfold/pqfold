@@ -1,83 +1,69 @@
+<!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial -->
+
 # S2B netem benchmark
 
-Run from the repository root with Docker Compose and Python 3:
+The comparison is **system-level**, not a comparison of equivalent protocols:
+PQ-Fold (UDP, IR-RS FEC, X25519/ML-KEM-1024/ML-DSA-87, optionally HQC-5)
+versus OpenSSL 3.5/3.6 (TLS 1.3 over TCP). NLM-512 is disabled. Run from
+the repository root with Docker Compose and Python 3:
 
 ```sh
-python3 pqfold_v2_cpp/apps/netem_demo/bench.py
+python3 pqfold_v2_cpp/apps/netem_demo/bench.py --runs 30
 ```
 
-The script builds a disposable image and starts client, router and server
-containers on two isolated IPv4 bridge networks. It installs routes and
-applies netem to both router egress interfaces, with 10 ms delay on each.
-It prints the actual qdiscs, runs three trials per matrix cell and writes
-the individual results and stderr samples to a temporary JSON file outside
-the repository. Compose containers, networks and the temporary image are
-removed on exit. A nonzero exit indicates at least one failure.
+`--output PATH` selects a new JSONL output file. Existing results are never
+overwritten. Each network trial is flushed as a separate JSONL record; a
+companion `.summary.json` records configuration, functional checks and the
+separate storage control. The audited core must match `HEAD`. The recorded
+commit identifies that core, while SHA-256 fingerprints of the benchmark
+sources identify the working-tree harness used for the run.
 
-## Observed results
+For a selected network-only matrix, use for example
+`--runs 10 --profiles 30% gemodel --systems pqfold_f0 pqfold_f20`. Filtered
+runs skip the separate fsync and functional controls; an unfiltered run
+retains the full matrix and those controls.
 
-On Docker Desktop with WSL2 kernel `6.6.87.2-microsoft-standard-WSL2`, the
-image reported OpenSSL **3.0.13** and oqsprovider **0.12.0**. Both router
-interfaces used `delay 10ms`; the burst profile was
-`loss gemodel 5% 25% 90% 10%`, reported by `tc` as
-`p 5% r 25% 1-h 90% 1-k 10%`.
+The image builds OpenSSL 3.5.10 and iproute2 6.6.0 from pinned, SHA-256
+verified upstream archives. TLS uses the native default provider, an
+ML-DSA-87 certificate and the `SecP384r1MLKEM1024` group. Every trial checks
+the protocol, negotiated group and peer handshake signature. No oqsprovider
+is used.
 
-Times are milliseconds: elapsed median `[min..max]`, followed for PQ-Fold by
-separately computed median INIT / transfer. The latter medians need not sum
-to the median elapsed. The pass count is out of three; aggregates use only
-successful trials.
+Two router egress interfaces each apply 10 ms netem delay. Profiles add
+random loss of 0%, 15%, or 30%, or `loss gemodel 5% 25% 90% 10%`.
+Per-profile, per-repetition and per-direction PRNG seeds derive from
+`--seed` (default 202603); the same repetition uses the same seeds for
+each system. Every record contains both actual `tc qdisc show` outputs and
+the seeds. The seed reproduces the configured random sequence, not exact
+timings or identical packets across protocols and operating-system schedules.
 
-| Loss | PQ-Fold f0 tmpfs | PQ-Fold f20 tmpfs | PQ-TLS |
-|---|---|---|---|
-| 0% | 3/3: 268.91 [267.69..286.78]; 102.37 / 166.54 | 3/3: 396.69 [384.27..401.25]; 102.64 / 294.51 | 3/3: 109.33 [108.91..109.62] |
-| 15% | 3/3: 2995.67 [2725.42..4073.55]; 1005.74 / 2169.17 | 3/3: 4018.02 [2737.15..4077.20]; 854.41 / 3164.19 | 3/3: 1157.13 [171.77..16319.46] |
-| 30% | 3/3: 5434.00 [5257.96..8745.60]; 1911.07 / 4130.66 | 3/3: 9442.76 [7808.08..10113.84]; 2212.83 / 7229.93 | 2/3: 2483.93 [919.16..4048.70] |
-| gemodel | 3/3: 2997.54 [2992.02..6532.73]; 861.49 / 2438.72 | 3/3: 4532.99 [3347.18..4545.96]; 1608.12 / 2630.74 | 2/3: 13214.07 [8764.70..17663.43] |
+The payload is one 65,536-byte stream with SHA-256 confirmation and a
+90-second trial deadline. `wire_bytes_tx` is the sum of endpoint `eth0`
+transmit-byte counter deltas from before worker launch through shutdown,
+including both directions, headers, retransmissions and control traffic.
+The server remains running until the orchestrator confirms that the client
+received the SHA-256 response; no fixed post-transfer grace period is used.
+`wire_overhead_ratio` is
+`wire_bytes_tx / payload_bytes`, not the fraction of extra bytes alone.
+Latency ends at client SHA-256 confirmation.
 
-The one `/tmp` overlayfs control passed in **1956.31 ms** (INIT **101.55** /
-transfer **1854.76 ms**). The failed TLS trials at 30% and gemodel had a
-server pipe timeout and client TLS EOF; their elapsed times are excluded
-from the medians. These small, unseeded samples do not establish a loss
-threshold or a statistically reliable performance comparison.
+Results are grouped by profile and system. Latency p50 is the median; p95
+and p99 use the nearest-rank method. Latency and overhead aggregates cover
+successful trials only, while failure counts and the one-sided 95% exact
+Clopper-Pearson upper bound use all trials. With 30/30 passes the upper
+failure bound is approximately 9.5%, not zero.
 
-In the resilience checks, roaming passed: the relay switched UDP port
-59443 to 41515 and received 35 server datagrams on the new port; all
-65,536 bytes matched. TUN passed: ping received 3/3 and the 8 KiB TCP
-payload matched SHA-256. **Live counter rollback did not fail closed**:
-after two successful 64 KiB transfers, the test restored an older valid
-record and a third transfer also passed SHA-256, with no rollback error.
-The benchmark marks that check as `ERROR` and exits nonzero. This observes
-failure to detect the file replacement, not proof that the running process
-reused old in-memory sequence state.
+The network matrix uses a fresh monotonic store on tmpfs for each trial.
+**tmpfs does not protect against rollback or restart.** A separate control
+performs a file write, file `fsync`, rename and directory `fsync` on `/tmp`
+overlayfs and records every sample and the number of calls. This measures
+the container filesystem layer, not a guarantee of physical-media durability.
+Separate loss-free functional checks cover live UDP IP and port roaming, TUN with
+ICMP and an 8 KiB TCP stream, and the deterministic `FORK_LOCKED` session
+regression. TUN requires `/dev/net/tun` and `CAP_NET_ADMIN`.
 
-## Method and limitations
-
-The comparison sends one 65,536-byte stream and verifies its SHA-256 at both
-ends. PQ-Fold uses fresh tmpfs counters for each trial, with fold intervals
-zero and 20; a separate loss-free trial uses `/tmp` on overlayfs. The TLS
-baseline uses TLS 1.3, `p521_mlkem1024`, and an ECDSA `secp384r1`
-certificate, not a post-quantum signature. This is a single-stream
-measurement, not an assertion of equivalent protocol security.
-
-`init_ms` is measured from the client trial start to its first 50 ms
-statistics sample with `state == 1`; `transfer_ms` is the remaining time
-through SHA-256 confirmation. Sampling introduces up to roughly one sample
-period of uncertainty. TLS elapsed time includes its handshake and transfer.
-Each result retains status, elapsed time, SHA-256 outcome and raw telemetry;
-failed repetitions are not included in the timing aggregates.
-
-Resilience checks run on the loss-free netem profile. The roaming relay
-switches its outbound UDP port after the receiver acknowledges the first
-16 KiB, and verifies that the server replies on the new port. The rollback
-check copies a valid live `.counter`, advances it with another 64 KiB
-transfer, restores the old record and attempts a third transfer. The TUN
-check creates `tun0` on both endpoints, configures MTU 1200, runs three
-ICMP probes and transfers 8 KiB over TCP.
-
-The file-backed monotonic store is not an independent monotonic authority:
-tmpfs is not rollback-resistant and restoring a valid record after process
-restart is not protected by a TPM or HSM. The live rollback check does not
-establish restart or whole-machine rollback protection. The base image tag
-and Ubuntu packages are not pinned, so full image builds are not
-bit-reproducible; liboqs and oqsprovider source versions are pinned in the
-Dockerfile.
+The base image tag and Ubuntu packages are not pinned, so image builds are
+not bit-reproducible. The core commit, benchmark-source hashes, kernel,
+qdiscs, OpenSSL version and raw results must be considered together when
+reproducing a run.

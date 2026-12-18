@@ -14,3 +14,7 @@ Dockerfile* text eol=lf
 *.toml text eol=lf
 *.pv text eol=lf
 *.pvl text eol=lf
+
+# Preserve the benchmark source bytes recorded in the Iter 3 summary.
+pqfold_v2_cpp/apps/netem_demo/bench.py -text whitespace=cr-at-eol
+pqfold_v2_cpp/apps/netem_demo/docker-compose.yml -text whitespace=cr-at-eol

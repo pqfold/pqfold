@@ -6,3 +6,5 @@ build*/
 __pycache__/
 .venv/
 .vscode/
+pqfold_v2_cpp/apps/netem_demo/results/*.jsonl
+pqfold_v2_cpp/apps/netem_demo/results/*.jsonl.gz

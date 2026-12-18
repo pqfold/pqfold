@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial
 """Run the S2B single-stream comparison, or an isolated container worker."""
 
 import argparse
 import ctypes
+import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import selectors
@@ -23,6 +27,7 @@ from statistics import median
 SIZE = 65536
 LIMIT = 90
 CLIENT = "172.30.1.2"
+CLIENT_ROAMING = "172.30.1.3"
 SERVER = "172.30.2.2"
 ROUTER_A = "172.30.1.254"
 ROUTER_B = "172.30.2.254"
@@ -30,16 +35,17 @@ UDP_PORT = 40100
 TCP_PORT = 30100
 STORE = Path("/run/pqfold-store")
 WORKER = "/opt/bench/bench.py"
-GROUP = "p521_mlkem1024"
+GROUP = "SecP384r1MLKEM1024"
 DATA = hashlib.shake_256(b"PQ-Fold S2B-2 deterministic stream").digest(SIZE)
 DIGEST = hashlib.sha256(DATA).hexdigest()
 ACK = ("OK:" + DIGEST + "\n").encode("ascii")
 PROFILES = {
-    "loss_0": ["delay", "10ms"],
-    "loss_15": ["delay", "10ms", "loss", "random", "15%"],
-    "loss_30": ["delay", "10ms", "loss", "random", "30%"],
+    "0%": ["delay", "10ms"],
+    "15%": ["delay", "10ms", "loss", "random", "15%"],
+    "30%": ["delay", "10ms", "loss", "random", "30%"],
     "gemodel": ["delay", "10ms", "loss", "gemodel", "5%", "25%", "90%", "10%"],
 }
+SYSTEMS = ("pqfold_f0", "pqfold_f20", "openssl_pqtls")
 
 
 def remaining(deadline):
@@ -150,18 +156,23 @@ def prepare(config):
     if not re.fullmatch(r"[0-9a-f]{5184}", fields.get("mldsa_pk", "")):
         raise RuntimeError("invalid ML-DSA public key")
     if config["role"] == "server":
+        subprocess.run(["openssl", "genpkey", "-algorithm", "ML-DSA-87",
+                        "-out", str(STORE / "tls.key")],
+                       check=True, stdout=subprocess.DEVNULL, timeout=30)
         subprocess.run([
-            "openssl", "req", "-x509", "-newkey", "ec",
-            "-pkeyopt", "ec_paramgen_curve:secp384r1", "-nodes",
-            "-subj", "/CN=localhost", "-keyout", str(STORE / "tls.key"),
+            "openssl", "req", "-x509", "-new", "-key", str(STORE / "tls.key"),
+            "-subj", "/CN=localhost",
             "-out", str(STORE / "tls.crt"), "-days", "1",
-        ], check=True, capture_output=True, timeout=30)
+        ], check=True, stdout=subprocess.DEVNULL, timeout=30)
         fields["certificate"] = (STORE / "tls.crt").read_text(encoding="ascii")
     fields["openssl"] = subprocess.check_output(["openssl", "version"], text=True).strip()
     fields["providers"] = subprocess.check_output(
-        ["openssl", "list", "-providers", "-provider", "default", "-provider", "oqsprovider"],
+        ["openssl", "list", "-providers", "-provider", "default"],
         text=True,
     )
+    match = re.match(r"OpenSSL (\d+)\.(\d+)\.(\d+)", fields["openssl"])
+    if not match or tuple(map(int, match.groups())) < (3, 5, 0) or tuple(map(int, match.groups())) >= (3, 7, 0):
+        raise RuntimeError(f"OpenSSL 3.5 or 3.6 required: {fields['openssl']}")
     return fields
 
 
@@ -216,8 +227,10 @@ class RoamingRelay:
     def __init__(self):
         self.front = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.front.bind(("127.0.0.1", 0))
-        self.back = self.new_back()
+        self.back = self.new_back(CLIENT)
+        self.old_ip = self.back.getsockname()[0]
         self.old_port = self.back.getsockname()[1]
+        self.new_ip = None
         self.new_port = None
         self.responses_after_switch = 0
         self.switch_requested = threading.Event()
@@ -228,9 +241,9 @@ class RoamingRelay:
         self.thread.start()
 
     @staticmethod
-    def new_back():
+    def new_back(address):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.bind((CLIENT, 0))
+        sock.bind((address, 0))
         sock.connect((SERVER, UDP_PORT))
         return sock
 
@@ -239,7 +252,8 @@ class RoamingRelay:
         try:
             while not self.stop_requested.is_set():
                 if self.switch_requested.is_set() and not self.switched.is_set():
-                    new_back = self.new_back()
+                    new_back = self.new_back(CLIENT_ROAMING)
+                    self.new_ip = new_back.getsockname()[0]
                     self.new_port = new_back.getsockname()[1]
                     self.back.close()
                     self.back = new_back
@@ -264,7 +278,7 @@ class RoamingRelay:
         self.switch_requested.set()
         if not self.switched.wait(remaining(deadline)):
             raise TimeoutError("UDP relay port switch timed out")
-        if self.error or self.new_port == self.old_port:
+        if self.error or self.new_ip == self.old_ip or self.new_port == self.old_port:
             raise RuntimeError(f"UDP relay switch failed: {self.error}")
 
     def close(self):
@@ -359,7 +373,7 @@ def tun_trial(config):
 
 
 def tls_command(role):
-    common = ["-tls1_3", "-groups", GROUP, "-provider", "default", "-provider", "oqsprovider"]
+    common = ["-tls1_3", "-groups", GROUP, "-provider", "default"]
     if role == "server":
         return ["openssl", "s_server", "-accept", f"{SERVER}:{TCP_PORT}", "-quiet",
                 "-cert", str(STORE / "tls.crt"), "-key", str(STORE / "tls.key"), *common]
@@ -368,9 +382,33 @@ def tls_command(role):
             "-CAfile", str(STORE / "tls.crt"), *common]
 
 
+def tls_details(log):
+    def field(pattern):
+        match = re.search(pattern, log, re.IGNORECASE | re.MULTILINE)
+        return match.group(1).strip() if match else None
+    return {
+        "tls_protocol": field(r"^\s*Protocol(?: version)?\s*:\s*([^\r\n]+)"),
+        "negotiated_group": field(r"^\s*Negotiated TLS1\.3 group\s*:\s*([^\r\n]+)"),
+        "peer_sig_alg": field(r"^\s*(?:Peer signature type|Signature type)\s*:\s*([^\r\n]+)"),
+    }
+
+
+def valid_tls(details):
+    signature = re.sub(r"[^a-z0-9]", "", (details["peer_sig_alg"] or "").lower())
+    return (details["tls_protocol"] == "TLSv1.3" and details["negotiated_group"] == GROUP
+            and signature == "mldsa87")
+
+
+def wait_for_confirmation(token, deadline):
+    marker = STORE / (token + ".confirmed")
+    while not marker.exists():
+        time.sleep(min(0.05, remaining(deadline)))
+    marker.unlink()
+
+
 def trial(config):
     role = config["role"]
-    is_tls = config["kind"] == "pq_tls"
+    is_tls = config["kind"] == "openssl_pqtls"
     scenario = config.get("scenario")
     started = time.monotonic()
     deadline = started + LIMIT
@@ -406,10 +444,6 @@ def trial(config):
                     pipe_io(proc.stdin.fileno(), data=("OK:" + digest + "\n").encode(),
                             deadline=deadline)
                     result["sha256_ok"] = digest == DIGEST
-                    try:
-                        proc.wait(timeout=min(remaining(deadline), 5))
-                    except subprocess.TimeoutExpired:
-                        pass
                 else:
                     pipe_io(proc.stdin.fileno(), data=DATA, deadline=deadline)
                     response = pipe_io(proc.stdout.fileno(), length=len(ACK), deadline=deadline)
@@ -433,9 +467,6 @@ def trial(config):
                         conn.settimeout(remaining(deadline))
                         conn.sendall(("OK:" + digest + "\n").encode())
                         result["sha256_ok"] &= digest == DIGEST
-                conn.settimeout(remaining(deadline))
-                if conn.recv(1) != b"":
-                    raise RuntimeError("unexpected data after SHA-256 response")
             else:
                 while conn is None:
                     if proc.poll() is not None:
@@ -454,7 +485,8 @@ def trial(config):
                     conn.settimeout(remaining(deadline))
                     conn.sendall(DATA[16384:])
                     result["sha256_ok"] = read_exact_socket(conn, len(ACK), deadline) == ACK
-                    result["roaming"] = {"old_port": relay.old_port, "new_port": relay.new_port,
+                    result["roaming"] = {"old_ip": relay.old_ip, "new_ip": relay.new_ip,
+                                         "old_port": relay.old_port, "new_port": relay.new_port,
                                          "responses_new_port": relay.responses_after_switch}
                     result["roamed"] = relay.responses_after_switch > 0
                     if not result["roamed"]:
@@ -495,16 +527,10 @@ def trial(config):
                 result["error"] = "valid older counter was restored and another transfer succeeded"
             if not result["sha256_ok"]:
                 result["error"] = "SHA-256 confirmation mismatch"
+            if role == "server" and result["sha256_ok"]:
+                wait_for_confirmation(config["token"], deadline)
             if role == "client":
                 result["elapsed_ms"] = round((time.monotonic() - started) * 1000, 2)
-                if not is_tls and result["sha256_ok"]:
-                    try:
-                        conn.shutdown(socket.SHUT_WR)
-                    except OSError as exc:
-                        result["shutdown_error"] = str(exc)
-                    conn.close()
-                    conn = None
-                    time.sleep(min(5, remaining(deadline)))
         except (TimeoutError, socket.timeout, subprocess.TimeoutExpired) as exc:
             result["status"] = "TIMEOUT"
             result["error"] = str(exc)
@@ -519,6 +545,13 @@ def trial(config):
                 listener.close()
             terminate(proc)
             result["stderr"] = read_log(err)
+            if is_tls and role == "client":
+                result.update(tls_details(result["stderr"]))
+                if not valid_tls(result):
+                    result["status"] = "ERROR"
+                    result["error"] = "TLS negotiation mismatch: " + json.dumps({
+                        key: result[key] for key in ("tls_protocol", "negotiated_group", "peer_sig_alg")
+                    })
             result["max_gen"] = max_generation(result["stderr"])
             if role == "client" and not is_tls:
                 result["init_ms"], result["transfer_ms"] = timing(
@@ -531,10 +564,47 @@ def trial(config):
     return result
 
 
+def fsync_control(config):
+    iterations = config["runs"]
+    filesystem = subprocess.check_output(["stat", "-f", "-c", "%T", "/tmp"], text=True).strip()
+    if filesystem == "tmpfs":
+        raise RuntimeError("fsync control requires a non-tmpfs filesystem")
+    samples = []
+    with tempfile.TemporaryDirectory(prefix="pqfold-fsync-", dir="/tmp") as directory:
+        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for index in range(iterations):
+                start = time.perf_counter_ns()
+                path = Path(directory) / "counter.new"
+                with path.open("xb") as file:
+                    file.write(index.to_bytes(8, "little") + b"\0" * 120)
+                    file.flush()
+                    before_file = time.perf_counter_ns()
+                    os.fsync(file.fileno())
+                    file_ms = (time.perf_counter_ns() - before_file) / 1e6
+                os.replace(path, Path(directory) / "counter")
+                before_dir = time.perf_counter_ns()
+                os.fsync(directory_fd)
+                dir_ms = (time.perf_counter_ns() - before_dir) / 1e6
+                samples.append({"file_fsync_ms": file_ms, "dir_fsync_ms": dir_ms,
+                                "total_ms": (time.perf_counter_ns() - start) / 1e6})
+        finally:
+            os.close(directory_fd)
+    return {"filesystem": filesystem, "runs": iterations, "fsync_calls": 2 * iterations,
+            "file_bytes": 128, "samples": samples}
+
+
 def worker(mode):
     config = json.load(sys.stdin)
     if mode == "prepare":
         return prepare(config)
+    if mode == "fsync":
+        return fsync_control(config)
+    if mode == "confirm":
+        path = STORE / (config["token"] + ".confirmed")
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+        return {"confirmed": True}
     if mode == "stop":
         path = STORE / (config["token"] + ".pid")
         if path.exists():
@@ -558,32 +628,44 @@ def worker(mode):
 
 
 class Bench:
-    def __init__(self):
+    def __init__(self, output, commit, seed):
         self.project = "pqfold-s2b-" + uuid.uuid4().hex[:12]
+        self.image = self.project + ":local"
+        self.env = {**os.environ, "PQFOLD_NETEM_IMAGE": self.image}
         self.compose = ["docker", "compose", "-p", self.project, "-f",
                         str(Path(__file__).with_name("docker-compose.yml"))]
+        self.output = output
+        self.commit = commit
+        self.seed = seed
         self.records = []
         self.resilience = []
         self.qdiscs = {}
         self.image_id = None
 
     def run(self, *args, timeout=120, input_text=None):
-        return subprocess.run([*self.compose, *args], input=input_text, text=True,
-                              capture_output=True, check=True, timeout=timeout)
+        try:
+            return subprocess.run([*self.compose, *args], input=input_text, text=True,
+                                  capture_output=True, check=True, timeout=timeout, env=self.env)
+        except subprocess.CalledProcessError as exc:
+            exc.add_note(f"stderr: {exc.stderr}")
+            raise
 
     def exec(self, service, *args, timeout=120, input_text=None):
         return self.run("exec", "-T", service, *args, timeout=timeout, input_text=input_text)
 
     def worker(self, service, mode, config, timeout=120):
-        result = self.exec(service, "python3", WORKER, "--worker", mode,
-                           input_text=json.dumps(config), timeout=timeout)
+        try:
+            result = self.exec(service, "python3", WORKER, "--worker", mode,
+                               input_text=json.dumps(config), timeout=timeout)
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError(f"{service} {mode} worker failed: {exc.stderr}") from exc
         return json.loads(result.stdout)
 
     def launch_server(self, config):
         command = [*self.compose, "exec", "-T", "server", "python3", WORKER,
                    "--worker", "trial"]
         proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True)
+                                stderr=subprocess.PIPE, text=True, env=self.env)
         proc.stdin.write(json.dumps(config))
         proc.stdin.close()
         proc.stdin = None
@@ -595,10 +677,11 @@ class Bench:
     def setup(self):
         self.run("up", "-d", "--build", timeout=900)
         self.image_id = subprocess.check_output(
-            ["docker", "image", "inspect", "pqfold-s2b:local", "--format", "{{.Id}}"],
+            ["docker", "image", "inspect", self.image, "--format", "{{.Id}}"],
             text=True,
         ).strip()
         self.exec("client", "ip", "route", "replace", "172.30.2.0/24", "via", ROUTER_A)
+        self.exec("client", "ip", "addr", "add", CLIENT_ROAMING + "/24", "dev", "eth0")
         self.exec("server", "ip", "route", "replace", "172.30.1.0/24", "via", ROUTER_B)
         self.exec("client", "ping", "-c", "1", "-W", "3", SERVER, timeout=10)
         addr = json.loads(self.exec("router", "ip", "-j", "addr", "show").stdout)
@@ -628,18 +711,26 @@ class Bench:
         print(self.server["providers"].strip(), flush=True)
         print("Filesystems:", json.dumps(self.filesystems), flush=True)
 
-    def set_profile(self, name):
+    def set_profile(self, name, run_idx=0):
         outputs = {}
+        self.seeds = {}
         for ip, interface in self.interfaces.items():
+            seed = int.from_bytes(hashlib.sha256(
+                f"{self.seed}:{name}:{run_idx}:{ip}".encode()).digest()[:4], "big") or 1
             self.exec("router", "tc", "qdisc", "replace", "dev", interface,
-                      "root", "netem", *PROFILES[name])
+                      "root", "netem", *PROFILES[name], "seed", str(seed))
+            self.seeds[ip] = seed
             outputs[ip] = self.exec("router", "tc", "qdisc", "show", "dev", interface).stdout.strip()
             print(f"{name} {interface} ({ip}): {outputs[ip]}", flush=True)
         self.qdiscs[name] = outputs
 
-    def run_trial(self, profile, kind, scenario=None):
+    def tx_bytes(self):
+        return {service: int(self.exec(service, "cat", "/sys/class/net/eth0/statistics/tx_bytes").stdout)
+                for service in ("client", "server")}
+
+    def run_trial(self, profile, kind, run_idx, scenario=None):
         token = "s2b" + uuid.uuid4().hex
-        is_tls = kind == "pq_tls"
+        is_tls = kind == "openssl_pqtls"
         config = {
             "token": token, "kind": kind, "fold": 20 if kind == "pqfold_f20" else 0,
             "store_fs": "overlayfs" if kind == "pqfold_f0_overlayfs" else "tmpfs",
@@ -648,6 +739,10 @@ class Bench:
         server_config = {**config, "role": "server", "peer": self.client}
         client_config = {**config, "role": "client", "peer": self.server,
                          "certificate": self.server["certificate"]}
+        qdiscs = {ip: self.exec("router", "tc", "qdisc", "show", "dev", interface).stdout
+                  for ip, interface in self.interfaces.items()}
+        before = self.tx_bytes()
+        timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
         server = self.launch_server(server_config)
         client_result = None
         server_result = None
@@ -664,8 +759,10 @@ class Bench:
             if client_result["status"] != "PASS":
                 self.stop_worker("client", token)
                 self.stop_worker("server", token)
+            elif scenario != "tun":
+                self.worker("server", "confirm", {"token": token}, timeout=15)
             try:
-                stdout, stderr = server.communicate(timeout=20)
+                stdout, stderr = server.communicate(timeout=LIMIT + 15)
                 if server.returncode != 0:
                     raise RuntimeError(f"server worker exit {server.returncode}: {stderr}")
                 server_result = json.loads(stdout)
@@ -695,8 +792,23 @@ class Bench:
             else "TIMEOUT"
         )
         elapsed = client_result.get("elapsed_ms")
+        after = self.tx_bytes()
+        wire_bytes = sum(after[side] - before[side] for side in before)
+        payload_bytes = 8192 if scenario == "tun" else SIZE
         item = {
-            "profile": kind, "loss_profile": profile, "status": status,
+            "record_type": "functional" if scenario else "trial",
+            "git_commit": self.commit, "timestamp_utc": timestamp, "run_idx": run_idx,
+            "system": kind, "tc_qdisc": qdiscs, "netem_seed": self.seeds.copy(),
+            "payload_bytes": payload_bytes, "wire_bytes_tx": wire_bytes,
+            "wire_overhead_ratio": wire_bytes / payload_bytes, "duration_ms": elapsed,
+            "ok": passed, "failure_reason": None if passed else (
+                client_result.get("error") or server_result.get("error") or status),
+            "sha256_match": bool(client_result.get("sha256_ok") and server_result.get("sha256_ok")),
+            "openssl_version": self.server["openssl"] if is_tls else None,
+            "tls_protocol": client_result.get("tls_protocol") if is_tls else None,
+            "negotiated_group": client_result.get("negotiated_group") if is_tls else None,
+            "peer_sig_alg": client_result.get("peer_sig_alg") if is_tls else None,
+            "profile": profile, "status": status,
             "completion": passed, "elapsed_ms": elapsed,
             "init_ms": client_result.get("init_ms"),
             "transfer_ms": client_result.get("transfer_ms"),
@@ -712,10 +824,11 @@ class Bench:
                                         server_result.get("max_gen")) if n is not None),
                            default=None),
             "max_gen_basis": "largest 50 ms statistics sample" if not is_tls else None,
-            "tls_group": GROUP if is_tls else None,
-            "tls_signature": "ECDSA secp384r1" if is_tls else None,
             "client": client_result, "server": server_result,
         }
+        if not scenario:
+            self.output.write(json.dumps(item, separators=(",", ":")) + "\n")
+            self.output.flush()
         (self.resilience if scenario else self.records).append(item)
         print(json.dumps({k: v for k, v in item.items() if k not in ("client", "server")}),
               flush=True)
@@ -728,51 +841,74 @@ class Bench:
         return item
 
     def cleanup(self):
-        self.run("down", "-v", "--remove-orphans", timeout=120)
+        self.run("down", "--remove-orphans", timeout=120)
         if self.image_id:
             current = subprocess.run(
-                ["docker", "image", "inspect", "pqfold-s2b:local", "--format", "{{.Id}}"],
+                ["docker", "image", "inspect", self.image, "--format", "{{.Id}}"],
                 capture_output=True, text=True,
             )
             if current.returncode == 0:
                 if current.stdout.strip() != self.image_id:
                     raise RuntimeError("image tag changed; refusing to remove another image")
-                subprocess.run(["docker", "image", "rm", "pqfold-s2b:local"],
+                subprocess.run(["docker", "image", "rm", self.image],
                                check=True, capture_output=True, text=True)
+
+
+def percentile(values, fraction):
+    if not values:
+        return None
+    return sorted(values)[math.ceil(len(values) * fraction) - 1]
+
+
+def failure_upper_bound(failures, total):
+    if total <= 0 or failures < 0 or failures > total:
+        raise ValueError("invalid failure count")
+    if failures == total:
+        return 1.0
+    low, high = 0.0, 1.0
+    for _ in range(80):
+        middle = (low + high) / 2
+        cdf = sum(math.comb(total, k) * middle ** k * (1 - middle) ** (total - k)
+                  for k in range(failures + 1))
+        if cdf > 0.05:
+            low = middle
+        else:
+            high = middle
+    return (low + high) / 2
 
 
 def print_table(records):
     def cell(items):
         if not items:
             return "not run"
-        successful = [item for item in items if item["status"] == "PASS"]
+        successful = [item for item in items if item["ok"]]
+        failures = len(items) - len(successful)
+        upper = failure_upper_bound(failures, len(items))
         if not successful:
-            return f"0/{len(items)} PASS"
-        times = [item["elapsed_ms"] for item in successful]
-        text = (f'{len(successful)}/{len(items)} PASS; {median(times):.2f} '
-                f'[{min(times):.2f}..{max(times):.2f}] ms')
-        init = [item["init_ms"] for item in successful if item["init_ms"] is not None]
-        transfer = [item["transfer_ms"] for item in successful if item["transfer_ms"] is not None]
-        if len(init) == len(successful):
-            text += f'; INIT/transfer {median(init):.2f}/{median(transfer):.2f} ms'
-        return text
+            return f"0/{len(items)}; failures={failures}; upper95={upper:.4f}; latency/overhead n/a"
+        times = [item["duration_ms"] for item in successful]
+        overhead = median(item["wire_overhead_ratio"] for item in successful)
+        return (f"{len(successful)}/{len(items)}; failures={failures}; upper95={upper:.4f}; "
+                f"p50/p95/p99={median(times):.2f}/{percentile(times, .95):.2f}/"
+                f"{percentile(times, .99):.2f} ms; overhead={overhead:.4f}")
 
-    kinds = ("pqfold_f0", "pqfold_f20", "pq_tls")
-    print("| loss | PQ-Fold f0 tmpfs | PQ-Fold f20 tmpfs | PQ-TLS ECDSA |")
-    print("|---|---|---|---|")
+    print("| profile | PQ-Fold f0 tmpfs | PQ-Fold f20 tmpfs | OpenSSL PQ-TLS |")
+    print("|---|---|---|---|", flush=True)
     for profile in PROFILES:
-        row = [[r for r in records if r["loss_profile"] == profile
-                and r["profile"] == kind] for kind in kinds]
-        print("| " + profile + " | " + " | ".join(cell(item) for item in row) + " |")
-    overlay = [r for r in records if r["profile"] == "pqfold_f0_overlayfs"]
-    if overlay:
-        print("loss_0 /tmp overlayfs: " + cell(overlay))
+        row = [[r for r in records if r["profile"] == profile
+                and r["system"] == kind] for kind in SYSTEMS]
+        print("| " + profile + " | " + " | ".join(cell(item) for item in row) + " |", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--worker", choices=["prepare", "trial", "stop"])
-    parser.add_argument("--smoke", action="store_true", help="run one loss_0 trial per profile")
+    parser.add_argument("--worker", choices=["prepare", "trial", "stop", "fsync", "confirm"])
+    parser.add_argument("--smoke", action="store_true", help="run one 0%% trial per system")
+    parser.add_argument("--runs", type=int, default=30)
+    parser.add_argument("--seed", type=int, default=202603)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--profiles", nargs="+", choices=PROFILES)
+    parser.add_argument("--systems", nargs="+", choices=SYSTEMS)
     args = parser.parse_args()
     if args.worker:
         try:
@@ -781,42 +917,80 @@ def main():
             traceback.print_exc()
             return 1
         return 0
-    image = subprocess.run(["docker", "image", "inspect", "pqfold-s2b:local"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if image.returncode == 0:
-        raise RuntimeError("pqfold-s2b:local already exists; refusing to overwrite it")
-    bench = Bench()
-    try:
-        bench.setup()
-        for profile in (["loss_0"] if args.smoke else PROFILES):
-            bench.set_profile(profile)
-            for kind in ("pqfold_f0", "pqfold_f20", "pq_tls"):
-                for _ in range(1 if args.smoke else 3):
-                    bench.run_trial(profile, kind)
-        if not args.smoke:
-            bench.set_profile("loss_0")
-            bench.run_trial("loss_0", "pqfold_f0_overlayfs")
-            for scenario in ("roaming", "rollback", "tun"):
-                bench.run_trial("loss_0", "pqfold_f0", scenario)
-    finally:
+    if args.runs < 1:
+        parser.error("--runs must be positive")
+    filtered = args.profiles is not None or args.systems is not None
+    if args.smoke and filtered:
+        parser.error("--smoke cannot be combined with --profiles or --systems")
+    profiles = args.profiles if args.profiles is not None else list(PROFILES)
+    systems = args.systems if args.systems is not None else SYSTEMS
+    if len(set(profiles)) != len(profiles) or len(set(systems)) != len(systems):
+        parser.error("profiles and systems must not contain duplicates")
+    root = Path(__file__).resolve().parents[3]
+    commit = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+    dirty = subprocess.check_output(["git", "-C", str(root), "diff", "--name-only", "HEAD", "--",
+                                     "pqfold_v2_cpp/src/internal", "pqfold_v2_cpp/include/pqfold_v2.h"],
+                                    text=True).strip()
+    if dirty:
+        raise RuntimeError("audited core differs from HEAD:\n" + dirty)
+    output = args.output or (Path(__file__).with_name("results") /
+                             ("iter3-" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + ".jsonl"))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    summary_path = output.with_suffix(".summary.json")
+    with summary_path.open("x", encoding="utf-8") as file:
+        json.dump({"git_commit": commit, "status": "in_progress"}, file)
+    with output.open("x", encoding="utf-8", newline="\n") as log:
+        bench = Bench(log, commit, args.seed)
+        summary = {
+            "git_commit": commit, "status": "in_progress",
+            "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "runs": 1 if args.smoke else args.runs, "seed": args.seed,
+            "profiles": ["0%"] if args.smoke else profiles, "systems": systems,
+            "benchmark_source_sha256": {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
+                                        for name in ("bench.py", "Dockerfile", "docker-compose.yml", "fork_check.cpp")},
+            "comparison": "PQ-Fold (UDP + IR-RS FEC + X25519/ML-KEM-1024/ML-DSA-87 [+ HQC-5]) vs OpenSSL (TLS 1.3 / TCP)",
+            "counter_note": "tmpfs is not rollback- or restart-resistant",
+            "wire_measurement": "sum of endpoint eth0 tx_bytes deltas from before worker launch through worker shutdown",
+            "quantiles": "p50 median; p95 and p99 nearest-rank; successful trials only",
+            "confidence": "one-sided 95% exact Clopper-Pearson upper bound on failure fraction",
+        }
         try:
-            bench.cleanup()
+            bench.setup()
+            for profile in (["0%"] if args.smoke else profiles):
+                for run_idx in range(1, (1 if args.smoke else args.runs) + 1):
+                    for kind in systems:
+                        bench.set_profile(profile, run_idx)
+                        bench.run_trial(profile, kind, run_idx)
+            if not args.smoke and not filtered:
+                bench.set_profile("0%")
+                fsync = bench.worker("client", "fsync", {"runs": args.runs})
+                summary["fsync_control"] = fsync
+                for scenario in ("roaming", "tun"):
+                    bench.run_trial("0%", "pqfold_f0", 1, scenario)
+                try:
+                    fork = bench.exec("client", "pqfold_fork_check", timeout=60)
+                    summary["fork_check"] = {"ok": True, "stdout": fork.stdout, "stderr": fork.stderr}
+                except subprocess.CalledProcessError as exc:
+                    summary["fork_check"] = {"ok": False, "stdout": exc.stdout, "stderr": exc.stderr}
+                totals = [sample["total_ms"] for sample in fsync["samples"]]
+                print(f"fsync {fsync['filesystem']}: {fsync['fsync_calls']} calls; "
+                      f"median/p95 {median(totals):.3f}/{percentile(totals, .95):.3f} ms", flush=True)
+            summary["status"] = "completed"
         finally:
-            print_table(bench.records)
-            result = {"project": bench.project, "qdiscs": bench.qdiscs,
-                      "profiles": PROFILES, "payload_bytes": SIZE, "limit_seconds": LIMIT,
-                      "openssl": getattr(bench, "server", {}).get("openssl"),
-                      "providers": getattr(bench, "server", {}).get("providers"),
-                      "kernel": getattr(bench, "kernel", None),
-                      "filesystems": getattr(bench, "filesystems", {}),
-                      "records": bench.records, "resilience": bench.resilience}
-            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json",
-                                             prefix="pqfold-s2b-", delete=False) as file:
-                json.dump(result, file, indent=2)
-                file.write("\n")
-                print("JSON:", file.name, flush=True)
+            try:
+                bench.cleanup()
+            finally:
+                summary.update({"qdiscs": bench.qdiscs, "resilience": bench.resilience,
+                                "openssl": getattr(bench, "server", {}).get("openssl"),
+                                "providers": getattr(bench, "server", {}).get("providers"),
+                                "kernel": getattr(bench, "kernel", None),
+                                "filesystems": getattr(bench, "filesystems", {})})
+                summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+                print_table(bench.records)
+                print("JSONL:", output, "SUMMARY:", summary_path, flush=True)
     results = bench.records + bench.resilience
-    return 0 if results and all(r["completion"] for r in results) else 1
+    fork_ok = args.smoke or filtered or summary.get("fork_check", {}).get("ok", False)
+    return 0 if results and fork_ok and all(r["completion"] for r in results) else 1
 
 
 if __name__ == "__main__":

@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial
+
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import bench
+
+
+class BenchStatisticsTests(unittest.TestCase):
+    def test_exact_failure_bound(self):
+        self.assertAlmostEqual(bench.failure_upper_bound(0, 30), 1 - 0.05 ** (1 / 30), places=12)
+        upper = bench.failure_upper_bound(1, 30)
+        self.assertAlmostEqual((1 - upper) ** 30 + 30 * upper * (1 - upper) ** 29, .05, places=12)
+        self.assertEqual(bench.failure_upper_bound(30, 30), 1.0)
+        with self.assertRaises(ValueError):
+            bench.failure_upper_bound(1, 0)
+
+    def test_nearest_rank_percentiles(self):
+        self.assertEqual(bench.percentile(list(range(1, 31)), .95), 29)
+        self.assertEqual(bench.percentile(list(range(1, 31)), .99), 30)
+        self.assertIsNone(bench.percentile([], .95))
+
+    def test_tls_negotiation_fields(self):
+        log = ("Protocol version: TLSv1.3\n"
+               "Peer signature type: mldsa87\n"
+               "Negotiated TLS1.3 group: SecP384r1MLKEM1024\n")
+        details = bench.tls_details(log)
+        self.assertEqual(details, {
+            "tls_protocol": "TLSv1.3", "peer_sig_alg": "mldsa87",
+            "negotiated_group": "SecP384r1MLKEM1024",
+        })
+        self.assertTrue(bench.valid_tls(details))
+        self.assertFalse(bench.valid_tls({**details, "peer_sig_alg": "ECDSA"}))
+        self.assertFalse(bench.valid_tls({**details, "negotiated_group": "X25519"}))
+        self.assertFalse(bench.valid_tls({**details, "tls_protocol": "TLSv1.2"}))
+        self.assertEqual(bench.tls_details("Peer signature type: ECDSA\n")["peer_sig_alg"], "ECDSA")
+        self.assertIsNone(bench.tls_details("Server Temp Key: X25519\n")["negotiated_group"])
+
+    def test_server_waits_for_orchestrator_confirmation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "trial.confirmed"
+            marker.touch()
+            with patch.object(bench, "STORE", Path(directory)):
+                bench.wait_for_confirmation("trial", time.monotonic() + 1)
+                self.assertFalse(marker.exists())
+                with self.assertRaises(TimeoutError):
+                    bench.wait_for_confirmation("missing", time.monotonic() - 1)
+
+    def test_filtered_network_matrix_skips_other_controls(self):
+        instance = MagicMock()
+        instance.records = [{"completion": True}]
+        instance.resilience = []
+        instance.qdiscs = {}
+        instance.server = {}
+        instance.kernel = "test"
+        instance.filesystems = {}
+        with tempfile.TemporaryDirectory() as directory:
+            output = str(Path(directory) / "ab.jsonl")
+            args = ["bench.py", "--runs", "10", "--profiles", "30%", "gemodel",
+                    "--systems", "pqfold_f0", "pqfold_f20", "--output", output]
+            with patch("sys.argv", args), patch.object(bench.subprocess, "check_output",
+                    side_effect=["commit\n", ""]), patch.object(bench, "Bench", return_value=instance), \
+                    patch.object(bench, "print_table"):
+                self.assertEqual(bench.main(), 0)
+        expected = [(profile, system, run_idx)
+                    for profile in ("30%", "gemodel") for run_idx in range(1, 11)
+                    for system in ("pqfold_f0", "pqfold_f20")]
+        self.assertEqual([call.args for call in instance.run_trial.call_args_list], expected)
+        instance.worker.assert_not_called()
+        instance.exec.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

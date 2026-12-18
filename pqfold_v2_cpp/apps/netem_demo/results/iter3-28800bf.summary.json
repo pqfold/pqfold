@@ -1,0 +1,340 @@
+{
+  "git_commit": "28800bf21dc5310c2f4533fb130c3005e398e8f5",
+  "status": "completed",
+  "timestamp_utc": "2026-12-18T22:43:21.696005+00:00",
+  "runs": 30,
+  "seed": 202603,
+  "profiles": [
+    "0%",
+    "15%",
+    "30%",
+    "gemodel"
+  ],
+  "systems": [
+    "pqfold_f0",
+    "pqfold_f20",
+    "openssl_pqtls"
+  ],
+  "benchmark_source_sha256": {
+    "bench.py": "e1b01cde6e3ad17c6c7509be08629cf0a4b393e0575c96d7d427e6111ad999e3",
+    "Dockerfile": "017b6268da37ec9c011dc8f2a9ca11328e882cf678a15f37426f53ccb56351e4",
+    "docker-compose.yml": "63e05b9dfaea633a9d48eeb5322b83e3c182834327d0fe8ea74102eeffccb454",
+    "fork_check.cpp": "9b581620aa0ebdf7867976bc5f3ff75b08bdd9e922098d1396c4426a82f429e6"
+  },
+  "comparison": "PQ-Fold (UDP + IR-RS FEC + X25519/ML-KEM-1024/ML-DSA-87 [+ HQC-5]) vs OpenSSL (TLS 1.3 / TCP)",
+  "counter_note": "tmpfs is not rollback- or restart-resistant",
+  "wire_measurement": "sum of endpoint eth0 tx_bytes deltas from before worker launch through worker shutdown",
+  "quantiles": "p50 median; p95 and p99 nearest-rank; successful trials only",
+  "confidence": "one-sided 95% exact Clopper-Pearson upper bound on failure fraction",
+  "fsync_control": {
+    "filesystem": "overlayfs",
+    "runs": 30,
+    "fsync_calls": 60,
+    "file_bytes": 128,
+    "samples": [
+      {
+        "file_fsync_ms": 4.749956,
+        "dir_fsync_ms": 5.981805,
+        "total_ms": 10.902351
+      },
+      {
+        "file_fsync_ms": 4.344751,
+        "dir_fsync_ms": 5.673649,
+        "total_ms": 10.164394
+      },
+      {
+        "file_fsync_ms": 5.665001,
+        "dir_fsync_ms": 5.228445,
+        "total_ms": 11.04571
+      },
+      {
+        "file_fsync_ms": 4.370982,
+        "dir_fsync_ms": 5.558953,
+        "total_ms": 10.139072
+      },
+      {
+        "file_fsync_ms": 4.766,
+        "dir_fsync_ms": 5.651703,
+        "total_ms": 10.599836
+      },
+      {
+        "file_fsync_ms": 4.782539,
+        "dir_fsync_ms": 3.40908,
+        "total_ms": 8.356249
+      },
+      {
+        "file_fsync_ms": 4.224388,
+        "dir_fsync_ms": 5.264765,
+        "total_ms": 9.692337
+      },
+      {
+        "file_fsync_ms": 4.413974,
+        "dir_fsync_ms": 5.543265,
+        "total_ms": 10.151245
+      },
+      {
+        "file_fsync_ms": 4.387607,
+        "dir_fsync_ms": 5.21043,
+        "total_ms": 9.742115
+      },
+      {
+        "file_fsync_ms": 4.793892,
+        "dir_fsync_ms": 5.202583,
+        "total_ms": 10.130595
+      },
+      {
+        "file_fsync_ms": 4.434928,
+        "dir_fsync_ms": 5.101085,
+        "total_ms": 9.685954
+      },
+      {
+        "file_fsync_ms": 4.334812,
+        "dir_fsync_ms": 5.699339,
+        "total_ms": 10.190584
+      },
+      {
+        "file_fsync_ms": 4.766298,
+        "dir_fsync_ms": 4.499362,
+        "total_ms": 9.409088
+      },
+      {
+        "file_fsync_ms": 2.978431,
+        "dir_fsync_ms": 4.419106,
+        "total_ms": 7.552498
+      },
+      {
+        "file_fsync_ms": 4.741763,
+        "dir_fsync_ms": 5.225108,
+        "total_ms": 10.161016
+      },
+      {
+        "file_fsync_ms": 4.255108,
+        "dir_fsync_ms": 3.3328,
+        "total_ms": 7.728671
+      },
+      {
+        "file_fsync_ms": 2.67841,
+        "dir_fsync_ms": 6.095406,
+        "total_ms": 8.911022
+      },
+      {
+        "file_fsync_ms": 4.818661,
+        "dir_fsync_ms": 5.649821,
+        "total_ms": 10.604145
+      },
+      {
+        "file_fsync_ms": 4.325284,
+        "dir_fsync_ms": 5.241428,
+        "total_ms": 9.705371
+      },
+      {
+        "file_fsync_ms": 4.364031,
+        "dir_fsync_ms": 5.135574,
+        "total_ms": 9.682099
+      },
+      {
+        "file_fsync_ms": 4.341033,
+        "dir_fsync_ms": 5.209239,
+        "total_ms": 9.689822
+      },
+      {
+        "file_fsync_ms": 4.832245,
+        "dir_fsync_ms": 5.12263,
+        "total_ms": 10.144261
+      },
+      {
+        "file_fsync_ms": 4.304703,
+        "dir_fsync_ms": 5.208667,
+        "total_ms": 9.65731
+      },
+      {
+        "file_fsync_ms": 2.659726,
+        "dir_fsync_ms": 3.37437,
+        "total_ms": 6.166221
+      },
+      {
+        "file_fsync_ms": 4.978631,
+        "dir_fsync_ms": 5.232273,
+        "total_ms": 10.349172
+      },
+      {
+        "file_fsync_ms": 4.8032,
+        "dir_fsync_ms": 5.209847,
+        "total_ms": 10.156676
+      },
+      {
+        "file_fsync_ms": 4.490576,
+        "dir_fsync_ms": 5.502465,
+        "total_ms": 10.172319
+      },
+      {
+        "file_fsync_ms": 4.678268,
+        "dir_fsync_ms": 5.750075,
+        "total_ms": 10.637009
+      },
+      {
+        "file_fsync_ms": 4.712274,
+        "dir_fsync_ms": 5.213436,
+        "total_ms": 10.073286
+      },
+      {
+        "file_fsync_ms": 4.397133,
+        "dir_fsync_ms": 3.501897,
+        "total_ms": 8.039893
+      }
+    ]
+  },
+  "fork_check": {
+    "ok": true,
+    "stdout": "FORK_LOCKED session regression: PASS\n",
+    "stderr": ""
+  },
+  "qdiscs": {
+    "0%": {
+      "172.30.1.254": "qdisc netem 8003: root refcnt 33 limit 1000 delay 10ms seed 3943568606",
+      "172.30.2.254": "qdisc netem 8004: root refcnt 33 limit 1000 delay 10ms seed 1393658267"
+    },
+    "15%": {
+      "172.30.1.254": "qdisc netem 8003: root refcnt 33 limit 1000 delay 10ms loss 15% seed 4110859547",
+      "172.30.2.254": "qdisc netem 8004: root refcnt 33 limit 1000 delay 10ms loss 15% seed 999195844"
+    },
+    "30%": {
+      "172.30.1.254": "qdisc netem 8003: root refcnt 33 limit 1000 delay 10ms loss 30% seed 570968873",
+      "172.30.2.254": "qdisc netem 8004: root refcnt 33 limit 1000 delay 10ms loss 30% seed 4211769781"
+    },
+    "gemodel": {
+      "172.30.1.254": "qdisc netem 8003: root refcnt 33 limit 1000 delay 10ms loss gemodel p 5% r 25% 1-h 90% 1-k 10% seed 2516157459",
+      "172.30.2.254": "qdisc netem 8004: root refcnt 33 limit 1000 delay 10ms loss gemodel p 5% r 25% 1-h 90% 1-k 10% seed 624428716"
+    }
+  },
+  "resilience": [
+    {
+      "record_type": "functional",
+      "git_commit": "28800bf21dc5310c2f4533fb130c3005e398e8f5",
+      "timestamp_utc": "2026-12-18T23:41:07.013017+00:00",
+      "run_idx": 1,
+      "system": "pqfold_f0",
+      "tc_qdisc": {
+        "172.30.1.254": "qdisc netem 8003: root refcnt 33 limit 1000 delay 10ms seed 3943568606\n",
+        "172.30.2.254": "qdisc netem 8004: root refcnt 33 limit 1000 delay 10ms seed 1393658267\n"
+      },
+      "netem_seed": {
+        "172.30.1.254": 3943568606,
+        "172.30.2.254": 1393658267
+      },
+      "payload_bytes": 65536,
+      "wire_bytes_tx": 156256,
+      "wire_overhead_ratio": 2.38427734375,
+      "duration_ms": 299.86,
+      "ok": true,
+      "failure_reason": null,
+      "sha256_match": true,
+      "openssl_version": null,
+      "tls_protocol": null,
+      "negotiated_group": null,
+      "peer_sig_alg": null,
+      "profile": "0%",
+      "status": "PASS",
+      "completion": true,
+      "elapsed_ms": 299.86,
+      "init_ms": 101.65,
+      "transfer_ms": 198.21,
+      "goodput_kbps": 1748.44,
+      "goodput_kib_s": 213.43,
+      "sha256_ok": true,
+      "store_fs": "tmpfs",
+      "scenario": "roaming",
+      "roamed": true,
+      "max_gen": 0,
+      "max_gen_basis": "largest 50 ms statistics sample",
+      "client": {
+        "status": "PASS",
+        "sha256_ok": true,
+        "elapsed_ms": 299.86,
+        "max_gen": 0,
+        "stderr": "{\"ts_ms\":5609551,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":7,\"cells_rx\":0}\n{\"ts_ms\":5609601,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":24,\"cells_rx\":17}\n{\"ts_ms\":5609651,\"state\":1,\"gen\":0,\"tx_seq\":1,\"rx_contig\":1,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":25,\"cells_rx\":18}\n{\"ts_ms\":5609702,\"state\":1,\"gen\":0,\"tx_seq\":42,\"rx_contig\":8,\"loss_ewma\":0,\"app_tx_bytes\":16384,\"app_rx_bytes\":3,\"cells_tx\":66,\"cells_rx\":25}\n{\"ts_ms\":5609753,\"state\":1,\"gen\":0,\"tx_seq\":83,\"rx_contig\":11,\"loss_ewma\":0,\"app_tx_bytes\":32768,\"app_rx_bytes\":3,\"cells_tx\":107,\"cells_rx\":28}\n{\"ts_ms\":5609803,\"state\":1,\"gen\":0,\"tx_seq\":124,\"rx_contig\":21,\"loss_ewma\":0,\"app_tx_bytes\":49152,\"app_rx_bytes\":3,\"cells_tx\":148,\"cells_rx\":38}\n",
+        "roaming": {
+          "old_ip": "172.30.1.2",
+          "new_ip": "172.30.1.3",
+          "old_port": 59026,
+          "new_port": 48846,
+          "responses_new_port": 27
+        },
+        "roamed": true,
+        "init_ms": 101.65,
+        "transfer_ms": 198.21
+      },
+      "server": {
+        "status": "PASS",
+        "sha256_ok": true,
+        "elapsed_ms": 1080.47,
+        "max_gen": 0,
+        "stderr": "{\"ts_ms\":5608961,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5609011,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5609063,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5609113,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5609163,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5609213,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5609263,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5609313,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5609363,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5609413,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5609463,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5609513,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5609564,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":1,\"cells_rx\":7}\n{\"ts_ms\":5609614,\"state\":1,\"gen\":0,\"tx_seq\":1,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":18,\"cells_rx\":24}\n{\"ts_ms\":5609664,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":21,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":8192,\"cells_tx\":21,\"cells_rx\":45}\n{\"ts_ms\":5609714,\"state\":1,\"gen\":0,\"tx_seq\":8,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":3,\"app_rx_bytes\":16384,\"cells_tx\":25,\"cells_rx\":66}\n{\"ts_ms\":5609765,\"state\":1,\"gen\":0,\"tx_seq\":16,\"rx_contig\":83,\"loss_ewma\":0,\"app_tx_bytes\":3,\"app_rx_bytes\":32768,\"cells_tx\":33,\"cells_rx\":107}\n{\"ts_ms\":5609816,\"state\":1,\"gen\":0,\"tx_seq\":25,\"rx_contig\":124,\"loss_ewma\":0,\"app_tx_bytes\":3,\"app_rx_bytes\":49152,\"cells_tx\":42,\"cells_rx\":148}\n{\"ts_ms\":5609867,\"state\":1,\"gen\":0,\"tx_seq\":35,\"rx_contig\":167,\"loss_ewma\":0,\"app_tx_bytes\":71,\"app_rx_bytes\":65536,\"cells_tx\":52,\"cells_rx\":191}\n{\"ts_ms\":5609917,\"state\":1,\"gen\":0,\"tx_seq\":37,\"rx_contig\":167,\"loss_ewma\":0,\"app_tx_bytes\":71,\"app_rx_bytes\":65536,\"cells_tx\":54,\"cells_rx\":191}\n{\"ts_ms\":5609968,\"state\":1,\"gen\":0,\"tx_seq\":37,\"rx_contig\":167,\"loss_ewma\":0,\"app_tx_bytes\":71,\"app_rx_bytes\":65536,\"cells_tx\":56,\"cells_rx\":191}\n{\"ts_ms\":5610018,\"state\":1,\"gen\":0,\"tx_seq\":37,\"rx_contig\":167,\"loss_ewma\":0,\"app_tx_bytes\":71,\"app_rx_bytes\":65536,\"cells_tx\":56,\"cells_rx\":191}\n"
+      }
+    },
+    {
+      "record_type": "functional",
+      "git_commit": "28800bf21dc5310c2f4533fb130c3005e398e8f5",
+      "timestamp_utc": "2026-12-18T23:41:09.002682+00:00",
+      "run_idx": 1,
+      "system": "pqfold_f0",
+      "tc_qdisc": {
+        "172.30.1.254": "qdisc netem 8003: root refcnt 33 limit 1000 delay 10ms seed 3943568606\n",
+        "172.30.2.254": "qdisc netem 8004: root refcnt 33 limit 1000 delay 10ms seed 1393658267\n"
+      },
+      "netem_seed": {
+        "172.30.1.254": 3943568606,
+        "172.30.2.254": 1393658267
+      },
+      "payload_bytes": 8192,
+      "wire_bytes_tx": 95004,
+      "wire_overhead_ratio": 11.59716796875,
+      "duration_ms": null,
+      "ok": true,
+      "failure_reason": null,
+      "sha256_match": true,
+      "openssl_version": null,
+      "tls_protocol": null,
+      "negotiated_group": null,
+      "peer_sig_alg": null,
+      "profile": "0%",
+      "status": "PASS",
+      "completion": true,
+      "elapsed_ms": null,
+      "init_ms": null,
+      "transfer_ms": null,
+      "goodput_kbps": null,
+      "goodput_kib_s": null,
+      "sha256_ok": true,
+      "store_fs": "tmpfs",
+      "scenario": "tun",
+      "roamed": false,
+      "max_gen": null,
+      "max_gen_basis": "largest 50 ms statistics sample",
+      "client": {
+        "status": "PASS",
+        "sha256_ok": true,
+        "ping": "PING 10.200.0.2 (10.200.0.2) 56(84) bytes of data.\n64 bytes from 10.200.0.2: icmp_seq=1 ttl=64 time=20.5 ms\n64 bytes from 10.200.0.2: icmp_seq=2 ttl=64 time=20.5 ms\n64 bytes from 10.200.0.2: icmp_seq=3 ttl=64 time=20.5 ms\n\n--- 10.200.0.2 ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2003ms\nrtt min/avg/max/mdev = 20.456/20.490/20.509/0.024 ms\n",
+        "stderr": "pqfold_tunnel: TUN interface tun0\n{\"ts_ms\":5611529,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":7,\"cells_rx\":0}\n{\"ts_ms\":5611580,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":24,\"cells_rx\":17}\n{\"ts_ms\":5611631,\"state\":1,\"gen\":0,\"tx_seq\":1,\"rx_contig\":1,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":25,\"cells_rx\":18}\n{\"ts_ms\":5611681,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":3,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":28,\"cells_rx\":20}\n{\"ts_ms\":5611732,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":28,\"cells_rx\":21}\n{\"ts_ms\":5611782,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":29,\"cells_rx\":21}\n{\"ts_ms\":5611832,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":29,\"cells_rx\":21}\n{\"ts_ms\":5611882,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":30,\"cells_rx\":21}\n{\"ts_ms\":5611932,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":30,\"cells_rx\":21}\n{\"ts_ms\":5611982,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":31,\"cells_rx\":21}\n{\"ts_ms\":5612032,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":31,\"cells_rx\":21}\n{\"ts_ms\":5612082,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":31,\"cells_rx\":21}\n{\"ts_ms\":5612132,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":32,\"cells_rx\":21}\n{\"ts_ms\":5612182,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":32,\"cells_rx\":21}\n{\"ts_ms\":5612232,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":32,\"cells_rx\":21}\n{\"ts_ms\":5612282,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":33,\"cells_rx\":21}\n{\"ts_ms\":5612332,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":33,\"cells_rx\":21}\n{\"ts_ms\":5612382,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":33,\"cells_rx\":21}\n{\"ts_ms\":5612432,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":33,\"cells_rx\":21}\n{\"ts_ms\":5612482,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":33,\"cells_rx\":21}\n{\"ts_ms\":5612532,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":34,\"cells_rx\":21}\n{\"ts_ms\":5612582,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":34,\"cells_rx\":21}\n{\"ts_ms\":5612632,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":34,\"cells_rx\":21}\n{\"ts_ms\":5612682,\"state\":1,\"gen\":0,\"tx_seq\":8,\"rx_contig\":6,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":37,\"cells_rx\":23}\n{\"ts_ms\":5612732,\"state\":1,\"gen\":0,\"tx_seq\":8,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":37,\"cells_rx\":24}\n{\"ts_ms\":5612782,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":38,\"cells_rx\":24}\n{\"ts_ms\":5612832,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":39,\"cells_rx\":24}\n{\"ts_ms\":5612882,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":39,\"cells_rx\":24}\n{\"ts_ms\":5612932,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":39,\"cells_rx\":24}\n{\"ts_ms\":5612982,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":40,\"cells_rx\":24}\n{\"ts_ms\":5613032,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":40,\"cells_rx\":24}\n{\"ts_ms\":5613082,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":40,\"cells_rx\":24}\n{\"ts_ms\":5613132,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":41,\"cells_rx\":24}\n{\"ts_ms\":5613182,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":41,\"cells_rx\":24}\n{\"ts_ms\":5613232,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":41,\"cells_rx\":24}\n{\"ts_ms\":5613282,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":41,\"cells_rx\":24}\n{\"ts_ms\":5613332,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":42,\"cells_rx\":24}\n{\"ts_ms\":5613382,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":42,\"cells_rx\":24}\n{\"ts_ms\":5613432,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":42,\"cells_rx\":24}\n{\"ts_ms\":5613482,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":42,\"cells_rx\":24}\n{\"ts_ms\":5613532,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":43,\"cells_rx\":24}\n{\"ts_ms\":5613582,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":43,\"cells_rx\":24}\n{\"ts_ms\":5613632,\"state\":1,\"gen\":0,\"tx_seq\":9,\"rx_contig\":7,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":43,\"cells_rx\":24}\n{\"ts_ms\":5613682,\"state\":1,\"gen\":0,\"tx_seq\":11,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":312,\"app_rx_bytes\":312,\"cells_tx\":45,\"cells_rx\":26}\n"
+      },
+      "server": {
+        "status": "PASS",
+        "sha256_ok": true,
+        "stderr": "pqfold_tunnel: TUN interface tun0\n{\"ts_ms\":5610943,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5610993,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5611043,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5611095,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5611147,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5611197,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5611247,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5611297,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5611347,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5611397,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5611447,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5611497,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":0,\"cells_rx\":0}\n{\"ts_ms\":5611548,\"state\":0,\"gen\":0,\"tx_seq\":0,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":1,\"cells_rx\":7}\n{\"ts_ms\":5611598,\"state\":1,\"gen\":0,\"tx_seq\":1,\"rx_contig\":0,\"loss_ewma\":0,\"app_tx_bytes\":0,\"app_rx_bytes\":0,\"cells_tx\":18,\"cells_rx\":24}\n{\"ts_ms\":5611648,\"state\":1,\"gen\":0,\"tx_seq\":2,\"rx_contig\":2,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":19,\"cells_rx\":26}\n{\"ts_ms\":5611699,\"state\":1,\"gen\":0,\"tx_seq\":3,\"rx_contig\":4,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":20,\"cells_rx\":28}\n{\"ts_ms\":5611749,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":29}\n{\"ts_ms\":5611799,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":29}\n{\"ts_ms\":5611851,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":30}\n{\"ts_ms\":5611901,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":30}\n{\"ts_ms\":5611953,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":30}\n{\"ts_ms\":5612003,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":31}\n{\"ts_ms\":5612055,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":31}\n{\"ts_ms\":5612105,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":32}\n{\"ts_ms\":5612155,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":32}\n{\"ts_ms\":5612205,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":32}\n{\"ts_ms\":5612255,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":32}\n{\"ts_ms\":5612305,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":33}\n{\"ts_ms\":5612355,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":33}\n{\"ts_ms\":5612405,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":33}\n{\"ts_ms\":5612455,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":33}\n{\"ts_ms\":5612505,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":33}\n{\"ts_ms\":5612555,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":34}\n{\"ts_ms\":5612605,\"state\":1,\"gen\":0,\"tx_seq\":4,\"rx_contig\":5,\"loss_ewma\":0,\"app_tx_bytes\":84,\"app_rx_bytes\":84,\"cells_tx\":21,\"cells_rx\":34}\n{\"ts_ms\":5612655,\"state\":1,\"gen\":0,\"tx_seq\":5,\"rx_contig\":6,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":22,\"cells_rx\":35}\n{\"ts_ms\":5612705,\"state\":1,\"gen\":0,\"tx_seq\":6,\"rx_contig\":8,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":23,\"cells_rx\":37}\n{\"ts_ms\":5612755,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":38}\n{\"ts_ms\":5612805,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":38}\n{\"ts_ms\":5612855,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":39}\n{\"ts_ms\":5612905,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":39}\n{\"ts_ms\":5612955,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":39}\n{\"ts_ms\":5613005,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":40}\n{\"ts_ms\":5613055,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":40}\n{\"ts_ms\":5613105,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":40}\n{\"ts_ms\":5613155,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":41}\n{\"ts_ms\":5613205,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":41}\n{\"ts_ms\":5613255,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":41}\n{\"ts_ms\":5613305,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":41}\n{\"ts_ms\":5613355,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":42}\n{\"ts_ms\":5613405,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":42}\n{\"ts_ms\":5613455,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":42}\n{\"ts_ms\":5613505,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":42}\n{\"ts_ms\":5613555,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":43}\n{\"ts_ms\":5613605,\"state\":1,\"gen\":0,\"tx_seq\":7,\"rx_contig\":9,\"loss_ewma\":0,\"app_tx_bytes\":168,\"app_rx_bytes\":168,\"cells_tx\":24,\"cells_rx\":43}\n{\"ts_ms\":5613655,\"state\":1,\"gen\":0,\"tx_seq\":8,\"rx_contig\":10,\"loss_ewma\":0,\"app_tx_bytes\":252,\"app_rx_bytes\":252,\"cells_tx\":25,\"cells_rx\":44}\n{\"ts_ms\":5613706,\"state\":1,\"gen\":0,\"tx_seq\":20,\"rx_contig\":28,\"loss_ewma\":0,\"app_tx_bytes\":572,\"app_rx_bytes\":6364,\"cells_tx\":37,\"cells_rx\":62}\n{\"ts_ms\":5613756,\"state\":1,\"gen\":0,\"tx_seq\":29,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":848,\"app_rx_bytes\":9076,\"cells_tx\":46,\"cells_rx\":76}\n{\"ts_ms\":5613807,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":47,\"cells_rx\":76}\n{\"ts_ms\":5613857,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":49,\"cells_rx\":76}\n{\"ts_ms\":5613907,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":50,\"cells_rx\":76}\n{\"ts_ms\":5613957,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":52,\"cells_rx\":76}\n{\"ts_ms\":5614007,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":53,\"cells_rx\":76}\n{\"ts_ms\":5614057,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":53,\"cells_rx\":76}\n{\"ts_ms\":5614107,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":54,\"cells_rx\":76}\n{\"ts_ms\":5614157,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":56,\"cells_rx\":76}\n{\"ts_ms\":5614207,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":56,\"cells_rx\":76}\n{\"ts_ms\":5614257,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":56,\"cells_rx\":76}\n{\"ts_ms\":5614307,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":58,\"cells_rx\":76}\n{\"ts_ms\":5614357,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":58,\"cells_rx\":76}\n{\"ts_ms\":5614407,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":59,\"cells_rx\":76}\n{\"ts_ms\":5614457,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":59,\"cells_rx\":76}\n{\"ts_ms\":5614507,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":61,\"cells_rx\":76}\n{\"ts_ms\":5614557,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":61,\"cells_rx\":76}\n{\"ts_ms\":5614607,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":61,\"cells_rx\":76}\n{\"ts_ms\":5614657,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":62,\"cells_rx\":76}\n{\"ts_ms\":5614707,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":62,\"cells_rx\":76}\n{\"ts_ms\":5614757,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":62,\"cells_rx\":76}\n{\"ts_ms\":5614807,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":63,\"cells_rx\":76}\n{\"ts_ms\":5614857,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":64,\"cells_rx\":76}\n{\"ts_ms\":5614907,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":65,\"cells_rx\":76}\n{\"ts_ms\":5614957,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":65,\"cells_rx\":76}\n{\"ts_ms\":5615007,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":65,\"cells_rx\":76}\n{\"ts_ms\":5615057,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":65,\"cells_rx\":76}\n{\"ts_ms\":5615107,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":66,\"cells_rx\":76}\n{\"ts_ms\":5615157,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":67,\"cells_rx\":76}\n{\"ts_ms\":5615207,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":68,\"cells_rx\":76}\n{\"ts_ms\":5615257,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":68,\"cells_rx\":76}\n{\"ts_ms\":5615307,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":68,\"cells_rx\":76}\n{\"ts_ms\":5615357,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":68,\"cells_rx\":76}\n{\"ts_ms\":5615407,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":69,\"cells_rx\":76}\n{\"ts_ms\":5615457,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":69,\"cells_rx\":76}\n{\"ts_ms\":5615507,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":70,\"cells_rx\":76}\n{\"ts_ms\":5615557,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":71,\"cells_rx\":76}\n{\"ts_ms\":5615607,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":71,\"cells_rx\":76}\n{\"ts_ms\":5615657,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":71,\"cells_rx\":76}\n{\"ts_ms\":5615707,\"state\":1,\"gen\":0,\"tx_seq\":30,\"rx_contig\":42,\"loss_ewma\":0,\"app_tx_bytes\":900,\"app_rx_bytes\":9076,\"cells_tx\":71,\"cells_rx\":76}\n"
+      }
+    }
+  ],
+  "openssl": "OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)",
+  "providers": "Providers:\n  default\n    name: OpenSSL Default Provider\n    version: 3.5.10\n    status: active\n",
+  "kernel": "6.6.87.2-microsoft-standard-WSL2",
+  "filesystems": {
+    "client": {
+      "/run/pqfold-store": "tmpfs",
+      "/tmp": "overlayfs"
+    },
+    "server": {
+      "/run/pqfold-store": "tmpfs",
+      "/tmp": "overlayfs"
+    }
+  }
+}

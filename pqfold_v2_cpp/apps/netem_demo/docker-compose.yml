@@ -1,5 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial
+
 x-image: &image
-  image: pqfold-s2b:local
+  image: ${PQFOLD_NETEM_IMAGE:?PQFOLD_NETEM_IMAGE must be set}
   build:
     context: ../../..
     dockerfile: pqfold_v2_cpp/apps/netem_demo/Dockerfile
