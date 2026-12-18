@@ -60,7 +60,11 @@ public:
     InnerCell inspect_outgoing_for_test(const Cell576& cell) const;
     Cell576 seal_outgoing_for_test(const Cell576& cell, const Inner544& inner) const;
     bool has_drain_for_test(std::uint32_t generation) const;
+    std::optional<std::uint64_t> drain_expiry_for_test(std::uint32_t generation) const;
+    std::size_t drain_unacked_for_test(std::uint32_t generation) const;
     bool has_remote_fold_for_test() const;
+    bool has_local_fold_for_test() const;
+    std::size_t inbound_fec_count_for_test() const;
     bool has_candidate_for_test() const;
     Bytes peer_addr_for_test() const;
     std::unique_ptr<NodeFsm> clone_for_test() const;
@@ -72,9 +76,15 @@ private:
     };
     void clear_secrets();
     RxStatus lock();
+    std::uint64_t clock_now(std::uint64_t now);
     void expire(std::uint64_t now);
     void prepare(Bytes addr, std::uint64_t now);
     void release_drain(std::uint32_t generation);
+    bool has_inbound_fec(std::uint32_t generation) const;
+    bool can_initiate_local_fold() const;
+    bool can_commit_next() const;
+    void ensure_fold_contribution(std::uint64_t now, bool peer_initiated);
+    void try_commit_pending(std::uint64_t now);
     std::uint32_t outgoing(EpochState& epoch, std::uint8_t stream, Bytes data, std::uint64_t now);
     void candidate(EpochState& epoch);
     void advance(EpochState& epoch, std::uint64_t now);
@@ -85,6 +95,7 @@ private:
     std::uint64_t fec_feedback(std::uint32_t generation, std::uint32_t id, std::uint8_t shard);
     RxStatus receive_active(EpochState& epoch, std::span<const std::uint8_t, 576> cell, std::uint64_t now);
     void schedule_ack(EpochState& epoch, std::uint64_t now);
+    void acknowledge(EpochState& epoch, std::uint64_t ack, std::uint64_t now);
     std::unique_ptr<Identity> identity_;
     PqBackend& backend_;
     NodeConfig config_;
@@ -107,6 +118,7 @@ private:
     std::optional<std::uint32_t> own_deep_;
     std::uint64_t next_msg_id_ = 3, app_sent_ = 0;
     std::optional<std::uint64_t> last_tx_ms_;
+    std::uint64_t last_now_ms_ = 0;
     bool init_timed_out_ = false;
 };
 }

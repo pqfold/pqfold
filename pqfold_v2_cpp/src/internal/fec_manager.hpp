@@ -64,6 +64,7 @@ public:
                                  std::uint64_t now_ms, FecValidator validate, void* context);
     std::optional<unsigned> nack(std::uint64_t now_ms);
     bool exhausted() const { return attempts_ >= 8 && !completed_; }
+    bool has_shard(unsigned index) const { return index < 64 && (seen_ & (std::uint64_t{1} << index)); }
     unsigned attempts() const { return attempts_; }
     unsigned k() const { return k_; }
     std::size_t orig_len() const { return orig_len_; }

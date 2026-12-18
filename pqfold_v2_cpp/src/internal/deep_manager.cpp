@@ -20,7 +20,7 @@ PqBuffer message(std::uint32_t id, PqBytes value) {
 }
 }
 struct DeepManager::Record {
-    bool own = false, ack_sent = false, peer_ack = false, consumed = false, has_ss = false;
+    bool own = false, ack_sent = false, ack_confirmed = false, peer_ack = false, consumed = false, has_ss = false;
     PqBuffer pk, ct, sk;
     Key32 ss{};
     ~Record() { secure_zero(sk.data(), sk.size()); secure_zero(ss.data(), ss.size()); }
@@ -31,7 +31,8 @@ struct DeepManager::Record {
     std::unique_ptr<Record> clone() const {
         auto result = std::make_unique<Record>();
         result->pk = pk; result->ct = ct; result->sk = sk;
-        result->own = own; result->ack_sent = ack_sent; result->peer_ack = peer_ack;
+        result->own = own; result->ack_sent = ack_sent; result->ack_confirmed = ack_confirmed;
+        result->peer_ack = peer_ack;
         result->consumed = consumed; result->has_ss = has_ss; result->ss = ss;
         return result;
     }
@@ -56,7 +57,8 @@ std::unique_ptr<DeepManager> DeepManager::clone_for_test() const {
     result->acks_ = acks_; result->deferred_ = deferred_;
     for (const auto& [id, record] : records_) result->records_.emplace(id, record->clone());
     for (const auto& [id, record] : retired_)
-        result->retired_.emplace(id, record ? record->clone() : nullptr);
+        result->retired_.emplace(id, RetiredRecord{
+            record.record ? record.record->clone() : nullptr, record.ack_confirmed});
     return result;
 }
 void DeepManager::check_id(std::uint32_t id, bool own) const {
@@ -89,7 +91,7 @@ PqBuffer DeepManager::receive_offer(PqBytes payload) {
     const auto pk = payload.subspan(4);
     const auto retired = retired_.find(id);
     if (retired != retired_.end()) {
-        const auto& r = retired->second;
+        const auto& r = retired->second.record;
         if (!r || !std::equal(pk.begin(), pk.end(), r->pk.begin(), r->pk.end()))
             throw std::invalid_argument("retired DeepOffer");
         return message(id, r->ct);
@@ -146,9 +148,41 @@ std::uint32_t DeepManager::pending_ack() const {
 void DeepManager::ack_sent(std::uint32_t id) {
     if (acks_.empty() || acks_.front() != id) throw std::invalid_argument("ack not pending");
     const auto it = records_.find(id);
-    if (it == records_.end()) throw std::invalid_argument("unknown acknowledgement");
+    if (it == records_.end() && !retired_.contains(id))
+        throw std::invalid_argument("unknown acknowledgement");
     acks_.pop_front();
-    if (it->second->own && it->second->has_ss) it->second->ack_sent = true;
+    if (it != records_.end() && it->second->own && it->second->has_ss) it->second->ack_sent = true;
+}
+bool DeepManager::requeue_ack(std::uint32_t id) {
+    if (id == NO_DEEP_BINDING) return false;
+    const auto active = records_.find(id);
+    const auto retired = retired_.find(id);
+    if (active == records_.end() && retired == retired_.end()) return false;
+    if ((active != records_.end() && active->second->ack_confirmed) ||
+        (retired != retired_.end() && retired->second.ack_confirmed)) return false;
+    if (std::find(acks_.begin(), acks_.end(), id) != acks_.end()) return false;
+    acks_.push_back(id);
+    return true;
+}
+void DeepManager::confirm_ack(std::uint32_t id) {
+    if (id == NO_DEEP_BINDING) return;
+    if (const auto it = records_.find(id); it != records_.end()) it->second->ack_confirmed = true;
+    else if (const auto retired = retired_.find(id); retired != retired_.end()) retired->second.ack_confirmed = true;
+    else throw std::logic_error("unknown confirmed acknowledgement");
+    acks_.erase(std::remove(acks_.begin(), acks_.end(), id), acks_.end());
+}
+bool DeepManager::abandon_unconfirmed_offer(std::uint32_t id) {
+    const auto it = records_.find(id);
+    if (it == records_.end() || !it->second->own)
+        throw std::logic_error("unknown own DeepKEM offer");
+    if (it->second->has_ss) return false;
+    if (!retired_.try_emplace(id).second) throw std::logic_error("duplicate retired deep id");
+    records_.erase(it);
+    return true;
+}
+bool DeepManager::own_offer_incomplete(std::uint32_t id) const {
+    const auto it = records_.find(id);
+    return it != records_.end() && it->second->own && !it->second->has_ss;
 }
 void DeepManager::receive_ack(std::uint32_t id) {
     if (id == NO_DEEP_BINDING) return;
@@ -222,10 +256,11 @@ std::optional<std::uint32_t> DeepManager::commit_consumed(std::uint32_t local, s
     std::optional<std::uint32_t> next;
     for (auto other : {local, peer}) if (other != NO_DEEP_BINDING && other != minimum) next = other;
     if (deferred_ && *deferred_ != minimum && (!next || *deferred_ < *next)) next = deferred_;
-    retired_.emplace(minimum, nullptr);
-    if (!it->second->own) retired_.at(minimum) = std::move(it->second);
+    auto [retired, inserted] = retired_.emplace(minimum, RetiredRecord{});
+    if (!inserted) throw std::logic_error("duplicate retired deep id");
+    retired->second.ack_confirmed = it->second->ack_confirmed;
+    if (!it->second->own) retired->second.record = std::move(it->second);
     records_.erase(it);
-    acks_.erase(std::remove(acks_.begin(), acks_.end(), minimum), acks_.end());
     deferred_ = next;
     epochs_without_deep_ = 0;
     return id;
@@ -233,6 +268,6 @@ std::optional<std::uint32_t> DeepManager::commit_consumed(std::uint32_t local, s
 void DeepManager::release_retired(std::uint32_t id) {
     const auto it = retired_.find(id);
     if (it == retired_.end()) throw std::invalid_argument("unknown retired deep id");
-    it->second.reset();
+    it->second.record.reset();
 }
 }

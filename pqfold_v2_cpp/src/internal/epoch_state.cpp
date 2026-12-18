@@ -52,12 +52,14 @@ std::unique_ptr<EpochState> EpochState::clone_for_test() const {
     result->peer_seen_next_gen = peer_seen_next_gen;
     result->has_rtt = has_rtt; result->srtt_ms = srtt_ms; result->rttvar_ms = rttvar_ms;
     result->rto_ms = rto_ms; result->ack_due_ms = ack_due_ms;
+    result->rtx_cursor_seq = rtx_cursor_seq; result->last_dup_ack_ms = last_dup_ack_ms;
+    result->last_acked_rx_contiguous = last_acked_rx_contiguous; result->dup_ack_retry_seq = dup_ack_retry_seq;
     result->ack_pending_count = ack_pending_count;
     result->drain_expires = drain_expires; result->retired_deep_id = retired_deep_id;
     return result;
 }
 std::uint64_t EpochState::next_nonce() {
-    if (nonce == std::numeric_limits<std::uint64_t>::max()) throw std::overflow_error("nonce exhausted");
+    if (nonce >= kMaxEpochCells) throw std::overflow_error("epoch cell limit reached");
     return ++nonce;
 }
 void EpochState::check_monotonic(MonotonicFn callback, void* context, std::uint64_t seq) const {
@@ -69,25 +71,28 @@ void EpochState::check_monotonic(MonotonicFn callback, void* context, std::uint6
 }
 std::pair<std::uint64_t, Cell576> EpochState::make_c0(Bytes data, DeepManager& deep,
                                                        MonotonicFn callback, void* context, bool checked) {
-    if (unacked.size() >= 64 || tx_seq == std::numeric_limits<std::uint64_t>::max())
+    if (unacked.size() >= kC0WindowMax || tx_seq == std::numeric_limits<std::uint64_t>::max())
         throw std::runtime_error("C0 window full or sequence exhausted");
+    if (nonce >= kMaxEpochCells) throw std::overflow_error("epoch cell limit reached");
     const auto seq = tx_seq + 1;
     if (!checked) check_monotonic(callback, context, seq);
-    if (nonce == std::numeric_limits<std::uint64_t>::max()) throw std::overflow_error("nonce exhausted");
     const auto deep_id = deep.pending_ack();
-    auto inner = pack_c0(seq, tx_parent, rx->contiguous(), peer_digest, nack_id, nack_missing, deep_id, data);
+    const auto rx_ack = rx->contiguous();
+    auto inner = pack_c0(seq, tx_parent, rx_ack, peer_digest, nack_id, nack_missing, deep_id, data);
     pqfold_v2::detail::WipeGuard guard(inner);
     auto cell = seal_cell(tx_key, 0x22, direction, generation, nonce + 1, h0, sender, receiver, inner);
     const auto next_parent = c0_link(tx_parent, seq, cell, generation);
     const bool eliciting = !data.empty() || nack_missing || deep_id != NO_DEEP_BINDING || peer_digest != sent_digest;
     auto [it, inserted] = unacked.emplace(seq,
-        Unacked{cell, {}, std::nullopt, 0, eliciting, !data.empty()});
+        Unacked{cell, {}, std::nullopt, 0, eliciting, !data.empty(), deep_id, rx_ack, !eliciting, peer_digest});
     if (!inserted) throw std::logic_error("duplicate C0 sequence");
     if (deep_id != NO_DEEP_BINDING) {
         try { deep.ack_sent(deep_id); }
         catch (...) { unacked.erase(it); throw; }
     }
     ++nonce; tx_seq = seq; tx_parent = next_parent; sent_digest = peer_digest;
+    last_acked_rx_contiguous = rx_ack;
+    dup_ack_retry_seq.reset();
     nack_id = 0; nack_missing = 0;
     ack_due_ms.reset(); ack_pending_count = 0;
     return {seq, cell};
@@ -96,9 +101,22 @@ void EpochState::mark_sent(std::uint64_t seq, std::uint64_t now) {
     auto& entry = unacked.at(seq);
     if (entry.last_sent && now < *entry.last_sent) throw std::invalid_argument("invalid send time");
     if (!entry.last_sent) entry.first_sent = now;
-    else ++entry.retransmits;
+    else if (entry.retransmits != std::numeric_limits<std::uint32_t>::max()) ++entry.retransmits;
     entry.last_sent = now;
     highest_sent = std::max(highest_sent, seq);
+}
+std::uint64_t EpochState::retransmit_delay(std::uint64_t seq, std::uint32_t retransmits) const {
+    auto base = std::clamp(rto_ms, kMinRtoMs, kMaxRtoMs);
+    const auto shift = std::min(retransmits, static_cast<std::uint32_t>(kRtxMaxBackoffShift));
+    base = std::min(kMaxRtoMs, base << shift);
+    std::uint64_t mix = (std::uint64_t{generation} << 32) ^ seq ^
+                        (std::uint64_t{retransmits} * 0x9e3779b97f4a7c15ULL);
+    mix += 0x9e3779b97f4a7c15ULL;
+    mix = (mix ^ (mix >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    mix = (mix ^ (mix >> 27)) * 0x94d049bb133111ebULL;
+    mix ^= mix >> 31;
+    const auto percent = 100 - kRtxJitterPercent + mix % (2 * kRtxJitterPercent + 1);
+    return std::clamp(base * percent / 100, kMinRtoMs, kMaxRtoMs);
 }
 bool EpochState::acknowledge(std::uint64_t ack, std::uint64_t now) {
     bool eliciting = false;
@@ -115,9 +133,10 @@ bool EpochState::acknowledge(std::uint64_t ack, std::uint64_t now) {
                 rttvar_ms = 0.75 * rttvar_ms + 0.25 * std::abs(srtt_ms - rtt);
                 srtt_ms = 0.875 * srtt_ms + 0.125 * rtt;
             }
-            rto_ms = std::clamp<std::uint64_t>(
-                static_cast<std::uint64_t>(srtt_ms + std::max(25.0, 4.0 * rttvar_ms)),
-                80ULL, 2000ULL);
+            const auto estimate = srtt_ms + std::max(25.0, 4.0 * rttvar_ms);
+            if (!std::isfinite(estimate)) throw std::logic_error("invalid RTO estimate");
+            rto_ms = static_cast<std::uint64_t>(std::clamp(
+                estimate, static_cast<double>(kMinRtoMs), static_cast<double>(kMaxRtoMs)));
         }
     }
     unacked.erase(unacked.begin(), end);
@@ -152,7 +171,7 @@ void EpochState::feedback(std::uint32_t id, unsigned missing, std::uint64_t now,
         throw std::invalid_argument("invalid FEC feedback");
     if (std::find(out.feedback_ids.begin(), out.feedback_ids.end(), feedback_id) != out.feedback_ids.end())
         return;
-    const bool cooling = out.last_feedback && now - *out.last_feedback < std::max<std::uint64_t>(150, rto_ms);
+    const bool cooling = out.last_feedback && now - *out.last_feedback < std::max(kFecMinCoolingMs, rto_ms);
     if (!cooling) {
         if (missing > out.queued) {
             const unsigned deficit = missing - out.queued;
@@ -172,13 +191,13 @@ std::optional<Cell576> EpochState::poll_fec(std::uint64_t now, std::span<const s
     for (auto& [id, out] : outbound) {
         if (std::find(streams.begin(), streams.end(), out.stream) == streams.end()) continue;
         if (now < out.last_retry) throw std::invalid_argument("invalid FEC time");
-        if (!out.fec->pending() && now - out.last_retry >= std::max<std::uint64_t>(100, retry_interval_ms)) {
+        if (!out.fec->pending() && now - out.last_retry >= std::max(kFecMinRetryMs, retry_interval_ms)) {
             out.fec->request_auto(1, now);
             ++out.queued; ++out.issued;
             out.last_retry = now;
         }
         if (!out.fec->pending()) continue;
-        if (nonce == std::numeric_limits<std::uint64_t>::max()) throw std::overflow_error("nonce exhausted");
+        if (nonce >= kMaxEpochCells) throw std::overflow_error("epoch cell limit reached");
         std::array<std::uint8_t, 512> shard{};
         auto index = out.fec->next_shard(now, shard);
         if (!index) throw std::logic_error("missing pending FEC shard");

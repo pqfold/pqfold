@@ -118,12 +118,16 @@ PQFOLD_API pqfold_status_t pqfold_trust_peer(pqfold_ctx* ctx, const uint8_t* pee
                                    const uint8_t peer_ed25519_pk[PQFOLD_ED25519_PK_LEN],
                                    const uint8_t peer_mldsa_pk[PQFOLD_MLDSA_PK_LEN]);
 PQFOLD_API pqfold_status_t pqfold_connect(pqfold_ctx* ctx, const uint8_t* peer_addr, size_t peer_addr_len, uint64_t now_ms);
+/* If monotonic_cb rejects a sequence, mutating calls return ROLLBACK_REJECTED.
+   TIMEOUT, including a drain with unacknowledged data, is also terminal.
+   get_info and get_identity remain available after either error. */
 PQFOLD_API pqfold_status_t pqfold_send(pqfold_ctx* ctx, const uint8_t* data, size_t data_len, uint64_t now_ms);
 /* With zero capacity, returns BUFFER_TOO_SMALL only when data is waiting. */
 PQFOLD_API pqfold_status_t pqfold_recv(pqfold_ctx* ctx, uint8_t* out_buf, size_t out_cap, size_t* out_len);
 /* REJECTED can report rejected buffered cells even if the session became ACTIVE. */
 PQFOLD_API pqfold_status_t pqfold_rx_cell(pqfold_ctx* ctx, const uint8_t cell[PQFOLD_CELL_SIZE],
                                 const uint8_t* src_addr, size_t src_addr_len, uint64_t now_ms);
+/* Call regularly even without incoming traffic to advance protocol timers. */
 PQFOLD_API pqfold_status_t pqfold_tx_cell(pqfold_ctx* ctx, uint8_t out_cell[PQFOLD_CELL_SIZE], uint64_t now_ms);
 PQFOLD_API pqfold_status_t pqfold_get_info(const pqfold_ctx* ctx, pqfold_info* out_info);
 

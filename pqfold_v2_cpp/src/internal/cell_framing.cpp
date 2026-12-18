@@ -202,7 +202,9 @@ InnerCell open_cell(std::span<const std::uint8_t, 32> key, std::span<const std::
     pqfold_v2::detail::WipeGuard guard(plain);
     const auto status = aes256_gcm_siv_open(key, std::span<const std::uint8_t, 12>(h.data() + 2, 12),
                                              Bytes(ad).first(n), cell.subspan(16), plain);
-    if (status != AeadStatus::ok) throw std::runtime_error("cell authentication failed");
+    if (status == AeadStatus::authentication_failed)
+        throw CellAuthenticationFailed("cell authentication failed");
+    if (status != AeadStatus::ok) throw std::runtime_error("cell decryption failed");
     return unpack_inner(plain, cell[0], cell[1], g);
 }
 }

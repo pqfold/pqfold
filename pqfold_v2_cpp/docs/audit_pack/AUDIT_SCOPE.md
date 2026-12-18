@@ -2,19 +2,12 @@
 
 ## Snapshot boundary
 
-This inventory fingerprints the current working-tree corefix snapshot of 43
+This inventory fingerprints the v2.0.2-rc2 Iter 2 working-tree snapshot of 43
 critical source/header files: all `src/internal/*.cpp`,
-`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,029 lines.
-It differs from the `pqfold-v2.0.1-rc1` release candidate in
-`src/internal/node_fsm.cpp` (rc1: 670 lines, SHA-256
-`40301c73e406eaad03d85a28e1250ff6f042bd2c93bc5e82942b99cdde79dcb0`).
-The S2B FEC feedback fix also changes `epoch_state.cpp` and
-`epoch_state.hpp` after the corefix snapshot.
+`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,323 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
 Windows checkout with CRLF conversion. They identify the source snapshot
-independently of unrelated local changes outside the release paths. The
-working checkout may still contain unrelated changes; the release commit
-includes only `.gitattributes` and the selected `pqfold_v2_cpp` changes.
+independently of changes outside the listed paths.
 
 ## Critical source inventory
 
@@ -22,22 +15,22 @@ includes only `.gitattributes` and the selected `pqfold_v2_cpp` changes.
 |---|---:|---|
 | `src/internal/aead_siv.cpp` | 722 | `b7ccbe0e2235ae888605641d4c60620a2191ed8f2918391aec8ca328f59f4b73` |
 | `src/internal/aead_siv.hpp` | 33 | `80f747a4f0e615777be7cd94365a49e935841ccd53bfc54d00eb4b22238844b7` |
-| `src/internal/c_abi.cpp` | 247 | `c86d1a7bdbf9a832a5ca1b31899953139ab9dbf1212c774aab6e597dae785485` |
-| `src/internal/cell_framing.cpp` | 208 | `be210b57469254a89dc5572ecb941fa8de59fa9cd082de2824bcfde179427cdb` |
-| `src/internal/cell_framing.hpp` | 50 | `27d8dfa4eedac547e8002b4778e0f067ce510a2d081735480ff2b359bd23df82` |
+| `src/internal/c_abi.cpp` | 269 | `fcb597f7c01f7a1f31dec51142642d0e7d59ab959b1fc171f9bb61cd8c63a60a` |
+| `src/internal/cell_framing.cpp` | 210 | `eae3c755344736e4ca6f72e85cb131f0c040c70e80ada5ad7d9cebd20aa7c1ff` |
+| `src/internal/cell_framing.hpp` | 56 | `aa98bf7c14578d2ba53eb85ab22d4fa8c087cf18e41f61b2807bc295137c2611` |
 | `src/internal/combiner.cpp` | 154 | `f061a19cc8fb1a00dddb11ab97e2767b4a54f8f0300bb1cc1991509a6fa41302` |
 | `src/internal/combiner.hpp` | 28 | `363ad044fd28e8d4a45a3ee37c7712c0853b8bef236ff6bc4174e6db8ee06a0d` |
-| `src/internal/common.hpp` | 9 | `41de138abcfc5359c309720a69b57aae19cb68136c592c0e2077a7a7b9239d2c` |
-| `src/internal/deep_manager.cpp` | 238 | `4709fb32c7a9cc4d18c9d8df8e89b94c451434183af256226fa853c6b5728a25` |
-| `src/internal/deep_manager.hpp` | 71 | `10e8468de88e9cd226283f529b8745f190250e46ee9a1b2696f2234c25195b81` |
+| `src/internal/common.hpp` | 25 | `3467de64db622888048db2d093b682bd24928a6bb5acec8800e3cff5416ed9ad` |
+| `src/internal/deep_manager.cpp` | 273 | `92c8fba775d2784c93d7b163fcd7e11669a0cf42eb91cc611e8a3a18b200e798` |
+| `src/internal/deep_manager.hpp` | 80 | `988ad3544ab2e98fd4d1405260326875bb2ec116df6a5fc3be9b40a838ba50de` |
 | `src/internal/duplex.cpp` | 230 | `d813f95cfbe116018abd938b98bc978ee99d255bd11657be97a3ae7a27d4711d` |
 | `src/internal/duplex.hpp` | 49 | `7c3ff7632ccb066ad1620d3c6449de7ab367117d7f5c4b9d51aa44c97382d4ab` |
 | `src/internal/ecc_monocypher.cpp` | 87 | `c7bd4c5f92ec4f5863deed12e900063d70012b0ff6b80e57e407a888e9d757fa` |
 | `src/internal/ecc_monocypher.hpp` | 19 | `3e7df69986a1942aec0cb1152e408464833ba0960319bcde44d5b3020316c1f3` |
-| `src/internal/epoch_state.cpp` | 198 | `14e0388d7a251242c88165f786a21d6bc9c2df4f9aa774d7f375c8adee44c250` |
-| `src/internal/epoch_state.hpp` | 83 | `fb5a9cff8212a455f17fee8acbc7670b3051f17dca3bcd5c7a76dda3f5f609b2` |
+| `src/internal/epoch_state.cpp` | 217 | `1b40510ecaeb1531c87a43a11fd2d848c4ea14371e170e94a27cd028977d0a11` |
+| `src/internal/epoch_state.hpp` | 96 | `add104970da5f01f73075ad65b4ac6e3c8349a36827c4a02795b152a7e9cf86f` |
 | `src/internal/fec_manager.cpp` | 241 | `669df526ee4fb82cf52b6f764c7c21b28b8cfc4d2442d38809afa08cd8d3b36d` |
-| `src/internal/fec_manager.hpp` | 102 | `61147d2f4c9c574347a39a7bf6e816e363948e70115666bc2b059f33897c5e73` |
+| `src/internal/fec_manager.hpp` | 103 | `33512cdb60ccb90fb2362854cdc50c4e109f0f336d4d628dbbd46fd4394d2979` |
 | `src/internal/framechain.cpp` | 202 | `4f9c75f9e309f1098e0af9fee592f27a5ed45bdddc41cbc8f7c5b9ef14fc9ae8` |
 | `src/internal/framechain.hpp` | 58 | `8c421a9be5193be9aa6229620e65d258edc37d97f47299be8fdf2ceaf53ada96` |
 | `src/internal/hash_kdf.cpp` | 28 | `c1efb4e52c429b390ac25289a8ff55c015c97f3229273c98c26491d6c7207438` |
@@ -50,8 +43,8 @@ includes only `.gitattributes` and the selected `pqfold_v2_cpp` changes.
 | `src/internal/key_schedule.hpp` | 26 | `6ccac4ba7770f187fea2126d0fe1ca27e1b927b7b5e7c02c92db27539d6ebfc0` |
 | `src/internal/nlm512.cpp` | 158 | `7640a265ee079bdd66ee1e510573e4a4093607e21aa6f7489ccc4ae8e8fc9eac` |
 | `src/internal/nlm512.hpp` | 24 | `aa961b32dcd37d7e944cb2c64396341f98e5319de9a7f976dfa517891c31f42d` |
-| `src/internal/node_fsm.cpp` | 672 | `26dcc630c3cada4e8d87a922f6bb4da2cc8f7a78057c4bc847063b796c46bdb1` |
-| `src/internal/node_fsm.hpp` | 112 | `dbcb7e00d7f2ea8f3eb963dc312e7be1dada1ec03912965f98315f285cac3edc` |
+| `src/internal/node_fsm.cpp` | 827 | `4b62a89471c1851fd8992f0643f3a1bfb1dd0f79baeadb64d830b89c2fe4d686` |
+| `src/internal/node_fsm.hpp` | 124 | `72c775651949fb5b6d067924aaa6997d930af10c9c80e04d9ae7eb9690b63283` |
 | `src/internal/os_rng.cpp` | 55 | `b129af1e7ff959d05fa1500ac44fc88d340e386a552892f935b9843379b0545a` |
 | `src/internal/os_rng.hpp` | 8 | `297ad28f7aff61fd80dc58a56a52f4e682e82c98932680bd748ebd8cd62bc264` |
 | `src/internal/pq_oqs.cpp` | 133 | `7708b7dba0f5ccabee53ec55fb0c59acbc1b8fdf146fa802f45e80df6ed197bc` |
@@ -62,7 +55,7 @@ includes only `.gitattributes` and the selected `pqfold_v2_cpp` changes.
 | `src/internal/transcript.cpp` | 118 | `7c5d4918826e40f29ed50f07f60291d70c2bc3676e5746c84dd26c9ebbe6b43c` |
 | `src/internal/transcript.hpp` | 30 | `14f7a3ada5f78ba72473b2cc933d162328c5e748e7b0019a5d1d3b070b5d75c1` |
 | `src/internal/wire_util.hpp` | 59 | `e9e88fd4523dfb6d25c48308f293aa1a2aaa7f751513d9dad60a3d862881d3f2` |
-| `include/pqfold_v2.h` | 133 | `5a3b468698effb5b1bb32b1388a53ad4be1637e3fe64922cb8d166bc596f3bad` |
+| `include/pqfold_v2.h` | 137 | `883308637d0f645f66d879cdd99d0836ba9529f7def177b6ee3ec6e72c8f6a46` |
 
 ## Dependency and ABI boundary
 
@@ -70,7 +63,7 @@ includes only `.gitattributes` and the selected `pqfold_v2_cpp` changes.
 |---|---|---|
 | Monocypher | Vendored, commit `55158d37` (as recorded in `GATE3_REPORT.md`) | X25519 and Ed25519 implementation; validate the exact vendored tree and its license/provenance at release cut. |
 | liboqs | `0.15.0`, source commit `b6689666b934f56773d43dfdcb14e42d898d7dec` | PQ KEM/signature provider; the Dockerfile downloads this exact source archive and verifies SHA-256 `b8c808dd771c1252d841eac21eff7e14f047d49d5b9763fe05720c9b39335790`; `OQS_USE_OPENSSL=OFF`. |
-| HQC-5 | Revision `161cd4f` (as recorded in `GATE3_REPORT.md`) | Current integrated backend is not represented here as an independently audited final NIST HQC v5.0.0 implementation. A planned single-file replacement in `src/internal/pq_oqs.cpp` and new domain separator remain future work, not a verified property of this snapshot. |
+| HQC-5 | Revision `161cd4f` (as recorded in `GATE3_REPORT.md`) | Current integrated backend is not represented here as an independently audited HQC v5.1 implementation. A planned single-file replacement in `src/internal/pq_oqs.cpp` and new domain separator remain future work, not a verified property of this snapshot. |
 | OS RNG | Optional system-provided source | Platform entropy-source quality and initialization remain operating-system responsibilities. |
 
 The local liboqs source directory did not retain independent Git metadata.

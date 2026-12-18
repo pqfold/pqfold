@@ -25,6 +25,8 @@ struct pqfold_ctx {
     pqfold_extra_entropy_fn extra_entropy_cb = nullptr;
     void* extra_entropy_ctx = nullptr;
     std::unique_ptr<NodeFsm> node;
+    std::optional<NodeInfo> terminal_info;
+    pqfold_status_t terminal_status = PQFOLD_OK;
     std::uint8_t pending = 0;
     bool has_pending = false;
     ~pqfold_ctx() {
@@ -50,6 +52,26 @@ pqfold_status_t guard(Fn&& fn) noexcept {
     try { return fn(); }
     catch (const FecTimeout&) { return PQFOLD_STATUS_TIMEOUT; }
     catch (const RollbackRejected&) { return PQFOLD_STATUS_ROLLBACK_REJECTED; }
+    catch (const std::invalid_argument&) { return PQFOLD_STATUS_INVALID_ARG; }
+    catch (...) { return PQFOLD_STATUS_INTERNAL_ERROR; }
+}
+template<class Fn>
+pqfold_status_t guard_mutation(pqfold_ctx* ctx, Fn&& fn) noexcept {
+    if (ctx && ctx->terminal_status != PQFOLD_OK) return ctx->terminal_status;
+    const auto latch = [ctx](pqfold_status_t status) noexcept {
+        if (ctx) {
+            if (ctx->node) ctx->terminal_info = ctx->node->info();
+            ctx->terminal_status = status;
+            ctx->node.reset();
+            secure_zero(&ctx->pending, sizeof(ctx->pending));
+            ctx->has_pending = false;
+        }
+        return status;
+    };
+    try { return fn(); }
+    catch (const RollbackRejected&) { return latch(PQFOLD_STATUS_ROLLBACK_REJECTED); }
+    catch (const DrainDeliveryTimeout&) { return latch(PQFOLD_STATUS_TIMEOUT); }
+    catch (const FecTimeout&) { return latch(PQFOLD_STATUS_TIMEOUT); }
     catch (const std::invalid_argument&) { return PQFOLD_STATUS_INVALID_ARG; }
     catch (...) { return PQFOLD_STATUS_INTERNAL_ERROR; }
 }
@@ -150,7 +172,7 @@ pqfold_status_t pqfold_get_identity(const pqfold_ctx* ctx, std::uint8_t* ed, std
 }
 pqfold_status_t pqfold_trust_peer(pqfold_ctx* ctx, const std::uint8_t* id, std::size_t len,
                                    const std::uint8_t* ed, const std::uint8_t* mldsa) {
-    return guard([&]() -> pqfold_status_t {
+    return guard_mutation(ctx, [&]() -> pqfold_status_t {
         if (!ctx || ctx->node || !valid_id(id, len) || !ed || !mldsa ||
             (len == ctx->node_id.size() && std::equal(ctx->node_id.begin(), ctx->node_id.end(), id)))
             return PQFOLD_STATUS_INVALID_ARG;
@@ -166,7 +188,7 @@ pqfold_status_t pqfold_trust_peer(pqfold_ctx* ctx, const std::uint8_t* id, std::
     });
 }
 pqfold_status_t pqfold_connect(pqfold_ctx* ctx, const std::uint8_t* addr, std::size_t len, std::uint64_t now) {
-    return guard([&]() -> pqfold_status_t {
+    return guard_mutation(ctx, [&]() -> pqfold_status_t {
         if (!addr || !len) return PQFOLD_STATUS_INVALID_ARG;
         if (auto status = ready(ctx); status != PQFOLD_OK) return status;
         ctx->node->connect(Bytes(addr, len), now);
@@ -174,7 +196,7 @@ pqfold_status_t pqfold_connect(pqfold_ctx* ctx, const std::uint8_t* addr, std::s
     });
 }
 pqfold_status_t pqfold_send(pqfold_ctx* ctx, const std::uint8_t* data, std::size_t len, std::uint64_t now) {
-    return guard([&]() -> pqfold_status_t {
+    return guard_mutation(ctx, [&]() -> pqfold_status_t {
         if (!data && len) return PQFOLD_STATUS_INVALID_ARG;
         if (auto status = ready(ctx); status != PQFOLD_OK) return status;
         if (ctx->node->info().deep_overdue) return PQFOLD_STATUS_DEEP_OVERDUE;
@@ -183,9 +205,9 @@ pqfold_status_t pqfold_send(pqfold_ctx* ctx, const std::uint8_t* data, std::size
     });
 }
 pqfold_status_t pqfold_recv(pqfold_ctx* ctx, std::uint8_t* out, std::size_t cap, std::size_t* len) {
-    return guard([&]() -> pqfold_status_t {
+    if (len) *len = 0;
+    return guard_mutation(ctx, [&]() -> pqfold_status_t {
         if (!len) return PQFOLD_STATUS_INVALID_ARG;
-        *len = 0;
         if (!out && cap) return PQFOLD_STATUS_INVALID_ARG;
         if (auto status = ready(ctx); status != PQFOLD_OK) return status;
         if (!cap) {
@@ -204,7 +226,7 @@ pqfold_status_t pqfold_recv(pqfold_ctx* ctx, std::uint8_t* out, std::size_t cap,
 }
 pqfold_status_t pqfold_rx_cell(pqfold_ctx* ctx, const std::uint8_t* cell, const std::uint8_t* addr,
                                 std::size_t len, std::uint64_t now) {
-    return guard([&]() -> pqfold_status_t {
+    return guard_mutation(ctx, [&]() -> pqfold_status_t {
         if (!cell || !addr || !len) return PQFOLD_STATUS_INVALID_ARG;
         if (auto status = ready(ctx); status != PQFOLD_OK) return status;
         const auto status = map_rx(ctx->node->rx_cell(std::span<const std::uint8_t, 576>(cell, 576),
@@ -216,9 +238,9 @@ pqfold_status_t pqfold_rx_cell(pqfold_ctx* ctx, const std::uint8_t* cell, const 
     });
 }
 pqfold_status_t pqfold_tx_cell(pqfold_ctx* ctx, std::uint8_t* cell, std::uint64_t now) {
-    return guard([&]() -> pqfold_status_t {
+    if (cell) std::fill_n(cell, PQFOLD_CELL_SIZE, std::uint8_t{0});
+    return guard_mutation(ctx, [&]() -> pqfold_status_t {
         if (!cell) return PQFOLD_STATUS_INVALID_ARG;
-        std::fill_n(cell, PQFOLD_CELL_SIZE, std::uint8_t{0});
         if (auto status = ready(ctx); status != PQFOLD_OK) return status;
         const auto output = ctx->node->tx_cell(now);
         if (!output) return PQFOLD_STATUS_NO_DATA;
@@ -230,8 +252,8 @@ pqfold_status_t pqfold_get_info(const pqfold_ctx* ctx, pqfold_info* out) {
     return guard([&]() -> pqfold_status_t {
         if (!ctx || !out) return PQFOLD_STATUS_INVALID_ARG;
         *out = {};
-        if (!ctx->node) { out->state = PQFOLD_STATE_INIT; return PQFOLD_OK; }
-        const auto info = ctx->node->info();
+        if (!ctx->node && !ctx->terminal_info) { out->state = PQFOLD_STATE_INIT; return PQFOLD_OK; }
+        const auto info = ctx->terminal_info ? *ctx->terminal_info : ctx->node->info();
         switch (info.state) {
         case NodeState::init: out->state = PQFOLD_STATE_INIT; break;
         case NodeState::active: out->state = PQFOLD_STATE_ACTIVE; break;

@@ -48,7 +48,16 @@ void run() {
     check(!a.has_shared_secret(1) && !b.has_shared_secret(1) &&
           a.shared_secret_erased(1) && b.shared_secret_erased(1), "shared secret not wiped");
     rejects<DeepNotConfirmed>([&] { a.selected(1, 2); });
+    check(a.requeue_ack(1), "active acknowledgement not requeued");
     check(a.commit_consumed(1, 2, aid) == 1 && b.commit_consumed(2, 1, bid) == 1, "commit");
+    check(!a.requeue_ack(1) && a.pending_ack() == 1, "commit discarded pending acknowledgement");
+    a.ack_sent(1);
+    check(a.requeue_ack(1) && !a.requeue_ack(1) && a.pending_ack() == 1,
+          "retired acknowledgement not requeued idempotently");
+    a.ack_sent(1);
+    a.confirm_ack(1);
+    check(a.pending_ack() == NO_DEEP_BINDING && !a.requeue_ack(1) && !a.requeue_ack(NO_DEEP_BINDING),
+          "retired acknowledgement not consumed");
     check(a.deferred() == 2 && b.deferred() == 2, "deferred");
     auto retired_snapshot = b.clone_for_test();
     check(retired_snapshot->deferred() == 2 && retired_snapshot->receive_offer(offer_a) == ct_a,

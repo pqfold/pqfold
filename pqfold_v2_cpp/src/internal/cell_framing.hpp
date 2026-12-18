@@ -2,7 +2,13 @@
 
 #include "key_schedule.hpp"
 
+#include <stdexcept>
+
 namespace pqfold_v2 {
+class CellAuthenticationFailed : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
 using Cell576 = std::array<std::uint8_t, 576>;
 using Inner544 = std::array<std::uint8_t, 544>;
 struct FormatA {

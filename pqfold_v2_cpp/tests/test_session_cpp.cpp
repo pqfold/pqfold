@@ -1,6 +1,7 @@
 #include "node_fsm.hpp"
 #include "ecc_monocypher.hpp"
 #include "common.hpp"
+#include "pqfold_v2.h"
 
 #include <algorithm>
 #include <iostream>
@@ -15,6 +16,37 @@ Bytes text(const char* s) {
 void check(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
 }
+struct MonotonicWindow {
+    bool initialized = false, reject_four = false;
+    std::uint32_t max_gen = 0, mask = 0;
+    std::array<std::uint64_t, 4> seqs{};
+    std::array<unsigned, 5> calls{};
+    bool update(std::uint32_t generation, std::uint64_t seq) {
+        if (generation < calls.size()) ++calls[generation];
+        if (!seq || (reject_four && generation == 4)) return false;
+        if (!initialized) {
+            initialized = true;
+            max_gen = generation;
+            mask = 1;
+            seqs[0] = seq;
+        } else if (generation > max_gen) {
+            const auto diff = generation - max_gen;
+            for (unsigned i = 4; i-- > 0;)
+                seqs[i] = i >= diff && diff < 4 ? seqs[i - diff] : 0;
+            mask = diff >= 4 ? 0 : (mask << diff) & 15;
+            max_gen = generation;
+            seqs[0] = seq;
+            mask |= 1;
+        } else {
+            const auto distance = max_gen - generation;
+            if (distance >= 4 || ((mask & (1u << distance)) && seq <= seqs[distance]))
+                return false;
+            seqs[distance] = seq;
+            mask |= 1u << distance;
+        }
+        return true;
+    }
+};
 struct Fixture {
     PqBackend backend;
     Key32 a_seed{}, b_seed{};
@@ -27,7 +59,8 @@ struct Fixture {
     Fixture(SessionMode mode, bool nlm = false, std::uint32_t max_deep = 16,
             MonotonicFn cb = nullptr, void* ctx = nullptr, bool chaff = false,
             bool bad_ed = false, std::uint32_t auto_fold = 0, std::uint32_t deep_interval = 4,
-            bool allow_roaming = false, std::uint32_t pacing_ms = 0) {
+            bool allow_roaming = false, std::uint32_t pacing_ms = 0,
+            ExtraEntropyFn responder_entropy = nullptr, void* entropy_ctx = nullptr) {
         a_seed[0] = 4; b_seed[0] = 5;
         a_keys = backend.mldsa_keypair(); b_keys = backend.mldsa_keypair();
         a_id = std::make_unique<Identity>(text("A"), text("B"), a_seed, a_keys.second,
@@ -43,6 +76,7 @@ struct Fixture {
         ac.max_epochs_without_deep = bc.max_epochs_without_deep = max_deep;
         ac.deep_interval_epochs = bc.deep_interval_epochs = deep_interval;
         ac.monotonic_cb = cb; ac.monotonic_ctx = ctx;
+        bc.extra_entropy_cb = responder_entropy; bc.extra_entropy_ctx = entropy_ctx;
         ac.chaff_enable = bc.chaff_enable = chaff;
         ac.allow_roaming = bc.allow_roaming = allow_roaming;
         ac.pacing_ms = bc.pacing_ms = pacing_ms;
@@ -205,6 +239,28 @@ void corrupted_cell() {
     }
     throw std::runtime_error("no cell to corrupt");
 }
+void failed_authentication_does_not_expire_drain() {
+    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 1000, true);
+    f.ready();
+    f.fold();
+    check(f.a->has_drain_for_test(0), "missing drain for authentication test");
+    f.b->send(text("data"), f.now);
+    auto cell = f.b->tx_cell(f.now);
+    check(cell.has_value(), "missing authenticated cell");
+    auto corrupted = *cell;
+    corrupted.back() ^= 1;
+    const auto before = f.a->info();
+    check(f.a->rx_cell(corrupted, text("untrusted"), f.now + 10000) == RxStatus::rejected,
+          "corrupted cell accepted");
+    check(f.a->has_drain_for_test(0) && f.a->info().generation == before.generation &&
+          f.a->info().c0_rx_contiguous == before.c0_rx_contiguous &&
+          std::equal(f.a->peer_addr_for_test().begin(), f.a->peer_addr_for_test().end(),
+                     text("B").begin(), text("B").end()),
+          "failed authentication changed session state");
+    check(f.a->rx_cell(*cell, text("B"), f.now) == RxStatus::new_accept,
+          "valid cell rejected after corrupted cell");
+    (void)f.a->tx_cell(f.now - 1);
+}
 void fast_early() {
     Fixture f(SessionMode::fast_start_1rtt);
     bool queued = false, buffered = false;
@@ -277,10 +333,21 @@ void poisoned_init(bool bad_ed) {
                         cell->back() ^= 1; poison_b = true;
                     }
                 }
+                const auto before_info = to->info();
+                const auto previous_addr = to->peer_addr_for_test();
+                const PqBuffer before_addr(previous_addr.begin(), previous_addr.end());
                 const auto status = to->rx_cell(*cell, side == 0 ? text("A") : text("B"), f.now);
                 if (status == RxStatus::init_a) b_attempts = to->init_last_attempts();
                 if (status == RxStatus::provisional) a_attempts = to->init_last_attempts();
-                if (bad_ed && status == RxStatus::rejected && to->init_last_attempts() >= 8) rejected = true;
+                if (bad_ed && status == RxStatus::rejected && to->init_last_attempts() >= 8) {
+                    const auto after_info = to->info();
+                    check(after_info.state == before_info.state && after_info.generation == before_info.generation &&
+                          after_info.c0_tx_seq == before_info.c0_tx_seq &&
+                          after_info.c0_rx_contiguous == before_info.c0_rx_contiguous &&
+                          std::ranges::equal(to->peer_addr_for_test(), before_addr),
+                          "invalid INIT signature changed trusted state");
+                    rejected = true;
+                }
             }
         }
         ++f.now;
@@ -295,6 +362,29 @@ void poisoned_init(bool bad_ed) {
         check(f.a->info().state == NodeState::active && f.b->info().state == NodeState::active &&
               f.a->current_rk() == f.b->current_rk(), "poisoned handshake incomplete");
     }
+}
+bool fail_entropy_for_test(void* context, std::uint8_t* output, std::size_t* size) {
+    if (*static_cast<bool*>(context)) throw std::bad_alloc();
+    if (*size < 16) return false;
+    std::fill_n(output, 16, std::uint8_t{0x5a});
+    *size = 16;
+    return true;
+}
+void rx_propagates_non_auth_exception() {
+    bool fail = false;
+    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false,
+              0, 4, false, 0, fail_entropy_for_test, &fail);
+    f.ready();
+    f.a->trigger_fold(f.now);
+    fail = true;
+    bool propagated = false;
+    for (unsigned i = 0; i < 1000 && !propagated; ++i, ++f.now) {
+        if (auto cell = f.a->tx_cell(f.now)) {
+            try { (void)f.b->rx_cell(*cell, text("A"), f.now); }
+            catch (const std::bad_alloc&) { propagated = true; }
+        }
+    }
+    check(propagated, "rx_cell swallowed non-authentication exception");
 }
 void automatic_fold() {
     Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 1);
@@ -319,13 +409,118 @@ void cloned_drain_tracks_application_ack() {
     check(!clone->has_unacked_app() && !clone->unacked.empty() && epoch.has_unacked_app(),
           "clone did not distinguish application acknowledgements");
 }
+void drain_delivery_timeout_at_deadline() {
+    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 1, 1000);
+    f.ready();
+    f.fold();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    const auto app_seq = f.a->info().c0_tx_seq + 1;
+    f.a->send(text("old"), f.now);
+    f.b->trigger_fold(f.now);
+    const auto limit = f.now + 9000;
+    bool dropped_ack = false;
+    while (f.now < limit && (f.a->info().generation < 2 || f.b->info().generation < 2)) {
+        for (unsigned side = 0; side < 2; ++side) {
+            auto& from = side == 0 ? f.a : f.b;
+            auto& to = side == 0 ? f.b : f.a;
+            if (auto cell = from->tx_cell(f.now)) {
+                const auto inner = from->inspect_outgoing_for_test(*cell);
+                const auto generation = (std::uint32_t((*cell)[2]) << 24) |
+                    (std::uint32_t((*cell)[3]) << 16) | (std::uint32_t((*cell)[4]) << 8) | (*cell)[5];
+                if (side == 1 && generation == 1 && (inner.kind == 1 || inner.kind == 2) &&
+                    inner.peer_rx_ack >= app_seq) {
+                    dropped_ack = true;
+                    continue;
+                }
+                to->rx_cell(*cell, side == 0 ? text("A") : text("B"), f.now);
+            }
+        }
+        ++f.now;
+    }
+    check(dropped_ack && f.a->info().generation == 2 && f.a->has_drain_for_test(1),
+          "unacknowledged drain not established");
+    const auto expiry = f.a->drain_expiry_for_test(1);
+    check(expiry.has_value() && f.now < *expiry, "drain deadline unavailable");
+    bool timeout = false;
+    try { (void)f.a->tx_cell(*expiry); }
+    catch (const DrainDeliveryTimeout&) { timeout = true; }
+    check(timeout && !f.a->has_drain_for_test(1), "drain expiry did not fail closed");
+}
+void drain_without_app_expires() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    f.b->send(text("x"), f.now);
+    std::array<std::uint8_t, 4> out{};
+    std::size_t delivered = 0;
+    for (unsigned i = 0; i < 1000 && !delivered; ++i) {
+        if (auto cell = f.b->tx_cell(f.now)) f.a->rx_cell(*cell, text("B"), f.now);
+        delivered = f.a->recv(out);
+        ++f.now;
+    }
+    check(delivered == 1, "ACK-only setup data not delivered");
+    bool dropped_ack = false;
+    for (unsigned i = 0; i < 100 && !dropped_ack; ++i, ++f.now) {
+        if (auto cell = f.a->tx_cell(f.now)) {
+            const auto inner = f.a->inspect_outgoing_for_test(*cell);
+            if (inner.kind == 1 && inner.app().empty() && inner.ir_nack_missing() == 0 &&
+                inner.deep_ack_id == NO_DEEP_BINDING &&
+                std::all_of(inner.contrib_ack_digest().begin(), inner.contrib_ack_digest().end(),
+                            [](std::uint8_t byte) { return byte == 0; })) dropped_ack = true;
+            else f.b->rx_cell(*cell, text("A"), f.now);
+        }
+    }
+    check(dropped_ack, "ACK-only frame not generated");
+    f.a->trigger_fold(f.now);
+    f.b->trigger_fold(f.now);
+    const auto limit = f.now + 9000;
+    while (f.now < limit && f.a->info().generation == 0) f.pump();
+    check(f.a->info().generation == 1, "control drain fold incomplete");
+    const auto expiry = f.a->drain_expiry_for_test(0);
+    check(expiry.has_value() && f.a->drain_unacked_for_test(0) != 0,
+          "unacknowledged control drain not established");
+    (void)f.a->tx_cell(*expiry);
+    check(!f.a->has_drain_for_test(0) && f.a->info().state == NodeState::active,
+          "control-only drain expiry terminated session");
+}
+void fast_fec_inbound_limit() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    f.a->trigger_fold(f.now);
+    std::array<std::uint8_t, 512> shard{};
+    unsigned received = 0;
+    const auto limit = f.now + 9000;
+    while (f.now < limit && received < 18) {
+        if (auto cell = f.a->tx_cell(f.now)) {
+            const auto inner = f.a->inspect_outgoing_for_test(*cell);
+            if (inner.kind == 2 && inner.stream_type() == 0x11) {
+                if (received == 0) std::copy(inner.shard().begin(), inner.shard().end(), shard.begin());
+                const auto id = received == 1 ? 1000 : 1000 + (received ? received - 1 : 0);
+                const auto raw = pack_fec(0x11, id, 0, inner.k(), inner.orig_len(), shard);
+                const auto altered = f.a->seal_outgoing_for_test(*cell, raw);
+                const auto status = f.b->rx_cell(altered, text("A"), f.now);
+                if (received < 17)
+                    check(status == RxStatus::new_accept, "bounded FEC shard rejected");
+                else
+                    check(status == RxStatus::rejected, "excess FEC message accepted");
+                ++received;
+                check(f.b->inbound_fec_count_for_test() <= 16, "FEC inbound limit exceeded");
+                if (received == 2)
+                    check(f.b->inbound_fec_count_for_test() == 1, "duplicate shard opened FEC buffer");
+            }
+        }
+        ++f.now;
+    }
+    check(received == 18 && f.b->inbound_fec_count_for_test() == 16,
+          "FEC flood did not reach memory limit");
+}
 void oldest_pending_app_precedes_newer_c0() {
     Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 1, 1000);
     f.ready();
     f.fold();
     for (unsigned i = 0; i < 100; ++i) f.pump();
     const std::uint64_t app_seq = f.a->info().c0_tx_seq + 1;
-    bool drop_ack = true, dropped_ack = false, delivered_old = false, retransmitted = false;
+    bool drop_ack = true, dropped_ack = false, delivered_old = false;
     auto pump = [&] {
         for (unsigned side = 0; side < 2; ++side) {
             auto& from = side == 0 ? f.a : f.b;
@@ -347,7 +542,6 @@ void oldest_pending_app_precedes_newer_c0() {
                 if (side == 0 && generation == 1 && inner.kind == 1 && inner.c0_seq == app_seq) {
                     if (delivered_old && !drop_ack) {
                         check(f.b->has_drain_for_test(1), "receiver released old drain before retransmit");
-                        retransmitted = true;
                     }
                     delivered_old = true;
                 }
@@ -380,10 +574,11 @@ void oldest_pending_app_precedes_newer_c0() {
     check(f.a->has_drain_for_test(1) && f.a->has_drain_for_test(2),
           "missing stacked drains");
     f.a->send(text("new"), f.now);
+    check(!f.a->has_local_fold_for_test(), "local fold started with two drains");
     for (unsigned i = 0; i < 200; ++i) pump();
+    check(f.a->has_drain_for_test(1), "old drain released while ACKs were lost");
     drop_ack = false;
-    until([&] { return retransmitted && !f.a->has_drain_for_test(1); },
-          "old drain did not recover");
+    until([&] { return !f.a->has_drain_for_test(1); }, "old drain did not recover");
     std::vector<std::uint8_t> received;
     until([&] {
         std::array<std::uint8_t, 32> buffer{};
@@ -583,6 +778,354 @@ void delayed_offer_drain() {
     f.a->rx_cell(*future, text("B"), f.now);
     check(!f.a->has_drain_for_test(0), "drain not released");
 }
+void drain_requeues_deep_ack() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 30; ++i) f.pump();
+    f.b->start_deep_offer(f.now);
+    bool dropped_ack = false, peer_ack = false;
+    auto pump = [&] {
+        if (auto cell = f.a->tx_cell(f.now)) {
+            const auto inner = f.a->inspect_outgoing_for_test(*cell);
+            if ((*cell)[5] == 0 && inner.kind == 1 && inner.deep_ack_id == 2)
+                dropped_ack = true;
+            else
+                f.b->rx_cell(*cell, text("A"), f.now);
+        }
+        if (auto cell = f.b->tx_cell(f.now)) {
+            const auto inner = f.b->inspect_outgoing_for_test(*cell);
+            if ((*cell)[5] == 0) {
+                if (inner.kind == 1 && inner.deep_ack_id == 2) peer_ack = true;
+                f.a->rx_cell(*cell, text("B"), f.now);
+            }
+        }
+        ++f.now;
+    };
+    auto limit = f.now + 9000;
+    while (f.now < limit && (!dropped_ack || !peer_ack)) pump();
+    check(dropped_ack && peer_ack, "deep ACK loss setup incomplete");
+    f.a->trigger_fold(f.now);
+    f.b->trigger_fold(f.now);
+    limit = f.now + 9000;
+    while (f.now < limit && (f.a->info().generation == 0 || f.b->info().generation == 0)) pump();
+    check(f.a->info().generation == 1 && f.b->info().generation == 1 &&
+          f.a->has_drain_for_test(0), "deep ACK drain not retained");
+    const auto expiry = f.a->drain_expiry_for_test(0);
+    check(expiry && f.now < *expiry, "deep ACK drain deadline unavailable");
+    const auto cell = f.a->tx_cell(*expiry);
+    check(cell && !f.a->has_drain_for_test(0) && f.a->info().state == NodeState::active,
+          "deep ACK drain expiry failed");
+    const auto inner = f.a->inspect_outgoing_for_test(*cell);
+    check(inner.kind == 1 && inner.deep_ack_id == 2, "deep ACK not retransmitted in active epoch");
+    check(f.b->rx_cell(*cell, text("A"), *expiry) == RxStatus::new_accept,
+          "peer rejected retransmitted deep ACK");
+}
+void lost_unstarted_deep_offer_recovers_on_next_cycle() {
+    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr,
+              false, false, 0, 1);
+    f.ready();
+    for (unsigned i = 0; i < 30; ++i) f.pump();
+    f.b->start_deep_offer(f.now);
+    std::optional<Cell576> late_shard;
+    auto limit = f.now + 1000;
+    while (f.now < limit && !late_shard) {
+        if (auto cell = f.a->tx_cell(f.now)) f.b->rx_cell(*cell, text("A"), f.now);
+        if (auto cell = f.b->tx_cell(f.now)) {
+            const auto inner = f.b->inspect_outgoing_for_test(*cell);
+            if (inner.kind == 2 && inner.stream_type() == 0x12) late_shard = *cell;
+            else f.a->rx_cell(*cell, text("B"), f.now);
+        }
+        ++f.now;
+    }
+    check(late_shard.has_value(), "missing delayed DeepKEM shard");
+    f.suppress_deep = true;
+    f.fold();
+    limit = f.now + 1000;
+    while (f.now < limit && (f.a->has_drain_for_test(0) || f.b->has_drain_for_test(0))) f.pump();
+    check(!f.a->has_drain_for_test(0) && !f.b->has_drain_for_test(0),
+          "unstarted DeepKEM drain retained");
+    check(f.a->rx_cell(*late_shard, text("B"), f.now) == RxStatus::rejected,
+          "late unstarted DeepKEM shard accepted");
+    f.fold();
+    f.suppress_deep = false;
+    const auto before = f.backend.hqc_encaps_count();
+    unsigned fresh_shards = 0;
+    bool fresh_ct_ack = false;
+    limit = f.now + 3000;
+    while (f.now < limit &&
+           (fresh_shards < 15 || f.backend.hqc_encaps_count() == before || !fresh_ct_ack)) {
+        if (auto cell = f.a->tx_cell(f.now)) f.b->rx_cell(*cell, text("A"), f.now);
+        if (auto cell = f.b->tx_cell(f.now)) {
+            const auto inner = f.b->inspect_outgoing_for_test(*cell);
+            if ((*cell)[5] == 2 && inner.kind == 2 && inner.stream_type() == 0x12) ++fresh_shards;
+            if (inner.kind == 1 && inner.deep_ack_id == 4) fresh_ct_ack = true;
+            f.a->rx_cell(*cell, text("B"), f.now);
+        }
+        ++f.now;
+    }
+    check(fresh_shards >= 15 && f.backend.hqc_encaps_count() > before && fresh_ct_ack,
+          "lost DeepKEM offer prevented a new cycle");
+}
+void lost_deep_response_recovers_on_next_cycle() {
+    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr,
+              false, false, 0, 1);
+    f.ready();
+    for (unsigned i = 0; i < 30; ++i) f.pump();
+    f.b->start_deep_offer(f.now);
+    bool offer_ack = false, dropped_ct = false, fresh_ct_ack = false;
+    unsigned fresh_shards = 0;
+    auto pump = [&] {
+        if (auto cell = f.a->tx_cell(f.now)) {
+            const auto inner = f.a->inspect_outgoing_for_test(*cell);
+            if (inner.kind == 2 && inner.stream_type() == 0x13 && (*cell)[5] == 0)
+                dropped_ct = true;
+            else {
+                if (inner.kind == 1 && inner.deep_ack_id == 2 && (*cell)[5] == 0) offer_ack = true;
+                f.b->rx_cell(*cell, text("A"), f.now);
+            }
+        }
+        if (auto cell = f.b->tx_cell(f.now)) {
+            const auto inner = f.b->inspect_outgoing_for_test(*cell);
+            if ((*cell)[5] == 2 && inner.kind == 2 && inner.stream_type() == 0x12) ++fresh_shards;
+            if (inner.kind == 1 && inner.deep_ack_id == 4) fresh_ct_ack = true;
+            f.a->rx_cell(*cell, text("B"), f.now);
+        }
+        ++f.now;
+    };
+    auto limit = f.now + 3000;
+    while (f.now < limit && (!offer_ack || !dropped_ct)) pump();
+    check(offer_ack && dropped_ct, "lost DeepCT setup failed");
+    for (std::uint32_t generation = 0; generation < 2; ++generation) {
+        f.a->trigger_fold(f.now);
+        f.b->trigger_fold(f.now);
+        limit = f.now + 3000;
+        while (f.now < limit &&
+               (f.a->info().generation == generation || f.b->info().generation == generation)) pump();
+        check(f.a->info().generation == generation + 1 && f.b->info().generation == generation + 1,
+              "fold after lost DeepCT failed");
+        limit = f.now + 1000;
+        while (f.now < limit && f.b->has_drain_for_test(generation)) pump();
+        check(!f.b->has_drain_for_test(generation), "lost DeepCT drain retained");
+    }
+    limit = f.now + 3000;
+    while (f.now < limit && (fresh_shards < 15 || !fresh_ct_ack)) pump();
+    check(fresh_shards >= 15 && fresh_ct_ack, "lost DeepCT prevented a new exchange");
+}
+void pending_commit_non_fifo_and_store_span() {
+    MonotonicWindow window;
+    auto callback = [](void* raw, std::uint32_t generation, std::uint64_t seq) {
+        return static_cast<MonotonicWindow*>(raw)->update(generation, seq);
+    };
+    Fixture f(SessionMode::strict_wait_ack, false, 16, callback, &window,
+              false, false, 0, 64);
+    f.ready();
+    for (unsigned i = 0; i < 30; ++i) f.pump();
+    std::array<std::vector<Cell576>, 3> saved;
+    std::array<std::array<bool, 64>, 3> seen{};
+    auto pump = [&] {
+        if (auto cell = f.a->tx_cell(f.now)) f.b->rx_cell(*cell, text("A"), f.now);
+        if (auto cell = f.b->tx_cell(f.now)) {
+            const auto inner = f.b->inspect_outgoing_for_test(*cell);
+            const auto generation = (*cell)[5];
+            if (generation < 3 && inner.kind == 2 && inner.stream_type() == 0x12) {
+                if (!seen[generation][inner.shard_idx()]) {
+                    seen[generation][inner.shard_idx()] = true;
+                    saved[generation].push_back(*cell);
+                    if (saved[generation].size() == 1) f.a->rx_cell(*cell, text("B"), f.now);
+                }
+            } else {
+                f.a->rx_cell(*cell, text("B"), f.now);
+            }
+        }
+        ++f.now;
+    };
+    for (std::uint32_t generation = 0; generation < 3; ++generation) {
+        f.b->start_deep_offer(f.now);
+        auto limit = f.now + 3000;
+        while (f.now < limit && saved[generation].size() < 15) pump();
+        check(saved[generation].size() >= 15, "missing held DeepKEM shards");
+        f.a->trigger_fold(f.now);
+        f.b->trigger_fold(f.now);
+        limit = f.now + 3000;
+        while (f.now < limit && (f.a->info().generation == generation || f.b->info().generation == generation))
+            pump();
+        check(f.a->info().generation == generation + 1 && f.b->info().generation == generation + 1,
+              "fold setup failed");
+        limit = f.now + 1000;
+        while (f.now < limit && f.b->has_drain_for_test(generation)) pump();
+        check(!f.b->has_drain_for_test(generation) && f.a->has_drain_for_test(generation),
+              "asymmetric drain setup failed");
+    }
+    f.a->trigger_fold(f.now);
+    check(!f.a->has_local_fold_for_test(), "soft guard failed");
+    f.b->trigger_fold(f.now);
+    auto limit = f.now + 3000;
+    while (f.now < limit && (f.b->info().generation != 4 || !f.a->has_candidate_for_test())) pump();
+    check(f.b->info().generation == 4 && f.a->info().generation == 3 && f.a->has_candidate_for_test(),
+          "asymmetric pending commit setup failed");
+    f.a->send(text("before-"), f.now);
+    std::array<std::uint8_t, 32> output{};
+    std::size_t received = 0;
+    limit = f.now + 1000;
+    while (f.now < limit && received == 0) {
+        pump();
+        received = f.b->recv(output);
+    }
+    check(received == text("before-").size() &&
+          std::equal(output.begin(), output.begin() + received, text("before-").begin()),
+          "pending epoch application delivery failed");
+    for (std::size_t i = 1; i < 15; ++i)
+        f.a->rx_cell(saved[2][i], text("B"), f.now++);
+    check(!f.a->has_drain_for_test(2) && f.a->has_drain_for_test(0) &&
+          f.a->info().generation == 3 && f.a->has_candidate_for_test(),
+          "non-FIFO release bypassed store span guard");
+    f.a->trigger_fold(f.now);
+    check(f.a->info().generation == 3 && f.a->has_candidate_for_test(), "pending fold replaced");
+    const auto old_calls = window.calls[0];
+    limit = f.now + 1000;
+    while (f.now < limit && window.calls[0] == old_calls) pump();
+    check(window.calls[0] > old_calls && window.max_gen <= 3,
+          "oldest drain could not create C0 in store window");
+    for (std::size_t i = 1; i < 15; ++i)
+        f.a->rx_cell(saved[0][i], text("B"), f.now++);
+    check(!f.a->has_drain_for_test(0) && f.a->info().generation == 4,
+          "pending commit did not advance after oldest release");
+    check(f.a->current_rk() == f.b->current_rk(), "pending commit roots differ");
+    f.a->send(text("pending-order"), f.now);
+    limit = f.now + 3000;
+    received = 0;
+    while (f.now < limit && received == 0) {
+        pump();
+        received = f.b->recv(output);
+    }
+    check(received == text("pending-order").size() &&
+          std::equal(output.begin(), output.begin() + received, text("pending-order").begin()),
+          "pending commit application delivery failed");
+    for (unsigned i = 0; i < 200; ++i) pump();
+    check(f.b->recv(output) == 0, "pending commit duplicated application data");
+}
+void pending_commit_rollback_c_abi() {
+    MonotonicWindow window;
+    PqBackend backend;
+    Key32 b_seed{};
+    b_seed[0] = 5;
+    pqfold_v2::detail::WipeGuard seed_guard(b_seed);
+    auto b_keys = backend.mldsa_keypair();
+    pqfold_v2::detail::WipeGuard key_guard(b_keys.second);
+    const auto b_ed = ed25519_public_from_seed(b_seed);
+    pqfold_config cfg{};
+    cfg.struct_size = sizeof(cfg);
+    cfg.node_id = text("A").data(); cfg.node_id_len = text("A").size();
+    cfg.role = PQFOLD_ROLE_INITIATOR;
+    cfg.deep_interval_epochs = 64;
+    cfg.monotonic_ctx = &window;
+    cfg.monotonic_cb = [](void* raw, std::uint32_t generation, std::uint64_t seq) -> int {
+        return static_cast<MonotonicWindow*>(raw)->update(generation, seq) ? 1 : 0;
+    };
+    pqfold_ctx* raw = nullptr;
+    check(pqfold_create(&cfg, &raw) == PQFOLD_OK, "C ABI create failed");
+    std::unique_ptr<pqfold_ctx, decltype(&pqfold_destroy)> a(raw, pqfold_destroy);
+    std::array<std::uint8_t, PQFOLD_ED25519_PK_LEN> a_ed{};
+    std::array<std::uint8_t, PQFOLD_MLDSA_PK_LEN> a_m{};
+    check(pqfold_get_identity(a.get(), a_ed.data(), a_m.data()) == PQFOLD_OK, "C ABI identity failed");
+    check(pqfold_trust_peer(a.get(), text("B").data(), text("B").size(), b_ed.data(),
+                            b_keys.first.data()) == PQFOLD_OK, "C ABI trust failed");
+    Identity b_id(text("B"), text("A"), b_seed, b_keys.second, a_ed, a_m);
+    NodeConfig bc{Role::responder, SessionMode::strict_wait_ack};
+    bc.cookie_key[0] = 1; bc.deep_interval_epochs = 64;
+    NodeFsm b(b_id, backend, bc);
+    std::uint64_t now = 60000;
+    check(pqfold_connect(a.get(), text("B").data(), text("B").size(), now) == PQFOLD_OK,
+          "C ABI connect failed");
+    std::array<std::vector<Cell576>, 3> saved;
+    std::array<std::array<bool, 64>, 3> seen{};
+    auto deliver = [&](const Cell576& cell) {
+        const auto status = pqfold_rx_cell(a.get(), cell.data(), text("B").data(), text("B").size(), now);
+        check(status == PQFOLD_OK || status == PQFOLD_STATUS_REJECTED ||
+              status == PQFOLD_STATUS_DUPLICATE || status == PQFOLD_STATUS_REPLAY ||
+              status == PQFOLD_STATUS_TOO_OLD || status == PQFOLD_STATUS_BUFFERED,
+              "C ABI receive failed");
+        return status;
+    };
+    auto info = [&] {
+        pqfold_info result{};
+        check(pqfold_get_info(a.get(), &result) == PQFOLD_OK, "C ABI info failed");
+        return result;
+    };
+    auto pump = [&] {
+        Cell576 cell{};
+        const auto status = pqfold_tx_cell(a.get(), cell.data(), now);
+        check(status == PQFOLD_OK || status == PQFOLD_STATUS_NO_DATA, "C ABI transmit failed");
+        if (status == PQFOLD_OK) b.rx_cell(cell, text("A"), now);
+        if (auto outgoing = b.tx_cell(now)) {
+            if ((*outgoing)[0] == 0x22) {
+                const auto inner = b.inspect_outgoing_for_test(*outgoing);
+                const auto generation = (*outgoing)[5];
+                if (generation < 3 && inner.kind == 2 && inner.stream_type() == 0x12) {
+                    if (!seen[generation][inner.shard_idx()]) {
+                        seen[generation][inner.shard_idx()] = true;
+                        saved[generation].push_back(*outgoing);
+                        if (saved[generation].size() == 1) deliver(*outgoing);
+                    }
+                } else deliver(*outgoing);
+            } else deliver(*outgoing);
+        }
+        ++now;
+    };
+    auto limit = now + 9000;
+    while (now < limit && (info().state != PQFOLD_STATE_ACTIVE || b.info().state != NodeState::active)) pump();
+    check(info().state == PQFOLD_STATE_ACTIVE && b.info().state == NodeState::active,
+          "C ABI pending handshake failed");
+    for (unsigned i = 0; i < 30; ++i) pump();
+    for (std::uint32_t generation = 0; generation < 3; ++generation) {
+        b.start_deep_offer(now);
+        limit = now + 3000;
+        while (now < limit && saved[generation].size() < 15) pump();
+        check(saved[generation].size() >= 15, "C ABI pending shards missing");
+        b.trigger_fold(now);
+        limit = now + 3000;
+        while (now < limit && (info().generation == generation || b.info().generation == generation)) pump();
+        check(info().generation == generation + 1 && b.info().generation == generation + 1,
+              "C ABI pending fold failed");
+        limit = now + 1000;
+        while (now < limit && b.has_drain_for_test(generation)) pump();
+        check(!b.has_drain_for_test(generation), "C ABI peer drain retained");
+    }
+    b.trigger_fold(now);
+    limit = now + 3000;
+    while (now < limit && b.info().generation != 4) pump();
+    check(b.info().generation == 4 && info().generation == 3, "C ABI pending was not held");
+    for (std::size_t i = 1; i < 15; ++i) {
+        check(deliver(saved[2][i]) == PQFOLD_OK, "C ABI non-FIFO shard rejected");
+        ++now;
+    }
+    check(info().generation == 3, "C ABI span guard bypassed");
+    window.reject_four = true;
+    for (std::size_t i = 1; i < 15; ++i) {
+        check(deliver(saved[0][i]) == PQFOLD_OK, "C ABI oldest shard rejected");
+        ++now;
+    }
+    check(info().generation == 4 && window.calls[4] == 0, "C ABI deferred commit missing");
+    Cell576 cell{};
+    pqfold_status_t status = PQFOLD_STATUS_NO_DATA;
+    limit = now + 1000;
+    while (now < limit && status != PQFOLD_STATUS_ROLLBACK_REJECTED) {
+        cell.fill(0xa5);
+        status = pqfold_tx_cell(a.get(), cell.data(), now++);
+        check(status == PQFOLD_OK || status == PQFOLD_STATUS_NO_DATA ||
+              status == PQFOLD_STATUS_ROLLBACK_REJECTED, "C ABI deferred transmit failed");
+    }
+    check(status == PQFOLD_STATUS_ROLLBACK_REJECTED && window.calls[4] == 1 &&
+          std::all_of(cell.begin(), cell.end(), [](auto byte) { return byte == 0; }),
+          "C ABI deferred rollback not latched");
+    window.reject_four = false;
+    check(pqfold_send(a.get(), text("x").data(), 1, now) == PQFOLD_STATUS_ROLLBACK_REJECTED &&
+          pqfold_rx_cell(a.get(), cell.data(), text("B").data(), 1, now) == PQFOLD_STATUS_ROLLBACK_REJECTED &&
+          pqfold_tx_cell(a.get(), cell.data(), now) == PQFOLD_STATUS_ROLLBACK_REJECTED &&
+          window.calls[4] == 1 && info().generation == 4 &&
+          pqfold_get_identity(a.get(), a_ed.data(), a_m.data()) == PQFOLD_OK,
+          "C ABI deferred rollback latch not persistent");
+}
 void fast_before_deep_ack() {
     Fixture f(SessionMode::strict_wait_ack);
     f.ready();
@@ -775,6 +1318,178 @@ void delayed_ack_not_blocked_by_app_queue() {
     check(inner.kind == 1 && inner.app().empty() && inner.peer_rx_ack == trigger.c0_seq,
           "delayed ACK did not carry the fresh receive acknowledgement");
 }
+void duplicate_ack_storm_recovers() {
+    unsigned calls = 0;
+    auto callback = [](void* raw, std::uint32_t, std::uint64_t) {
+        ++*static_cast<unsigned*>(raw);
+        return true;
+    };
+    Fixture f(SessionMode::strict_wait_ack, false, 16, callback, &calls);
+    f.ready();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    f.b->send(text("first"), f.now);
+    std::optional<Cell576> app;
+    const auto setup_limit = f.now + 1000;
+    while (!app && f.now < setup_limit) {
+        auto cell = f.b->tx_cell(f.now++);
+        if (!cell) continue;
+        const auto inner = f.b->inspect_outgoing_for_test(*cell);
+        if (inner.kind == 1 && !inner.app().empty()) app = *cell;
+        else f.a->rx_cell(*cell, text("B"), f.now);
+    }
+    check(app.has_value(), "storm application frame missing");
+    const auto app_seq = f.b->inspect_outgoing_for_test(*app).c0_seq;
+    check(f.a->rx_cell(*app, text("B"), f.now) == RxStatus::new_accept, "storm setup failed");
+    const auto initial_seq = f.a->info().c0_tx_seq;
+    const auto initial_calls = calls;
+    f.now += 20;
+    check(f.a->tx_cell(f.now).has_value(), "initial ACK missing");
+    for (unsigned i = 0; i < 50; ++i) {
+        check(f.a->rx_cell(*app, text("B"), f.now) == RxStatus::duplicate,
+              "storm duplicate was not recognized");
+        f.now += 20;
+        f.a->tx_cell(f.now);
+    }
+    const auto minted = f.a->info().c0_tx_seq - initial_seq;
+    std::cout << "duplicate ACK storm: " << minted << " new C0, "
+              << calls - initial_calls << " monotonic calls\n";
+    check(minted <= 2 && calls - initial_calls <= 2, "duplicate ACK storm minted too many C0");
+    f.b->send(text("second"), f.now);
+    std::array<std::uint8_t, 32> output{};
+    std::vector<std::uint8_t> received;
+    bool ack_applied = false;
+    const auto limit = f.now + 9000;
+    while (f.now < limit && (received.size() < 11 || !ack_applied)) {
+        if (auto cell = f.a->tx_cell(f.now)) {
+            const auto inner = f.a->inspect_outgoing_for_test(*cell);
+            const auto status = f.b->rx_cell(*cell, text("A"), f.now);
+            if (inner.kind == 1 && inner.peer_rx_ack >= app_seq &&
+                status == RxStatus::new_accept && f.b->info().c0_rx_contiguous >= inner.c0_seq)
+                ack_applied = true;
+        }
+        if (auto cell = f.b->tx_cell(f.now)) f.a->rx_cell(*cell, text("B"), f.now);
+        const auto n = f.a->recv(output);
+        received.insert(received.end(), output.begin(), output.begin() + n);
+        ++f.now;
+    }
+    check(std::equal(received.begin(), received.end(), text("firstsecond").begin(),
+                     text("firstsecond").end()), "ACK loss did not recover delivery");
+    check(ack_applied, "lost ACK was not applied after recovery");
+}
+void consecutive_ack_losses_bidirectional() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    f.a->send(text("from-a"), f.now);
+    f.b->send(text("from-b"), f.now);
+    std::array<std::optional<std::uint64_t>, 2> app_seq{};
+    std::array<unsigned, 2> lost{};
+    std::array<bool, 2> applied{};
+    std::array<std::vector<std::uint8_t>, 2> delivered;
+    std::array<std::uint8_t, 32> buffer{};
+    const auto deadline = f.now + 9000;
+    while (f.now < deadline &&
+           (!applied[0] || !applied[1] || delivered[0].size() < 6 || delivered[1].size() < 6)) {
+        for (unsigned side = 0; side < 2; ++side) {
+            auto& from = side == 0 ? f.a : f.b;
+            auto& to = side == 0 ? f.b : f.a;
+            if (auto cell = from->tx_cell(f.now)) {
+                const auto inner = from->inspect_outgoing_for_test(*cell);
+                if (inner.kind == 1 && !inner.app().empty() && !app_seq[side])
+                    app_seq[side] = inner.c0_seq;
+                if (inner.kind == 1 && inner.app().empty() && lost[side] < 5) {
+                    ++lost[side];
+                    continue;
+                }
+                const auto status = to->rx_cell(*cell, side == 0 ? text("A") : text("B"), f.now);
+                if (inner.kind == 1 && app_seq[1 - side] &&
+                    inner.peer_rx_ack >= *app_seq[1 - side] && status == RxStatus::new_accept &&
+                    to->info().c0_rx_contiguous >= inner.c0_seq)
+                    applied[side] = true;
+            }
+        }
+        for (unsigned side = 0; side < 2; ++side) {
+            auto& node = side == 0 ? f.a : f.b;
+            const auto n = node->recv(buffer);
+            delivered[side].insert(delivered[side].end(), buffer.begin(), buffer.begin() + n);
+        }
+        ++f.now;
+    }
+    check(lost[0] == 5 && lost[1] == 5 && applied[0] && applied[1] &&
+          std::equal(delivered[0].begin(), delivered[0].end(), text("from-b").begin(), text("from-b").end()) &&
+          std::equal(delivered[1].begin(), delivered[1].end(), text("from-a").begin(), text("from-a").end()),
+          "bidirectional ACK loss did not recover");
+    check(f.a->info().state == NodeState::active && f.b->info().state == NodeState::active,
+          "bidirectional ACK loss ended session");
+}
+void retransmit_rotation() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    std::array<std::uint8_t, 3 * 452> payload{};
+    f.a->send(payload, f.now);
+    std::array<std::uint64_t, 3> original{};
+    for (auto& seq : original) {
+        const auto cell = f.a->tx_cell(f.now++);
+        check(cell.has_value(), "rotation setup frame missing");
+        const auto inner = f.a->inspect_outgoing_for_test(*cell);
+        check(inner.kind == 1 && !inner.app().empty(), "rotation setup not application data");
+        seq = inner.c0_seq;
+    }
+    for (unsigned round = 0; round < 3; ++round) {
+        f.now += kMaxRtoMs;
+        std::array<std::uint64_t, 3> retransmitted{};
+        std::size_t count = 0;
+        for (unsigned attempt = 0; count < retransmitted.size() && attempt < 16; ++attempt) {
+            const auto cell = f.a->tx_cell(f.now++);
+            check(cell.has_value(), "overdue retransmit missing");
+            const auto inner = f.a->inspect_outgoing_for_test(*cell);
+            if (inner.kind == 1 && !inner.app().empty()) retransmitted[count++] = inner.c0_seq;
+        }
+        check(count == retransmitted.size() && retransmitted == original,
+              "overdue retransmits did not rotate");
+    }
+}
+void periodic_loss_phase_matrix() {
+    for (const unsigned period : {3u, 4u, 5u, 7u}) {
+        for (unsigned phase = 0; phase < period; ++phase) {
+            for (const unsigned frames : {1u, 4u, 16u}) {
+                Fixture f(SessionMode::strict_wait_ack);
+                f.ready();
+                std::vector<std::uint8_t> payload(frames * 452);
+                for (std::size_t i = 0; i < payload.size(); ++i)
+                    payload[i] = static_cast<std::uint8_t>(i * 31 + i / 452);
+                f.a->send(payload, f.now);
+                std::array<unsigned, 2> attempts{};
+                std::vector<std::uint8_t> delivered;
+                std::array<std::uint8_t, 1024> buffer{};
+                const auto deadline = f.now + 9000;
+                while (f.now < deadline && delivered.size() < payload.size()) {
+                    for (unsigned side = 0; side < 2; ++side) {
+                        auto& from = side == 0 ? f.a : f.b;
+                        auto& to = side == 0 ? f.b : f.a;
+                        if (auto cell = from->tx_cell(f.now)) {
+                            const auto inner = from->inspect_outgoing_for_test(*cell);
+                            const bool drop = inner.kind == 1 &&
+                                (attempts[side]++ % period == phase);
+                            if (!drop)
+                                check(to->rx_cell(*cell, side == 0 ? text("A") : text("B"), f.now)
+                                      != RxStatus::fork_locked, "periodic loss forked");
+                        }
+                    }
+                    const auto n = f.b->recv(buffer);
+                    delivered.insert(delivered.end(), buffer.begin(), buffer.begin() + n);
+                    ++f.now;
+                }
+                if (delivered != payload)
+                    throw std::runtime_error("periodic loss failed: period=" + std::to_string(period) +
+                        " phase=" + std::to_string(phase) + " frames=" + std::to_string(frames));
+                check(f.a->info().state == NodeState::active && f.b->info().state == NodeState::active,
+                      "periodic loss ended session");
+            }
+        }
+    }
+}
 }
 int main() {
     try {
@@ -787,13 +1502,18 @@ int main() {
         impossible_ack_fork(true);
         anti_dos();
         corrupted_cell();
+        failed_authentication_does_not_expire_drain();
         fast_early();
         deep_limit();
         simultaneous_deep();
         poisoned_init(false);
         poisoned_init(true);
+        rx_propagates_non_auth_exception();
         automatic_fold();
         cloned_drain_tracks_application_ack();
+        drain_delivery_timeout_at_deadline();
+        drain_without_app_expires();
+        fast_fec_inbound_limit();
         oldest_pending_app_precedes_newer_c0();
         auto_fold_preserves_in_flight_app_data(false);
         auto_fold_preserves_in_flight_app_data(true);
@@ -802,10 +1522,19 @@ int main() {
         chaff();
         alternative_commit();
         delayed_offer_drain();
+        drain_requeues_deep_ack();
+        lost_unstarted_deep_offer_recovers_on_next_cycle();
+        lost_deep_response_recovers_on_next_cycle();
+        pending_commit_non_fifo_and_store_span();
+        pending_commit_rollback_c_abi();
         fast_before_deep_ack();
         authenticated_roaming();
         deterministic_pacing_and_chaff();
         delayed_ack_not_blocked_by_app_queue();
+        duplicate_ack_storm_recovers();
+        consecutive_ack_losses_bidirectional();
+        retransmit_rotation();
+        periodic_loss_phase_matrix();
     }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

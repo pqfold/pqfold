@@ -7,7 +7,8 @@
 
 namespace pqfold_v2 {
 namespace {
-constexpr std::uint64_t deadline = 10000;
+constexpr std::size_t kMaxInboundFec = 16;
+constexpr std::size_t kMaxDrains = 3;
 struct SliceWipe {
     std::uint8_t* ptr;
     std::size_t len = 0;
@@ -22,10 +23,6 @@ std::string fec_key(std::uint32_t id) {
     return key;
 }
 bool accept_fec(Bytes, void*) { return true; }
-bool authentication_failed(const std::runtime_error& error) {
-    // The framing API currently reports authentication failure as std::runtime_error.
-    return std::string_view(error.what()) == "cell authentication failed";
-}
 RxStatus init_status(InitStatus status) {
     switch (status) {
     case InitStatus::retry: return RxStatus::retry;
@@ -98,41 +95,93 @@ std::unique_ptr<NodeFsm> NodeFsm::clone_for_test() const {
     result->nlm_state_ = nlm_state_; result->ready_time_ = ready_time_; result->own_deep_ = own_deep_;
     result->next_msg_id_ = next_msg_id_; result->app_sent_ = app_sent_;
     result->last_tx_ms_ = last_tx_ms_;
+    result->last_now_ms_ = last_now_ms_;
     result->init_timed_out_ = init_timed_out_;
     return result;
 }
 void NodeFsm::connect(Bytes addr, std::uint64_t now) {
     if (state_ != NodeState::init || !init_) throw std::runtime_error("session already initialized");
+    now = clock_now(now);
     init_->connect(addr, now);
     peer_addr_.assign(addr.begin(), addr.end());
+}
+std::uint64_t NodeFsm::clock_now(std::uint64_t now) {
+    last_now_ms_ = std::max(last_now_ms_, now);
+    return last_now_ms_;
 }
 void NodeFsm::release_drain(std::uint32_t generation) {
     auto found = drains_.find(generation);
     if (found == drains_.end()) throw std::logic_error("unknown drain");
+    // App C0 ordering is protected by the sender's blocking generation; opened
+    // FEC assemblies prevent early release. Control FEC with no received shard
+    // can still arrive after release and will be rejected as too old; an
+    // unconfirmed local DeepKEM offer can be replaced in a later cycle.
+    bool requeued = false;
+    try {
+        for (const auto& [seq, entry] : found->second->unacked) {
+            (void)seq;
+            requeued |= deep_->requeue_ack(entry.deep_ack_id);
+        }
+        if (own_deep_) {
+            const auto offer = std::find_if(found->second->outbound.begin(), found->second->outbound.end(),
+                [&](const auto& entry) {
+                    return entry.second.stream == 0x12 && entry.second.deep_id == own_deep_;
+                });
+            if (offer != found->second->outbound.end() && deep_->abandon_unconfirmed_offer(*own_deep_))
+                own_deep_.reset();
+        }
+    } catch (const std::bad_alloc&) {
+        lock();
+        throw;
+    }
+    if (requeued && epoch_) epoch_->urgent = true;
     if (found->second->retired_deep_id) deep_->release_retired(*found->second->retired_deep_id);
     drains_.erase(found);
     feedback_.erase(generation);
     for (auto it = inbound_.begin(); it != inbound_.end();)
         if (it->first.first == generation) it = inbound_.erase(it); else ++it;
 }
+bool NodeFsm::has_inbound_fec(std::uint32_t generation) const {
+    const auto it = inbound_.lower_bound({generation, 0});
+    return it != inbound_.end() && it->first.first == generation;
+}
+bool NodeFsm::can_initiate_local_fold() const {
+    if (!epoch_ || epoch_->candidate || drains_.size() >= 2) return false;
+    return drains_.empty() || epoch_->generation - drains_.begin()->first < 2;
+}
+bool NodeFsm::can_commit_next() const {
+    if (!epoch_ || epoch_->generation == std::numeric_limits<std::uint32_t>::max() ||
+        drains_.size() >= kMaxDrains) return false;
+    return drains_.empty() || epoch_->generation - drains_.begin()->first < 3;
+}
+void NodeFsm::try_commit_pending(std::uint64_t now) {
+    if (epoch_ && epoch_->candidate && epoch_->fold_acked && can_commit_next()) commit(now);
+}
 void NodeFsm::schedule_ack(EpochState& epoch, std::uint64_t now) {
-    ++epoch.ack_pending_count;
-    const auto due = now + 20;
+    if (epoch.ack_pending_count < kAckBatchThreshold) ++epoch.ack_pending_count;
+    const auto due = now > std::numeric_limits<std::uint64_t>::max() - kAckDelayMs ?
+        std::numeric_limits<std::uint64_t>::max() : now + kAckDelayMs;
     if (!epoch.ack_due_ms || due < *epoch.ack_due_ms) epoch.ack_due_ms = due;
-    if (epoch.ack_pending_count >= 4) epoch.urgent = true;
+    if (epoch.ack_pending_count >= kAckBatchThreshold) epoch.urgent = true;
+}
+void NodeFsm::acknowledge(EpochState& epoch, std::uint64_t ack, std::uint64_t now) {
+    const auto end = epoch.unacked.upper_bound(ack);
+    for (auto it = epoch.unacked.begin(); it != end; ++it)
+        deep_->confirm_ack(it->second.deep_ack_id);
+    if (epoch.acknowledge(ack, now)) schedule_ack(epoch, now);
 }
 void NodeFsm::expire(std::uint64_t now) {
     if (init_timed_out_) throw FecTimeout("INIT confirmation deadline exceeded");
     if (state_ == NodeState::init && init_ && init_->responder_active()) {
         const auto started = init_->responder_started_ms();
         if (now < started) throw std::invalid_argument("invalid time");
-        if (now - started >= deadline) {
+        if (now - started >= kControlDeadlineMs) {
             init_->abort_responder(); early_.clear(); init_timed_out_ = true;
         }
     }
     if (ready_time_) {
         if (now < *ready_time_) throw std::invalid_argument("invalid time");
-        if (now - *ready_time_ >= deadline) {
+        if (now - *ready_time_ >= kControlDeadlineMs) {
             if (init_->hs_a_cached()) init_->erase_handshake_key();
             ready_time_.reset();
             if (state_ == NodeState::init && config_.role == Role::initiator) init_timed_out_ = true;
@@ -142,10 +191,14 @@ void NodeFsm::expire(std::uint64_t now) {
         const auto generation = it->first;
         const auto expiry = it->second->drain_expires;
         ++it;
-        if (expiry && now >= *expiry) release_drain(generation);
+        if (expiry && now >= *expiry) {
+            const bool lost_application_data = drains_.at(generation)->has_unacked_app();
+            release_drain(generation);
+            if (lost_application_data) throw DrainDeliveryTimeout("drain delivery deadline exceeded");
+        }
     }
     for (auto it = inbound_.begin(); it != inbound_.end();) {
-        if (now >= it->second.started && now - it->second.started >= deadline)
+        if (now >= it->second.started && now - it->second.started >= kControlDeadlineMs)
             it = inbound_.erase(it);
         else ++it;
     }
@@ -156,6 +209,7 @@ void NodeFsm::expire(std::uint64_t now) {
         nlm_state_.reset();
         throw FecTimeout("INIT confirmation deadline exceeded");
     }
+    try_commit_pending(now);
 }
 void NodeFsm::prepare(Bytes addr, std::uint64_t now) {
     const auto* ready = init_->ready();
@@ -176,15 +230,17 @@ void NodeFsm::prepare(Bytes addr, std::uint64_t now) {
 }
 void NodeFsm::send(Bytes data, std::uint64_t now) {
     if (state_ == NodeState::fork_locked) throw std::runtime_error("session is fork locked");
+    now = clock_now(now);
     expire(now);
     if (!epoch_ || (state_ != NodeState::active &&
         (config_.role != Role::initiator || config_.mode != SessionMode::fast_start_1rtt)))
         throw std::runtime_error("session not ready");
     if (deep_->deep_overdue()) throw std::runtime_error("DeepKEM overdue");
     const auto count = data.size() / 452 + (data.size() % 452 != 0);
-    if (count > 64 || epoch_->unacked.size() > 64 - count) throw std::runtime_error("C0 window full");
+    if (count > kC0WindowMax || epoch_->unacked.size() > kC0WindowMax - count)
+        throw std::runtime_error("C0 window full");
     if (count > std::numeric_limits<std::uint64_t>::max() - epoch_->tx_seq ||
-        count > std::numeric_limits<std::uint64_t>::max() - epoch_->nonce)
+        epoch_->nonce > kMaxEpochCells || count > kMaxEpochCells - epoch_->nonce)
         throw std::overflow_error("C0 sequence or nonce exhausted");
     for (std::size_t i = 1; i <= count; ++i)
         epoch_->check_monotonic(config_.monotonic_cb, config_.monotonic_ctx, epoch_->tx_seq + i);
@@ -215,6 +271,7 @@ std::uint32_t NodeFsm::outgoing(EpochState& epoch, std::uint8_t stream, Bytes da
 }
 std::uint32_t NodeFsm::start_deep_offer(std::uint64_t now) {
     if (state_ != NodeState::active) throw std::runtime_error("DeepKEM requires active session");
+    now = clock_now(now);
     expire(now);
     auto payload = deep_->create_offer();
     const auto id = static_cast<std::uint32_t>(wire::get(Bytes(payload).first(4)));
@@ -224,8 +281,13 @@ std::uint32_t NodeFsm::start_deep_offer(std::uint64_t now) {
 }
 void NodeFsm::trigger_fold(std::uint64_t now) {
     if (state_ != NodeState::active) throw std::runtime_error("fold requires active session");
+    now = clock_now(now);
     expire(now);
+    ensure_fold_contribution(now, false);
+}
+void NodeFsm::ensure_fold_contribution(std::uint64_t now, bool peer_initiated) {
     auto& e = *epoch_;
+    if (!peer_initiated && !e.fold && !can_initiate_local_fold()) return;
     if (e.generation == std::numeric_limits<std::uint32_t>::max()) throw std::overflow_error("generation exhausted");
     if (!e.fold) e.fold = std::make_unique<DuplexFold>(backend_, config_.role, e.generation, h0_, e.rk,
         identity_->node_id, identity_->peer_id, x_sk_, m_sk_, peer_x_, peer_m_, e.tx_parent,
@@ -245,21 +307,20 @@ void NodeFsm::candidate(EpochState& e) {
 }
 void NodeFsm::advance(EpochState& e, std::uint64_t now) {
     candidate(e);
-    if (&e == epoch_.get() && e.candidate && e.fold_acked) commit(now);
+    if (&e == epoch_.get()) try_commit_pending(now);
 }
 void NodeFsm::commit(std::uint64_t now) {
     auto& old = *epoch_;
-    if (!old.fold || !old.candidate || now > std::numeric_limits<std::uint64_t>::max() - deadline)
+    if (!old.fold || !old.candidate || !can_commit_next() ||
+        drains_.contains(old.generation) || now > std::numeric_limits<std::uint64_t>::max() - kDrainDeadlineMs)
         throw std::logic_error("invalid fold commit");
+    const auto local_bind = old.fold->local_bind();
+    const auto remote_bind = old.fold->remote_bind();
+    const auto next_x = old.fold->next_x_secret();
+    const auto next_m = old.fold->next_m_secret();
+    const auto peer_next_x = old.fold->peer_next_x();
+    const auto peer_next_m = old.fold->peer_next_m();
     const auto selected = old.candidate->selected_deep_id;
-    old.retired_deep_id = deep_->commit_consumed(old.fold->local_bind(), old.fold->remote_bind(), selected);
-    if (own_deep_ && selected == own_deep_) own_deep_.reset();
-    std::copy(old.fold->next_x_secret().begin(), old.fold->next_x_secret().end(), x_sk_.begin());
-    std::copy(old.fold->next_m_secret().begin(), old.fold->next_m_secret().end(), m_sk_.begin());
-    std::copy(old.fold->peer_next_x().begin(), old.fold->peer_next_x().end(), peer_x_.begin());
-    std::copy(old.fold->peer_next_m().begin(), old.fold->peer_next_m().end(), peer_m_.begin());
-    if (nlm_state_) nlm512_clear(*nlm_state_);
-    nlm_state_ = old.candidate->next_nlm_state;
     const auto direction = old.direction;
     auto next = std::make_unique<EpochState>(old.generation + 1, old.candidate->rk_next, h0_,
                                              identity_->node_id, identity_->peer_id, direction, config_.ewma_alpha);
@@ -268,22 +329,34 @@ void NodeFsm::commit(std::uint64_t now) {
     next->srtt_ms = old.srtt_ms;
     next->rttvar_ms = old.rttvar_ms;
     next->rto_ms = old.rto_ms;
-    old.drain_expires = now + deadline;
+    std::map<std::uint32_t, std::unique_ptr<EpochState>> prepared;
+    prepared.emplace(old.generation, nullptr);
+    auto drain_node = prepared.extract(old.generation);
+    old.retired_deep_id = deep_->commit_consumed(local_bind, remote_bind, selected);
+    if (own_deep_ && selected == own_deep_) own_deep_.reset();
+    std::copy(next_x.begin(), next_x.end(), x_sk_.begin());
+    std::copy(next_m.begin(), next_m.end(), m_sk_.begin());
+    std::copy(peer_next_x.begin(), peer_next_x.end(), peer_x_.begin());
+    std::copy(peer_next_m.begin(), peer_next_m.end(), peer_m_.begin());
+    if (nlm_state_) nlm512_clear(*nlm_state_);
+    nlm_state_ = old.candidate->next_nlm_state;
+    old.drain_expires = now + kDrainDeadlineMs;
     old.fold.reset(); old.candidate.reset();
     secure_zero(old.rk.data(), old.rk.size());
-    const auto generation = old.generation;
-    drains_.emplace(generation, std::move(epoch_));
+    drain_node.mapped() = std::move(epoch_);
+    drains_.insert(std::move(drain_node));
     epoch_ = std::move(next); epoch_->urgent = true; app_sent_ = 0;
     if (deep_->offer_due() && !own_deep_) start_deep_offer(now);
 }
 void NodeFsm::control(EpochState& e, const InnerCell& inner, std::uint64_t now) {
-    if (e.acknowledge(inner.peer_rx_ack, now)) schedule_ack(e, now);
+    acknowledge(e, inner.peer_rx_ack, now);
     deep_->receive_ack(inner.deep_ack_id);
     if (inner.deep_ack_id != NO_DEEP_BINDING) {
         if (e.seen_deep_acks.insert(inner.deep_ack_id).second) e.urgent = true;
         auto remove = [&](EpochState& item) {
             for (auto it = item.outbound.begin(); it != item.outbound.end();)
-                if (it->second.deep_id == inner.deep_ack_id) {
+                if (it->second.deep_id == inner.deep_ack_id &&
+                    (it->second.stream != 0x12 || !deep_->own_offer_incomplete(inner.deep_ack_id))) {
                     item.fec.loss.update(0); it = item.outbound.erase(it);
                 } else ++it;
         };
@@ -326,15 +399,23 @@ void NodeFsm::receive_fec(EpochState& e, const InnerCell& inner, std::uint64_t n
     auto meta = inbound_.find(meta_key);
     if (meta != inbound_.end() && meta->second.stream != stream)
         throw std::invalid_argument("conflicting FEC stream");
-    if (e.acknowledge(inner.peer_rx_ack, now)) schedule_ack(e, now);
-    if (inner.piggyback_nack_missing())
-        e.feedback(inner.piggyback_nack_id(), inner.piggyback_nack_missing(), now,
-                   fec_feedback(e.generation, id, inner.shard_idx()));
+    if (stream == 0x11 && (&e != epoch_.get() || (e.fold && e.fold->has_remote()))) return;
+    if (completed == e.completed.end() && meta == inbound_.end() && inbound_.size() >= kMaxInboundFec)
+        throw std::invalid_argument("FEC reassembly memory limit exceeded");
+    acknowledge(e, inner.peer_rx_ack, now);
     if (completed != e.completed.end()) return;
     const auto key = fec_key(id);
     auto& entry = e.fec.open(key, inner.k(), inner.orig_len(), now, true);
     inbound_.try_emplace(meta_key, InboundMeta{stream, now});
     const auto shard = inner.shard();
+    if (entry.has_shard(inner.shard_idx())) {
+        entry.add(inner.shard_idx(), std::span<const std::uint8_t, 512>(shard.data(), 512),
+                  now, accept_fec, nullptr);
+        return;
+    }
+    if (inner.piggyback_nack_missing())
+        e.feedback(inner.piggyback_nack_id(), inner.piggyback_nack_missing(), now,
+                   fec_feedback(e.generation, id, inner.shard_idx()));
     auto result = entry.add(inner.shard_idx(), std::span<const std::uint8_t, 512>(shard.data(), 512),
                             now, accept_fec, nullptr);
     const bool exhausted = entry.exhausted();
@@ -346,7 +427,8 @@ void NodeFsm::receive_fec(EpochState& e, const InnerCell& inner, std::uint64_t n
     e.completed.emplace(id, stream);
     if (stream == 0x11) {
         if (&e != epoch_.get()) return;
-        if (!e.fold || !e.fold->has_local()) trigger_fold(now);
+        if (e.fold && e.fold->has_remote()) return;
+        if (!e.fold || !e.fold->has_local()) ensure_fold_contribution(now, true);
         e.fold->receive_contribution(*result);
         e.peer_digest = sha3_256(*result);
         e.urgent = true;
@@ -357,6 +439,15 @@ void NodeFsm::receive_fec(EpochState& e, const InnerCell& inner, std::uint64_t n
         epoch_->urgent = true;
     } else if (stream == 0x13) {
         deep_->receive_ct(*result);
+        const auto deep_id = static_cast<std::uint32_t>(wire::get(Bytes(*result).first(4)));
+        auto finish_offer = [&](EpochState& item) {
+            for (auto it = item.outbound.begin(); it != item.outbound.end();)
+                if (it->second.stream == 0x12 && it->second.deep_id == deep_id) {
+                    item.fec.loss.update(0); it = item.outbound.erase(it);
+                } else ++it;
+        };
+        for (auto& [g, item] : drains_) { (void)g; finish_offer(*item); }
+        finish_offer(*epoch_);
         epoch_->urgent = true;
     } else throw std::invalid_argument("invalid active FEC stream");
 }
@@ -381,8 +472,26 @@ RxStatus NodeFsm::receive_active(EpochState& e, std::span<const std::uint8_t, 57
     wipe.len = result.delivered;
     pqfold_v2::detail::WipeGuard result_guard(result.inner.raw);
     if (result.status == ChainStatus::fork_locked) return lock();
-    if (result.status == ChainStatus::duplicate && result.inner.kind == 1 && !result.inner.app().empty())
-        schedule_ack(e, now);
+    if (result.status == ChainStatus::duplicate && result.inner.kind == 1 && !result.inner.app().empty()) {
+        const auto interval = std::clamp(e.rto_ms / 2, kDupAckMinMs, kDupAckMaxMs);
+        if (!e.last_dup_ack_ms || now - *e.last_dup_ack_ms >= interval) {
+            e.last_dup_ack_ms = now;
+            bool reused = false;
+            if (e.last_acked_rx_contiguous == e.rx->contiguous() && e.peer_digest == e.sent_digest &&
+                !e.nack_missing && deep_->pending_ack() == NO_DEEP_BINDING) {
+                for (auto it = e.unacked.rbegin(); it != e.unacked.rend(); ++it) {
+                    if (it->second.pure_ack && it->second.last_sent &&
+                        it->second.peer_rx_ack == e.rx->contiguous() &&
+                        it->second.contrib_digest == e.peer_digest) {
+                        e.dup_ack_retry_seq = it->first;
+                        reused = true;
+                        break;
+                    }
+                }
+            }
+            if (!reused) schedule_ack(e, now);
+        }
+    }
     if (result.status != ChainStatus::new_accept) return chain_status(result.status);
     if (result.inner.kind == 1) {
         e.controls.emplace(result.inner.c0_seq, result.inner);
@@ -412,21 +521,25 @@ RxStatus NodeFsm::receive_active(EpochState& e, std::span<const std::uint8_t, 57
                 auto& drain = *it->second;
                 ++it;
                 if (g < e.generation) {
-                    if (drain.has_unacked_app()) drain.peer_seen_next_gen = true;
+                    if (drain.has_unacked_app() || has_inbound_fec(g)) drain.peer_seen_next_gen = true;
                     else release_drain(g);
                 }
             }
         }
     } else if (result.inner.kind == 2) receive_fec(e, result.inner, now);
-    if (&e != epoch_.get() && e.peer_seen_next_gen && !e.has_unacked_app())
+    if (&e != epoch_.get() && e.peer_seen_next_gen && !e.has_unacked_app() && !has_inbound_fec(e.generation))
         release_drain(e.generation);
+    try_commit_pending(now);
     return RxStatus::new_accept;
 }
 RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, std::uint64_t now) {
     if (state_ == NodeState::fork_locked) return RxStatus::fork_locked;
-    expire(now);
     if (addr.empty()) throw std::invalid_argument("empty source address");
     try {
+        if (state_ == NodeState::init) {
+            now = clock_now(now);
+            expire(now);
+        }
         if (cell[0] == 0x20) {
             const auto status = init_->receive_open(cell, addr, now);
             if (status == InitStatus::provisional) prepare(addr, now);
@@ -456,10 +569,7 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
                         if (result == RxStatus::fork_locked) return result;
                         rejected |= result == RxStatus::rejected;
                     } catch (const std::invalid_argument&) { rejected = true; }
-                    catch (const std::runtime_error& error) {
-                        if (!authentication_failed(error)) throw;
-                        rejected = true;
-                    }
+                    catch (const CellAuthenticationFailed&) { rejected = true; }
                 }
                 return rejected ? RxStatus::ready_with_rejections : RxStatus::ready;
             }
@@ -477,6 +587,23 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
         }
         const bool roaming = !equal(addr, peer_addr_);
         if (roaming && !config_.allow_roaming) return RxStatus::rejected;
+        if (state_ == NodeState::active) {
+            const EpochState* authenticated = generation == epoch_->generation ? epoch_.get() :
+                (drains_.contains(generation) ? drains_.at(generation).get() : nullptr);
+            if (authenticated) {
+                auto inner = open_cell(authenticated->rx_key, cell, h0_, identity_->peer_id, identity_->node_id);
+                pqfold_v2::detail::WipeGuard guard(inner.raw);
+            } else if (epoch_->generation != std::numeric_limits<std::uint32_t>::max() &&
+                       generation == epoch_->generation + 1 && epoch_->candidate) {
+                auto key = cell_key(epoch_->candidate->rk_next, h0_, generation,
+                                    identity_->peer_id, identity_->node_id);
+                pqfold_v2::detail::WipeGuard key_guard(key);
+                auto inner = open_cell(key, cell, h0_, identity_->peer_id, identity_->node_id);
+                pqfold_v2::detail::WipeGuard guard(inner.raw);
+            } else return RxStatus::rejected;
+            now = clock_now(now);
+            expire(now);
+        }
         EpochState* target = generation == epoch_->generation ? epoch_.get() :
             (drains_.contains(generation) ? drains_.at(generation).get() : nullptr);
         if (!target && epoch_->generation != std::numeric_limits<std::uint32_t>::max() &&
@@ -489,6 +616,8 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
             pqfold_v2::detail::WipeGuard trial_guard(trial.inner.raw);
             if (trial.status != ChainStatus::new_accept || trial.inner.kind != 1 ||
                 !deep_->knows_ack(trial.inner.deep_ack_id)) return RxStatus::rejected;
+            epoch_->fold_acked = true;
+            if (!can_commit_next()) return RxStatus::rejected;
             commit(now); target = epoch_.get();
         }
         if (!target) return RxStatus::rejected;
@@ -499,13 +628,13 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
     } catch (const std::invalid_argument&) {
         if (cell[0] == 0x21 && !epoch_ && init_->last_attempts() >= 8) early_.clear();
         return RxStatus::rejected;
-    } catch (const std::runtime_error& error) {
-        if (!authentication_failed(error)) throw;
+    } catch (const CellAuthenticationFailed&) {
         return RxStatus::rejected;
     }
 }
 std::optional<Cell576> NodeFsm::tx_cell(std::uint64_t now) {
     if (state_ == NodeState::fork_locked) throw std::runtime_error("session is fork locked");
+    now = clock_now(now);
     expire(now);
     auto check_deadlines = [&](EpochState& e) {
         for (auto& [id, out] : e.outbound) { (void)id; out.fec->check_deadline(now); }
@@ -536,7 +665,7 @@ std::optional<Cell576> NodeFsm::tx_cell(std::uint64_t now) {
             e.urgent = true;
         }
         if (blocking_gen && e.generation > *blocking_gen) return {};
-        if (e.urgent && e.unacked.size() < 64) {
+        if (e.urgent && e.unacked.size() < kC0WindowMax) {
             auto [seq, cell] = e.make_c0({}, *deep_, config_.monotonic_cb,
                                          config_.monotonic_ctx);
             e.urgent = false;
@@ -544,21 +673,36 @@ std::optional<Cell576> NodeFsm::tx_cell(std::uint64_t now) {
             return cell;
         }
         if (!e.urgent && e.ack_due_ms &&
-            now >= *e.ack_due_ms && e.unacked.size() < 64) {
+            now >= *e.ack_due_ms && e.unacked.size() < kC0WindowMax) {
             auto [seq, cell] = e.make_c0({}, *deep_, config_.monotonic_cb,
                                          config_.monotonic_ctx);
             e.mark_sent(seq, now);
             return cell;
         }
-        for (auto& [seq, item] : e.unacked) {
-            if (item.last_sent) {
-                const auto frame_rto = std::min<std::uint64_t>(
-                    2000, e.rto_ms + std::uint64_t(item.retransmits) * 50);
-                if (now >= *item.last_sent &&
-                    now - *item.last_sent >= frame_rto) {
-                    e.mark_sent(seq, now);
-                    return item.cell;
-                }
+        if (e.dup_ack_retry_seq) {
+            const auto it = e.unacked.find(*e.dup_ack_retry_seq);
+            e.dup_ack_retry_seq.reset();
+            if (it != e.unacked.end() && it->second.last_sent && it->second.pure_ack &&
+                it->second.peer_rx_ack == e.rx->contiguous() &&
+                it->second.contrib_digest == e.peer_digest && !e.nack_missing &&
+                deep_->pending_ack() == NO_DEEP_BINDING) {
+                e.mark_sent(it->first, now);
+                e.last_dup_ack_ms = now;
+                e.rtx_cursor_seq = it->first;
+                return it->second.cell;
+            }
+        }
+        auto it = e.unacked.upper_bound(e.rtx_cursor_seq);
+        for (std::size_t checked = 0; checked < e.unacked.size(); ++checked) {
+            if (it == e.unacked.end()) it = e.unacked.begin();
+            const auto seq = it->first;
+            auto& item = it->second;
+            ++it;
+            if (item.last_sent && now >= *item.last_sent &&
+                now - *item.last_sent >= e.retransmit_delay(seq, item.retransmits)) {
+                e.mark_sent(seq, now);
+                e.rtx_cursor_seq = seq;
+                return item.cell;
             }
         }
         return {};
@@ -579,11 +723,11 @@ std::optional<Cell576> NodeFsm::tx_cell(std::uint64_t now) {
     for (auto& [g, value] : drains_) {
         (void)g;
         if (auto cell = value->poll_fec(now, fast,
-                                        std::max<std::uint64_t>(100, value->rto_ms)))
+                                        std::max(kFecMinRetryMs, value->rto_ms)))
             return emit(std::move(*cell));
     }
     if (epoch_) if (auto cell = epoch_->poll_fec(now, fast,
-                                                 std::max<std::uint64_t>(100, epoch_->rto_ms)))
+                                                 std::max(kFecMinRetryMs, epoch_->rto_ms)))
         return emit(std::move(*cell));
     for (auto& [g, value] : drains_) {
         if (blocking_gen && g > *blocking_gen) continue;
@@ -610,11 +754,11 @@ std::optional<Cell576> NodeFsm::tx_cell(std::uint64_t now) {
     for (auto& [g, value] : drains_) {
         (void)g;
         if (auto cell = value->poll_fec(now, deep,
-                                        std::max<std::uint64_t>(100, value->rto_ms)))
+                                        std::max(kFecMinRetryMs, value->rto_ms)))
             return emit(std::move(*cell));
     }
     if (epoch_) if (auto cell = epoch_->poll_fec(now, deep,
-                                                 std::max<std::uint64_t>(100, epoch_->rto_ms)))
+                                                 std::max(kFecMinRetryMs, epoch_->rto_ms)))
         return emit(std::move(*cell));
     if (state_ == NodeState::active && config_.chaff_enable) {
         const auto inner = pack_chaff();
@@ -664,9 +808,20 @@ Cell576 NodeFsm::seal_outgoing_for_test(const Cell576& cell, const Inner544& inn
                      h0_, identity_->node_id, identity_->peer_id, inner);
 }
 bool NodeFsm::has_drain_for_test(std::uint32_t generation) const { return drains_.contains(generation); }
+std::optional<std::uint64_t> NodeFsm::drain_expiry_for_test(std::uint32_t generation) const {
+    const auto it = drains_.find(generation);
+    return it == drains_.end() ? std::nullopt : it->second->drain_expires;
+}
+std::size_t NodeFsm::drain_unacked_for_test(std::uint32_t generation) const {
+    return drains_.at(generation)->unacked.size();
+}
 bool NodeFsm::has_remote_fold_for_test() const {
     return epoch_ && epoch_->fold && epoch_->fold->has_remote();
 }
+bool NodeFsm::has_local_fold_for_test() const {
+    return epoch_ && epoch_->fold && epoch_->fold->has_local();
+}
+std::size_t NodeFsm::inbound_fec_count_for_test() const { return inbound_.size(); }
 bool NodeFsm::has_candidate_for_test() const { return epoch_ && epoch_->candidate; }
 Bytes NodeFsm::peer_addr_for_test() const { return {peer_addr_.data(), peer_addr_.size()}; }
 }

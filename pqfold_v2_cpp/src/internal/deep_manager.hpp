@@ -41,6 +41,10 @@ public:
     void receive_ct(PqBytes payload);
     std::uint32_t pending_ack() const;
     void ack_sent(std::uint32_t id);
+    void confirm_ack(std::uint32_t id);
+    bool requeue_ack(std::uint32_t id);
+    bool abandon_unconfirmed_offer(std::uint32_t id);
+    bool own_offer_incomplete(std::uint32_t id) const;
     void receive_ack(std::uint32_t id);
     bool knows_ack(std::uint32_t id) const;
     bool has_secret_key(std::uint32_t id) const;
@@ -58,13 +62,18 @@ public:
     std::optional<std::uint32_t> deferred() const { return deferred_; }
 private:
     struct Record;
+    struct RetiredRecord {
+        std::unique_ptr<Record> record;
+        bool ack_confirmed = false;
+    };
     void check_id(std::uint32_t id, bool own) const;
     void queue_ack(std::uint32_t id);
     PqBackend& backend_;
     Role role_;
     std::uint32_t interval_, max_epochs_;
     std::uint64_t next_id_, epochs_without_deep_ = 0;
-    std::map<std::uint32_t, std::unique_ptr<Record>> records_, retired_;
+    std::map<std::uint32_t, std::unique_ptr<Record>> records_;
+    std::map<std::uint32_t, RetiredRecord> retired_;
     std::deque<std::uint32_t> acks_;
     std::optional<std::uint32_t> deferred_;
 };

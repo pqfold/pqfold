@@ -13,6 +13,10 @@ Bytes text(const char* s) {
 }
 bool reject(void*, std::uint32_t, std::uint64_t) { return false; }
 bool fail(void*, std::uint32_t, std::uint64_t) { throw std::runtime_error("storage unavailable"); }
+bool count_callback(void* context, std::uint32_t, std::uint64_t) {
+    ++*static_cast<unsigned*>(context);
+    return true;
+}
 template<class E, class F> void rejects(F f) {
     try { f(); } catch (const E&) { return; }
     throw std::runtime_error("expected rejection");
@@ -129,8 +133,98 @@ void nack_cooldown_and_pending() {
     check(a.fec.loss.p_hat() == cloned->fec.loss.p_hat(), "duplicate feedback changed EWMA");
     check(a.outbound.at(42).queued == 0, "duplicate feedback queued shards");
 }
+void epoch_cell_limit() {
+    PqBackend backend;
+    DeepManager deep(backend, Role::initiator);
+    Key32 root{}, hash{};
+    EpochState epoch(0, root, hash, text("A"), text("B"), 1, 0.25);
+    unsigned calls = 0;
+    epoch.nonce = kMaxEpochCells - 1;
+    epoch.make_c0(text("x"), deep, count_callback, &calls);
+    check(epoch.nonce == kMaxEpochCells && calls == 1, "last allowed cell rejected");
+    rejects<std::overflow_error>([&] { epoch.make_c0(text("x"), deep, count_callback, &calls); });
+    check(epoch.nonce == kMaxEpochCells && calls == 1 && epoch.tx_seq == 1,
+          "cell limit changed C0 or durable counter");
+    rejects<std::overflow_error>([&] { epoch.next_nonce(); });
+    epoch.queue_fec(1, 0x11, PqBuffer(3208), 0);
+    const std::array<std::uint8_t, 1> streams{0x11};
+    rejects<std::overflow_error>([&] { epoch.poll_fec(0, streams); });
+    check(epoch.outbound.at(1).queued == 7, "cell limit consumed FEC shard");
+}
+void rto_and_window_boundaries() {
+    PqBackend backend;
+    DeepManager deep(backend, Role::initiator);
+    Key32 root{}, hash{};
+    for (const auto sample : {std::uint64_t{0}, std::uint64_t{5000},
+                              std::numeric_limits<std::uint64_t>::max() - 1}) {
+        EpochState epoch(0, root, hash, text("A"), text("B"), 1, 0.25);
+        const auto [seq, cell] = epoch.make_c0(text("x"), deep, nullptr, nullptr);
+        (void)cell;
+        epoch.mark_sent(seq, 1);
+        epoch.acknowledge(seq, sample + 1);
+        check(epoch.rto_ms == (sample == 0 ? kMinRtoMs : kMaxRtoMs),
+              "RTT boundary did not clamp RTO");
+    }
+    EpochState epoch(0, root, hash, text("A"), text("B"), 1, 0.25);
+    unsigned calls = 0;
+    for (std::size_t i = 0; i < kC0WindowMax; ++i)
+        epoch.make_c0(text("x"), deep, count_callback, &calls);
+    rejects<std::runtime_error>([&] { epoch.make_c0(text("x"), deep, count_callback, &calls); });
+    check(calls == kC0WindowMax && epoch.unacked.size() == kC0WindowMax,
+          "C0 window limit changed counter");
+    epoch.mark_sent(1, 1);
+    epoch.unacked.at(1).retransmits = std::numeric_limits<std::uint32_t>::max();
+    epoch.mark_sent(1, 2);
+    const auto saturated_delay = epoch.retransmit_delay(1, epoch.unacked.at(1).retransmits);
+    check(epoch.unacked.at(1).retransmits == std::numeric_limits<std::uint32_t>::max() &&
+          saturated_delay >= kMinRtoMs && saturated_delay <= kMaxRtoMs,
+          "retransmit count or delay overflowed");
+    bool saturated_jitter = false;
+    for (std::uint64_t seq = 2; seq < 20; ++seq)
+        saturated_jitter |= epoch.retransmit_delay(seq, std::numeric_limits<std::uint32_t>::max())
+                            != saturated_delay;
+    check(saturated_jitter, "saturated backoff lost jitter");
+    for (const auto base : {std::uint64_t{0}, kMinRtoMs, kMaxRtoMs,
+                            std::numeric_limits<std::uint64_t>::max()}) {
+        epoch.rto_ms = base;
+        for (std::uint32_t retries = 0; retries < 12; ++retries) {
+            const auto delay = epoch.retransmit_delay(7, retries);
+            check(delay >= kMinRtoMs && delay <= kMaxRtoMs &&
+                  delay == epoch.retransmit_delay(7, retries), "invalid or nondeterministic retry delay");
+        }
+    }
+    epoch.rtx_cursor_seq = 7; epoch.last_dup_ack_ms = 9;
+    epoch.last_acked_rx_contiguous = 11; epoch.dup_ack_retry_seq = 13;
+    const auto clone = epoch.clone_for_test();
+    check(clone->rtx_cursor_seq == 7 && clone->last_dup_ack_ms == 9 &&
+          clone->last_acked_rx_contiguous == 11 && clone->dup_ack_retry_seq == 13,
+          "retry or duplicate ACK state not cloned");
+}
+void secret_wipe_before_storage_release() {
+    Key32 root{}, hash{};
+    root.fill(0x5a);
+    alignas(EpochState) std::array<std::byte, sizeof(EpochState)> storage{};
+    auto* epoch = std::construct_at(reinterpret_cast<EpochState*>(storage.data()),
+                                    0, root, hash, text("A"), text("B"), 1, 0.25);
+    const auto offset = reinterpret_cast<std::byte*>(epoch->rk.data()) - storage.data();
+    check(std::equal(epoch->rk.begin(), epoch->rk.end(), root.begin()), "epoch root setup");
+    std::destroy_at(epoch);
+    check(std::all_of(storage.begin() + offset, storage.begin() + offset + root.size(),
+                      [](std::byte byte) { return byte == std::byte{0}; }),
+          "epoch root not wiped before storage release");
+    alignas(FoldCandidate) std::array<std::byte, sizeof(FoldCandidate)> candidate_storage{};
+    auto* candidate = std::construct_at(reinterpret_cast<FoldCandidate*>(candidate_storage.data()));
+    candidate->rk_next.fill(0xa5);
+    const auto candidate_offset = reinterpret_cast<std::byte*>(candidate->rk_next.data()) - candidate_storage.data();
+    std::destroy_at(candidate);
+    check(std::all_of(candidate_storage.begin() + candidate_offset,
+                      candidate_storage.begin() + candidate_offset + root.size(),
+                      [](std::byte byte) { return byte == std::byte{0}; }),
+          "candidate root not wiped before storage release");
+}
 }
 int main() {
-    try { run(); nack_burst(); nack_cooldown_and_pending(); }
+    try { run(); nack_burst(); nack_cooldown_and_pending(); epoch_cell_limit();
+          rto_and_window_boundaries(); secret_wipe_before_storage_release(); }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

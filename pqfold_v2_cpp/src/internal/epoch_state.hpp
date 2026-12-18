@@ -4,6 +4,7 @@
 #include "duplex.hpp"
 #include "fec_manager.hpp"
 #include "framechain.hpp"
+#include "common.hpp"
 
 #include <deque>
 #include <map>
@@ -11,7 +12,12 @@
 
 namespace pqfold_v2 {
 using MonotonicFn = bool (*)(void*, std::uint32_t, std::uint64_t);
+inline constexpr std::uint64_t kMaxEpochCells = std::uint64_t{1} << 32;
 class RollbackRejected : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+class DrainDeliveryTimeout : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
 };
@@ -23,6 +29,10 @@ struct EpochState {
         std::uint32_t retransmits = 0;
         bool elicits_ack = false;
         bool has_app = false;
+        std::uint32_t deep_ack_id = NO_DEEP_BINDING;
+        std::uint64_t peer_rx_ack = 0;
+        bool pure_ack = false;
+        Key32 contrib_digest{};
     };
     struct Outbound {
         std::uint8_t stream;
@@ -43,13 +53,14 @@ struct EpochState {
     std::pair<std::uint64_t, Cell576> make_c0(Bytes data, DeepManager& deep,
                                                MonotonicFn callback, void* context, bool checked = false);
     void mark_sent(std::uint64_t seq, std::uint64_t now_ms);
+    std::uint64_t retransmit_delay(std::uint64_t seq, std::uint32_t retransmits) const;
     bool acknowledge(std::uint64_t ack, std::uint64_t now_ms = 0);
     bool ack_is_possible(std::uint64_t ack) const;
     bool has_unacked_app() const;
     void queue_fec(std::uint32_t id, std::uint8_t stream, Bytes data, std::uint64_t now_ms);
     void feedback(std::uint32_t id, unsigned missing, std::uint64_t now_ms, std::uint64_t feedback_id);
     std::optional<Cell576> poll_fec(std::uint64_t now_ms, std::span<const std::uint8_t> streams,
-                                    std::uint64_t retry_interval_ms = 150);
+                                    std::uint64_t retry_interval_ms = kInitialRtoMs);
     std::unique_ptr<EpochState> clone_for_test() const;
 
     std::uint32_t generation;
@@ -74,7 +85,9 @@ struct EpochState {
     bool peer_seen_next_gen = false;
     bool has_rtt = false;
     double srtt_ms = 0.0, rttvar_ms = 0.0;
-    std::uint64_t rto_ms = 150;
+    std::uint64_t rto_ms = kInitialRtoMs;
+    std::uint64_t rtx_cursor_seq = 0;
+    std::optional<std::uint64_t> last_dup_ack_ms, last_acked_rx_contiguous, dup_ack_retry_seq;
     std::optional<std::uint64_t> ack_due_ms;
     unsigned ack_pending_count = 0;
     std::optional<std::uint64_t> drain_expires;

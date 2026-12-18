@@ -68,8 +68,16 @@ int main() {
             reject([&] { (void)chain->receive(key, h0, corrupted, 0, delivery); });
             check(!chain->locked());
         }
+        corrupted = cell1; corrupted.back() ^= 1;
+        bool auth_failed = false;
+        try { (void)open_cell(key, corrupted, h0, text("A"), text("B")); }
+        catch (const CellAuthenticationFailed&) { auth_failed = true; }
+        check(auth_failed);
         corrupted = cell1; corrupted[14] = 1;
-        reject([&] { (void)open_cell(key, corrupted, h0, text("A"), text("B")); });
+        bool invalid_header = false;
+        try { (void)open_cell(key, corrupted, h0, text("A"), text("B")); }
+        catch (const std::invalid_argument&) { invalid_header = true; }
+        check(invalid_header);
         const auto chaff = pack_chaff();
         const auto chaff_cell = seal_cell(key, 0x22, 1, 0, 3, h0, text("A"), text("B"), chaff);
         check(chain->receive(key, h0, chaff_cell, 0, delivery).status == ChainStatus::new_accept);
