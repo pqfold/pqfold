@@ -77,6 +77,23 @@ equivalent security or Internet performance.
 The tunnel's optional `--store FILE --store-key HEX` uses a persistent
 `FILE.lock` for exclusive access and defaults to `--store-lease 64`.
 Use `--store-lease 1` for per-sequence persistence; valid sizes are 1–1024.
+
+An experimental external TPM 2.0 counter store uses `--tpm-device PATH
+--tpm-nv-index 0x01XXXXXX --store FILE --store-key HEX` and optional
+`--tpm-lease 1..1024` (default 1) and `--tpm-auth-file FILE` (raw 0–64 bytes,
+private permissions). Linux accepts TPM devices and `unix:` swtpm sockets;
+Windows accepts `tbs:`. First initialize a TPM NV counter and explicitly run
+`pqfold_tunnel --tpm-provision` with the same TPM and store options. Provisioning
+is a trusted administrative operation and refuses an existing file; normal
+startup refuses an absent or invalid file. Never allow an attacker to repeat
+provisioning or reset/replace the TPM. The local TPM transport and store
+directory must be trusted.
+
+The anchor detects a restored store file when its counter differs from the TPM
+and checks the incremented value at lease boundaries. It does **not** prevent
+replay of cells already prepared in a restored RAM snapshot, even with lease 1;
+larger leases also permit reuse within their remaining window. Complete VM
+snapshot rollback protection is not established (R21 remains open).
 Keep the store and lock file in a trusted directory and do not remove the
 lock file while a process may hold it. Locks are advisory on POSIX. The
 existing authenticated `PQFMST02` format is retained; unused lease entries

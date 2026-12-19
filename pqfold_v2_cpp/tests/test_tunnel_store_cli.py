@@ -79,6 +79,22 @@ def main(executable, oqs_path):
                                 capture_output=True, text=True)
         if result.returncode == 0 or "invalid or incomplete arguments" not in result.stderr:
             raise AssertionError(("duplicate", result.returncode, result.stderr))
+        invalid_tpm = [
+            ["--tpm-device", "missing"],
+            ["--tpm-nv-index", "0x01500020"],
+            ["--tpm-device", "missing", "--tpm-nv-index", "0x02000000"],
+            ["--tpm-device", "missing", "--tpm-nv-index", "0x01500020", "--tpm-lease", "0"],
+            ["--tpm-device", "missing", "--tpm-nv-index", "0x01500020", "--tpm-lease", "1025"],
+            ["--tpm-device", "missing", "--tpm-nv-index", "0x01500020", "--store-lease", "1"],
+        ]
+        for args in invalid_tpm:
+            result = subprocess.run(command + args, capture_output=True, text=True)
+            if result.returncode == 0 or "invalid or incomplete arguments" not in result.stderr:
+                raise AssertionError((args, result.stderr))
+        missing = subprocess.run(command + ["--tpm-device", "missing", "--tpm-nv-index", "0x01500020"],
+                                 capture_output=True, text=True)
+        if missing.returncode == 0 or "cannot open TPM transport" not in missing.stderr:
+            raise AssertionError(("TPM fallback", missing.stderr))
         identity_migration(executable, oqs_path, directory)
 
 

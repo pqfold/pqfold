@@ -3,6 +3,7 @@
 
 #include "pqfold_v2.h"
 #include "pqfold_monotonic_store.h"
+#include "pqfold_tpm_store.h"
 #include "tunnel_framing.h"
 #include "tunnel_os.h"
 
@@ -30,6 +31,11 @@ typedef struct tunnel_options {
     const char* store_path;
     uint8_t store_key[PQFOLD_MONOTONIC_STORE_KEY_SIZE];
     uint32_t store_lease;
+    const char* tpm_device;
+    uint32_t tpm_nv_index;
+    uint32_t tpm_lease;
+    uint8_t tpm_auth[64];
+    size_t tpm_auth_len;
     int has_store;
     int allow_roaming;
     int pmtu_df;
@@ -49,6 +55,10 @@ typedef struct tunnel_session {
     tunnel_options opt;
     pqfold_ctx* ctx;
     pqfold_monotonic_store store;
+    pqfold_tpm_store tpm_store;
+    pqfold_tpm_transport tpm_transport;
+    int tpm_open;
+    int tpm_transport_open;
     int store_open;
     tunnel_sock_t transport;
     tunnel_sock_t listener;

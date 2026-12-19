@@ -929,11 +929,15 @@ cleanup:
 int tunnel_run_selftest(void)
 {
     char directory[1024], key_path[1100], a_store[1100], b_store[1100];
+    tunnel_options invalid_tpm = {0};
+    tunnel_session rejected;
     selftest_metrics metrics;
     uint64_t started = tunnel_now_ms(), finished;
     int created = 0, ok = 0;
     memset(&metrics, 0, sizeof(metrics));
     CHECK(started != UINT64_MAX);
+    invalid_tpm.tpm_device = "missing";
+    CHECK(!tunnel_session_open(&rejected, &invalid_tpm));
     CHECK(tunnel_install_signals());
     CHECK(make_test_directory(directory, sizeof(directory)));
     created = 1;

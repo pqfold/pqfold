@@ -84,6 +84,8 @@ void tunnel_session_close(tunnel_session* s)
     if (s->tun_fd >= 0) (void)close(s->tun_fd);
 #endif
     pqfold_destroy(s->ctx);
+    if (s->tpm_open) pqfold_tpm_store_close(&s->tpm_store);
+    if (s->tpm_transport_open) pqfold_tpm_transport_close(&s->tpm_transport);
     if (s->store_open) pqfold_mstore_close(&s->store);
     tunnel_wipe(s, sizeof(*s));
     s->transport = s->listener = s->local = TUNNEL_INVALID_SOCKET;
@@ -125,6 +127,11 @@ int tunnel_session_open(tunnel_session* s, const tunnel_options* opt)
     s->tun_fd = -1;
     memset(&config, 0, sizeof(config));
     s->opt = *opt;
+    if (opt->tpm_device && (!opt->has_store || !opt->store_path ||
+                            !opt->tpm_nv_index || !opt->tpm_lease)) {
+        fail("TPM requires a monotonic store, index and lease");
+        goto failed;
+    }
     if (!opt->node_id || !opt->peer_id ||
         strlen(opt->node_id) == 0 || strlen(opt->node_id) > PQFOLD_MAX_ID_LEN ||
         strlen(opt->peer_id) == 0 || strlen(opt->peer_id) > PQFOLD_MAX_ID_LEN ||
@@ -133,16 +140,33 @@ int tunnel_session_open(tunnel_session* s, const tunnel_options* opt)
         goto failed;
     }
     if (opt->has_store) {
-        if (!opt->store_path ||
+        if (opt->tpm_device) {
+            if (!pqfold_tpm_transport_open(&s->tpm_transport, opt->tpm_device)) {
+                fail("cannot open TPM transport");
+                goto failed;
+            }
+            s->tpm_transport_open = 1;
+            if (!pqfold_tpm_store_open(&s->tpm_store, opt->store_path, opt->store_key,
+                    opt->tpm_nv_index, opt->tpm_lease, opt->tpm_auth, opt->tpm_auth_len,
+                    pqfold_tpm_transport_submit, &s->tpm_transport, 0)) {
+                fail("cannot open TPM monotonic store");
+                goto failed;
+            }
+            s->tpm_open = 1;
+            config.monotonic_cb = pqfold_tpm_store_callback;
+            config.monotonic_ctx = &s->tpm_store;
+            tunnel_wipe(s->opt.tpm_auth, sizeof(s->opt.tpm_auth));
+        } else if (!opt->store_path ||
             !pqfold_mstore_open_ex(&s->store, opt->store_path, opt->store_key,
                                    opt->store_lease ? opt->store_lease : 64u)) {
             fail("cannot open monotonic store");
             goto failed;
+        } else {
+            s->store_open = 1;
+            config.monotonic_cb = pqfold_mstore_callback;
+            config.monotonic_ctx = &s->store;
         }
-        s->store_open = 1;
         tunnel_wipe(s->opt.store_key, sizeof(s->opt.store_key));
-        config.monotonic_cb = pqfold_mstore_callback;
-        config.monotonic_ctx = &s->store;
     }
     config.struct_size = (uint32_t)sizeof(config);
     config.abi_version = PQFOLD_ABI_VERSION;

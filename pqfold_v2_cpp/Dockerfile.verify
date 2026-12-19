@@ -112,11 +112,11 @@ RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build-arm64 -G Ninja \
       -DPQFOLD_OQS_DIR=/opt/liboqs-aarch64 \
     && cmake --build /workspace/build-arm64 --parallel 2 \
       --target test_aead_siv test_hash_kdf test_ir_fec test_nlm512_filters \
-               test_framing_chain test_key_schedule \
+               test_framing_chain test_key_schedule test_tpm_store \
     && ctest --test-dir /workspace/build-arm64 --output-on-failure \
       -R '^aead_siv$' \
     && ctest --test-dir /workspace/build-arm64 --output-on-failure \
-      -R '^(hash_kdf|ir_fec|nlm512_filters|framing_chain|key_schedule)$'
+      -R '^(hash_kdf|ir_fec|nlm512_filters|framing_chain|key_schedule|tpm_store)$'
 
 RUN cmake --build /workspace/build-arm64 --parallel 2 --target test_c_abi_shared \
     && ctest --test-dir /workspace/build-arm64 --output-on-failure \

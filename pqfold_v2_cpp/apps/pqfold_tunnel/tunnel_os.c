@@ -44,10 +44,11 @@ void tunnel_wipe(void* data, size_t length)
     while (length--) *p++ = 0;
 }
 
-tunnel_key_result tunnel_read_private_file(const char* path, uint8_t* output, size_t length)
+static tunnel_key_result read_private_file(const char* path, uint8_t* output,
+                                           size_t capacity, size_t* length, int exact)
 {
     tunnel_key_result result = TUNNEL_KEY_IO_ERROR;
-    size_t used = 0;
+    size_t used = 0, expected = capacity;
     int fd = -1;
     uint8_t extra;
 #ifdef _WIN32
@@ -57,7 +58,7 @@ tunnel_key_result tunnel_read_private_file(const char* path, uint8_t* output, si
 #endif
 
     if (!output) return TUNNEL_KEY_IO_ERROR;
-    tunnel_wipe(output, length);
+    tunnel_wipe(output, capacity);
     if (!path) return result;
 #ifdef _WIN32
     if (_sopen_s(&fd, path, _O_RDONLY | _O_BINARY, _SH_DENYWR, 0) != 0)
@@ -73,12 +74,19 @@ tunnel_key_result tunnel_read_private_file(const char* path, uint8_t* output, si
         goto cleanup;
     }
 #endif
-    while (used < length) {
+    if (!exact) {
+        if (st.st_size < 0 || (uint64_t)st.st_size > capacity) {
+            result = TUNNEL_KEY_INVALID_FORMAT;
+            goto cleanup;
+        }
+        expected = (size_t)st.st_size;
+    }
+    while (used < expected) {
         int count;
 #ifdef _WIN32
-        count = _read(fd, output + used, (unsigned int)(length - used));
+        count = _read(fd, output + used, (unsigned int)(expected - used));
 #else
-        count = (int)read(fd, output + used, length - used);
+        count = (int)read(fd, output + used, expected - used);
 #endif
         if (count < 0 && errno == EINTR) continue;
         if (count < 0) goto cleanup;
@@ -111,8 +119,22 @@ cleanup:
     if (close(fd) != 0) result = TUNNEL_KEY_IO_ERROR;
 #endif
     tunnel_wipe(&extra, sizeof(extra));
-    if (result != TUNNEL_KEY_OK) tunnel_wipe(output, length);
+    if (result != TUNNEL_KEY_OK) tunnel_wipe(output, capacity);
+    else if (length) *length = used;
     return result;
+}
+
+tunnel_key_result tunnel_read_private_file(const char* path, uint8_t* output, size_t length)
+{
+    return read_private_file(path, output, length, NULL, 1);
+}
+
+tunnel_key_result tunnel_read_private_file_bounded(const char* path, uint8_t* output,
+                                                   size_t capacity, size_t* length)
+{
+    if (!length) return TUNNEL_KEY_IO_ERROR;
+    *length = 0;
+    return read_private_file(path, output, capacity, length, 0);
 }
 
 tunnel_key_result tunnel_read_key_file(const char* path, uint8_t output[TUNNEL_KEY_FILE_SIZE])

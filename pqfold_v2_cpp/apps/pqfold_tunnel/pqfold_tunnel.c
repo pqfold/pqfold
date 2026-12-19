@@ -124,10 +124,13 @@ int main(int argc, char** argv)
     int identity = 0, generate_identity = 0, role_set = 0, mode_set = 0, ed_set = 0, mldsa_set = 0;
     const char* migrate_identity = NULL;
     int store_key_set = 0, store_lease_set = 0, network_ready = 0, session_open = 0, result = 1;
+    int tpm_index_set = 0, tpm_lease_set = 0, tpm_provision = 0;
+    const char* tpm_auth_file = NULL;
     const char* error = "invalid or incomplete arguments";
     int i;
     memset(&opt, 0, sizeof(opt));
     opt.store_lease = 64;
+    opt.tpm_lease = 1;
     memset(&session, 0, sizeof(session));
     if (argc == 2 && strcmp(argv[1], "--self-test") == 0) {
         if (!tunnel_network_init()) {
@@ -189,6 +192,23 @@ int main(int argc, char** argv)
         } else if (strcmp(arg, "--store-lease") == 0 && !store_lease_set && i + 1 < argc) {
             if (!parse_number(argv[++i], 1024, &opt.store_lease) || !opt.store_lease) goto done;
             store_lease_set = 1;
+        } else if (strcmp(arg, "--tpm-device") == 0 && !opt.tpm_device && i + 1 < argc) {
+            opt.tpm_device = argv[++i];
+        } else if (strcmp(arg, "--tpm-nv-index") == 0 && !tpm_index_set && i + 1 < argc) {
+            uint8_t bytes[4];
+            const char* text = argv[++i];
+            if (strlen(text) != 10 || text[0] != '0' || text[1] != 'x' ||
+                !parse_hex(text + 2, bytes, sizeof(bytes)) || bytes[0] != 1) goto done;
+            opt.tpm_nv_index = ((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) |
+                               ((uint32_t)bytes[2] << 8) | bytes[3];
+            tpm_index_set = 1;
+        } else if (strcmp(arg, "--tpm-lease") == 0 && !tpm_lease_set && i + 1 < argc) {
+            if (!parse_number(argv[++i], 1024, &opt.tpm_lease) || !opt.tpm_lease) goto done;
+            tpm_lease_set = 1;
+        } else if (strcmp(arg, "--tpm-auth-file") == 0 && !tpm_auth_file && i + 1 < argc) {
+            tpm_auth_file = argv[++i];
+        } else if (strcmp(arg, "--tpm-provision") == 0 && !tpm_provision) {
+            tpm_provision = 1;
         } else if (strcmp(arg, "--pacing-ms") == 0 && i + 1 < argc) {
             if (!parse_number(argv[++i], 10000, &opt.pacing_ms)) goto done;
         } else if (strcmp(arg, "--fold-interval") == 0 && i + 1 < argc) {
@@ -226,7 +246,9 @@ int main(int argc, char** argv)
     if (identity || generate_identity || migrate_identity) {
         if ((identity + generate_identity + (migrate_identity != NULL)) != 1) goto done;
         if (role_set || mode_set || ed_set || mldsa_set || opt.node_id || opt.peer_id ||
-            opt.store_path || store_key_set || store_lease_set || opt.allow_roaming || opt.pmtu_df || opt.fast_start ||
+            opt.store_path || store_key_set || store_lease_set || opt.tpm_device ||
+            tpm_index_set || tpm_lease_set || tpm_auth_file || tpm_provision ||
+            opt.allow_roaming || opt.pmtu_df || opt.fast_start ||
             opt.chaff || opt.pacing_ms || opt.fold_interval_c0 || opt.stats_ms) goto done;
         if (!!opt.key_file != !!opt.wrap_key_file) goto done;
         if (identity) result = print_identity(opt.key_file, opt.wrap_key_file);
@@ -234,6 +256,39 @@ int main(int argc, char** argv)
             if (!opt.key_file || !opt.wrap_key_file) goto done;
             result = write_identity(migrate_identity, opt.key_file, opt.wrap_key_file);
         }
+        error = NULL;
+        goto done;
+    }
+    if (!!opt.tpm_device != !!tpm_index_set ||
+        (!opt.tpm_device && (tpm_lease_set || tpm_auth_file || tpm_provision)) ||
+        (opt.tpm_device && (!opt.store_path || !store_key_set || store_lease_set))) goto done;
+    if (tpm_auth_file &&
+        tunnel_read_private_file_bounded(tpm_auth_file, opt.tpm_auth, sizeof(opt.tpm_auth),
+                                         &opt.tpm_auth_len) != TUNNEL_KEY_OK) {
+        error = "cannot read TPM auth file";
+        goto done;
+    }
+    if (tpm_provision) {
+        pqfold_tpm_transport transport;
+        pqfold_tpm_store store;
+        if (role_set || mode_set || ed_set || mldsa_set || opt.node_id || opt.peer_id ||
+            opt.key_file || opt.wrap_key_file || opt.allow_roaming || opt.pmtu_df ||
+            opt.fast_start || opt.chaff || opt.pacing_ms || opt.fold_interval_c0 || opt.stats_ms)
+            goto done;
+        if (!pqfold_tpm_transport_open(&transport, opt.tpm_device)) {
+            error = "cannot open TPM transport";
+            goto done;
+        }
+        if (!pqfold_tpm_store_open(&store, opt.store_path, opt.store_key, opt.tpm_nv_index,
+                opt.tpm_lease, opt.tpm_auth, opt.tpm_auth_len,
+                pqfold_tpm_transport_submit, &transport, 1)) {
+            pqfold_tpm_transport_close(&transport);
+            error = "cannot provision TPM monotonic store";
+            goto done;
+        }
+        pqfold_tpm_store_close(&store);
+        pqfold_tpm_transport_close(&transport);
+        result = 0;
         error = NULL;
         goto done;
     }

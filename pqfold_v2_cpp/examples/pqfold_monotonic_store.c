@@ -3,6 +3,7 @@
 #endif
 
 #include "pqfold_monotonic_store.h"
+#include "pqfold_mstore_io.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -130,6 +131,21 @@ static void unlock_store(pqfold_monotonic_store* store)
     (void)close((int)store->lock_handle);
 #endif
     store->lock_held = 0;
+}
+
+int pqfold_mstore_io_lock(pqfold_monotonic_store* store)
+{
+    return lock_store(store);
+}
+
+void pqfold_mstore_io_unlock(pqfold_monotonic_store* store)
+{
+    unlock_store(store);
+}
+
+void pqfold_mstore_io_wipe(void* data, size_t length)
+{
+    secure_wipe_bytes(data, length);
 }
 
 static const uint32_t sha256_k[64] = {
@@ -281,6 +297,60 @@ static int constant_time_equal(const uint8_t* a, const uint8_t* b, size_t len)
     return difference == 0;
 }
 
+void pqfold_mstore_io_mac(const uint8_t key[32], const uint8_t* data,
+                          size_t length, uint8_t tag[32])
+{
+    hmac_sha256(key, data, length, tag);
+}
+
+int pqfold_mstore_io_equal(const uint8_t* a, const uint8_t* b, size_t length)
+{
+    return constant_time_equal(a, b, length);
+}
+
+int pqfold_mstore_io_read(const pqfold_monotonic_store* store, uint8_t* data,
+                          size_t length, int* present)
+{
+    FILE* file = open_store_file(store->path, "rb");
+    int ok;
+    if (!file) {
+        if (errno == ENOENT) {
+            *present = 0;
+            return 1;
+        }
+        return 0;
+    }
+    ok = fread(data, 1, length, file) == length && !ferror(file);
+    if (fgetc(file) != EOF || ferror(file)) ok = 0;
+    if (fclose(file) != 0) ok = 0;
+    if (ok) *present = 1;
+    return ok;
+}
+
+int pqfold_mstore_io_reserve(const pqfold_monotonic_store* store)
+{
+#ifdef _WIN32
+    wchar_t* wide = wide_path(store->path);
+    HANDLE file;
+    int ok;
+    if (!wide) return 0;
+    file = CreateFileW(wide, GENERIC_WRITE, 0, NULL, CREATE_NEW,
+                       FILE_ATTRIBUTE_NORMAL, NULL);
+    free(wide);
+    if (file == INVALID_HANDLE_VALUE) return 0;
+    ok = FlushFileBuffers(file) != 0;
+    if (!CloseHandle(file)) ok = 0;
+    return ok;
+#else
+    int fd = open(store->path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    int ok;
+    if (fd < 0) return 0;
+    ok = fsync(fd) == 0;
+    if (close(fd) != 0) ok = 0;
+    return ok;
+#endif
+}
+
 static uint32_t load_u32_be(const uint8_t* p)
 {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
@@ -390,14 +460,10 @@ static int sync_parent_directory(const char* path)
 }
 #endif
 
-static int write_record(const pqfold_monotonic_store* store,
-                        uint32_t max_gen, uint32_t valid_mask,
-                        const uint64_t seqs[4])
+int pqfold_mstore_io_write(const pqfold_monotonic_store* store,
+                           const uint8_t* record, size_t record_len)
 {
-    static const uint8_t magic[8] = {'P', 'Q', 'F', 'M', 'S', 'T', '0', '2'};
-    uint8_t record[STORE_RECORD_SIZE];
     size_t path_len = strlen(store->path);
-    size_t i;
     char* temp_path = (char*)malloc(path_len + 5);
     int ok = 0;
     if (temp_path == NULL) return 0;
@@ -407,13 +473,6 @@ static int write_record(const pqfold_monotonic_store* store,
         free(temp_path);
         return 0;
     }
-    memset(record, 0, sizeof(record));
-    memcpy(record, magic, sizeof(magic));
-    store_u32_be(record + 8, 2u);
-    store_u32_be(record + 12, max_gen);
-    store_u32_be(record + 16, valid_mask);
-    for (i = 0; i < 4; ++i) store_u64_be(record + 20 + i * 8, seqs[i]);
-    hmac_sha256(store->key, record, STORE_BODY_SIZE, record + STORE_BODY_SIZE);
 #ifdef _WIN32
     {
         wchar_t* wide_temp = wide_path(temp_path);
@@ -426,8 +485,9 @@ static int write_record(const pqfold_monotonic_store* store,
         int created = 0;
         if (file != INVALID_HANDLE_VALUE) {
             created = 1;
-            ok = WriteFile(file, record, (DWORD)sizeof(record), &written, NULL) &&
-                 written == (DWORD)sizeof(record) &&
+            ok = record_len <= 0xffffffffu &&
+                 WriteFile(file, record, (DWORD)record_len, &written, NULL) &&
+                 written == (DWORD)record_len &&
                  STORE_PHASE(PQFOLD_MSTORE_AFTER_WRITE) && FlushFileBuffers(file) &&
                  STORE_PHASE(PQFOLD_MSTORE_AFTER_FILE_SYNC);
             closed = CloseHandle(file) != 0;
@@ -448,13 +508,13 @@ static int write_record(const pqfold_monotonic_store* store,
         size_t offset = 0;
         int created = fd >= 0;
         if (fd >= 0) {
-            while (offset < sizeof(record)) {
-                ssize_t count = write(fd, record + offset, sizeof(record) - offset);
+            while (offset < record_len) {
+                ssize_t count = write(fd, record + offset, record_len - offset);
                 if (count < 0 && errno == EINTR) continue;
                 if (count <= 0) break;
                 offset += (size_t)count;
             }
-            ok = offset == sizeof(record) && STORE_PHASE(PQFOLD_MSTORE_AFTER_WRITE) &&
+            ok = offset == record_len && STORE_PHASE(PQFOLD_MSTORE_AFTER_WRITE) &&
                  fsync(fd) == 0 && STORE_PHASE(PQFOLD_MSTORE_AFTER_FILE_SYNC);
             if (close(fd) != 0) ok = 0;
             if (ok) ok = rename(temp_path, store->path) == 0;
@@ -464,9 +524,28 @@ static int write_record(const pqfold_monotonic_store* store,
         if (!ok && created) (void)unlink(temp_path);
     }
 #endif
-    secure_wipe_bytes(record, sizeof(record));
     secure_wipe_bytes(temp_path, path_len + 5);
     free(temp_path);
+    return ok;
+}
+
+static int write_record(const pqfold_monotonic_store* store,
+                        uint32_t max_gen, uint32_t valid_mask,
+                        const uint64_t seqs[4])
+{
+    static const uint8_t magic[8] = {'P', 'Q', 'F', 'M', 'S', 'T', '0', '2'};
+    uint8_t record[STORE_RECORD_SIZE];
+    size_t i;
+    int ok;
+    memset(record, 0, sizeof(record));
+    memcpy(record, magic, sizeof(magic));
+    store_u32_be(record + 8, 2u);
+    store_u32_be(record + 12, max_gen);
+    store_u32_be(record + 16, valid_mask);
+    for (i = 0; i < 4; ++i) store_u64_be(record + 20 + i * 8, seqs[i]);
+    hmac_sha256(store->key, record, STORE_BODY_SIZE, record + STORE_BODY_SIZE);
+    ok = pqfold_mstore_io_write(store, record, sizeof(record));
+    secure_wipe_bytes(record, sizeof(record));
     return ok;
 }
 
