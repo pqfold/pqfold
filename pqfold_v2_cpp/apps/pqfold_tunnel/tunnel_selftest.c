@@ -98,7 +98,8 @@ static int remove_if_present(const char* path)
 static int remove_test_directory(const char* dir)
 {
     char path[1100];
-    static const char* names[] = {"key.bin", "a.counter", "a.counter.tmp", "a.counter.lock",
+    static const char* names[] = {"key.bin", "identity.bin", "wrap.bin", "link.bin",
+                                  "a.counter", "a.counter.tmp", "a.counter.lock",
                                   "b.counter", "b.counter.tmp", "b.counter.lock"};
     size_t i;
     int ok = 1;
@@ -175,6 +176,52 @@ cleanup:
     return ok;
 }
 
+static int test_identity_file(const char* directory)
+{
+    static const uint8_t id[] = "file-test";
+    char identity_path[1100], wrap_path[1100], link_path[1100];
+    uint8_t key[PQFOLD_IDENTITY_WRAP_KEY_LEN] = {23}, blob[PQFOLD_IDENTITY_BLOB_LEN];
+    uint8_t ed[32], imported_ed[32], pk[PQFOLD_MLDSA_PK_LEN], imported_pk[PQFOLD_MLDSA_PK_LEN];
+    pqfold_config cfg = {0};
+    pqfold_ctx *ctx = NULL, *imported = NULL;
+    size_t size = 0;
+    int ok = 0;
+    CHECK(path_join(identity_path, sizeof(identity_path), directory, "identity.bin"));
+    CHECK(path_join(wrap_path, sizeof(wrap_path), directory, "wrap.bin"));
+    CHECK(path_join(link_path, sizeof(link_path), directory, "link.bin"));
+    cfg.struct_size = (uint32_t)sizeof(cfg); cfg.abi_version = PQFOLD_ABI_VERSION;
+    cfg.node_id = id; cfg.node_id_len = sizeof(id) - 1; cfg.role = PQFOLD_ROLE_INITIATOR;
+    CHECK(pqfold_create(&cfg, &ctx) == PQFOLD_OK);
+    CHECK(pqfold_export_identity(ctx, key, blob, sizeof(blob), &size) == PQFOLD_OK);
+    CHECK(tunnel_write_new_private_file(wrap_path, key, sizeof(key)));
+    CHECK(tunnel_write_new_private_file(identity_path, blob, size));
+    CHECK(!tunnel_write_new_private_file(identity_path, blob, size));
+    CHECK(tunnel_create_identity(&cfg, identity_path, wrap_path, &imported));
+    CHECK(pqfold_get_identity(ctx, ed, pk) == PQFOLD_OK);
+    CHECK(pqfold_get_identity(imported, imported_ed, imported_pk) == PQFOLD_OK);
+    CHECK(memcmp(ed, imported_ed, sizeof(ed)) == 0 && memcmp(pk, imported_pk, sizeof(pk)) == 0);
+#ifndef _WIN32
+    CHECK(symlink(identity_path, link_path) == 0);
+    CHECK(tunnel_read_private_file(link_path, blob, sizeof(blob)) != TUNNEL_KEY_OK);
+    CHECK(!tunnel_write_new_private_file(link_path, blob, sizeof(blob)));
+#endif
+    ok = 1;
+cleanup:
+    pqfold_destroy(ctx); pqfold_destroy(imported);
+    tunnel_wipe(key, sizeof(key)); tunnel_wipe(blob, sizeof(blob));
+    return ok;
+}
+
+static int test_empty_poll(void)
+{
+    uint64_t before = tunnel_now_ms(), after;
+    unsigned i;
+    if (before == UINT64_MAX) return 0;
+    for (i = 0; i < 100; ++i) if (tunnel_poll(NULL, 0, 0) != 0) return 0;
+    after = tunnel_now_ms();
+    return after != UINT64_MAX && after >= before && after - before < 50;
+}
+
 static int socket_address(tunnel_sock_t sock, struct sockaddr_in* address)
 {
     tunnel_socklen_t length = (tunnel_socklen_t)sizeof(*address);
@@ -213,8 +260,8 @@ static short local_events(const tunnel_session* s, const pqfold_info* info)
     const int output_pending = s->local_length != 0 ||
         (s->decoder.ready && !(s->opt.mode == TUNNEL_MODE_UDP_LISTEN && !s->local_peer_set));
     short events = 0;
-    if (info->state == PQFOLD_STATE_ACTIVE && !s->connecting && !s->local_eof &&
-        !output_pending && tunnel_session_can_send_cells(s, tunnel_frame_cells(4096)))
+    if (info->state == PQFOLD_STATE_ACTIVE && !s->connecting && !s->local_eof && !s->tx_pending &&
+        !output_pending && s->inflight_cells < TUNNEL_FLOW_WINDOW_CELLS && info->tx_window_free)
         events |= POLLIN;
     if (s->connecting || s->local_length || (s->decoder.ready && !is_tcp && s->local_peer_set))
         events |= POLLOUT;
@@ -229,10 +276,14 @@ static int test_local_events(void)
     memset(&info, 0, sizeof(info));
     session.opt.mode = TUNNEL_MODE_UDP_LISTEN;
     info.state = PQFOLD_STATE_ACTIVE;
+    info.tx_window_free = 64;
     if (!(local_events(&session, &info) & POLLIN)) return 0;
     session.inflight_cells = TUNNEL_FLOW_WINDOW_CELLS;
     if (local_events(&session, &info) & POLLIN) return 0;
     session.inflight_cells = 0;
+    info.tx_window_free = 0;
+    if (local_events(&session, &info) & POLLIN) return 0;
+    info.tx_window_free = 64;
     session.decoder.ready = 1;
     session.local_peer_set = 1;
     if (local_events(&session, &info) != POLLOUT) return 0;
@@ -352,6 +403,43 @@ static int tcp_connect_ready(tunnel_sock_t sock, int* ready)
     return 1;
 }
 
+static int test_listen_backlog(uint64_t started)
+{
+    struct sockaddr_in address;
+    tunnel_sock_t listener = TUNNEL_INVALID_SOCKET, a = TUNNEL_INVALID_SOCKET;
+    tunnel_sock_t b = TUNNEL_INVALID_SOCKET, first = TUNNEL_INVALID_SOCKET;
+    tunnel_sock_t second = TUNNEL_INVALID_SOCKET;
+    int a_ready = 0, b_ready = 0, ok = 0;
+    CHECK(tunnel_parse_ipv4("127.0.0.1", 0, &address));
+    listener = tunnel_tcp_listen(&address);
+    CHECK(listener != TUNNEL_INVALID_SOCKET && socket_address(listener, &address));
+    a = tunnel_tcp_connect(&address); b = tunnel_tcp_connect(&address);
+    CHECK(a != TUNNEL_INVALID_SOCKET && b != TUNNEL_INVALID_SOCKET);
+    while (within_limit(started) && (!a_ready || !b_ready || first == TUNNEL_INVALID_SOCKET)) {
+        CHECK(tcp_connect_ready(a, &a_ready) && tcp_connect_ready(b, &b_ready));
+        if (first == TUNNEL_INVALID_SOCKET) {
+            first = tunnel_tcp_accept(listener);
+            if (first == TUNNEL_INVALID_SOCKET) CHECK(tunnel_would_block());
+        }
+        CHECK(tunnel_poll(NULL, 0, 1) == 0);
+    }
+    CHECK(a_ready && b_ready && first != TUNNEL_INVALID_SOCKET);
+    tunnel_close_socket(first); first = TUNNEL_INVALID_SOCKET;
+    while (within_limit(started) && second == TUNNEL_INVALID_SOCKET) {
+        second = tunnel_tcp_accept(listener);
+        if (second == TUNNEL_INVALID_SOCKET) {
+            CHECK(tunnel_would_block());
+            CHECK(tunnel_poll(NULL, 0, 1) == 0);
+        }
+    }
+    CHECK(second != TUNNEL_INVALID_SOCKET);
+    ok = 1;
+cleanup:
+    tunnel_close_socket(first); tunnel_close_socket(second);
+    tunnel_close_socket(a); tunnel_close_socket(b); tunnel_close_socket(listener);
+    return ok;
+}
+
 static int shutdown_send(tunnel_sock_t sock)
 {
 #ifdef _WIN32
@@ -370,8 +458,10 @@ static int test_tcp(uint64_t started, selftest_metrics* metrics)
     tunnel_sock_t app = TUNNEL_INVALID_SOCKET;
     uint8_t payload[TCP_FIRST_BYTES], received[8192];
     size_t sent = 0, got = 0, target = TCP_FIRST_BYTES, i;
+    size_t reset_sent_bytes = 0, reset_got = 0;
+    static const char reset_payload[] = "before-reset";
     int client_open = 0, server_open = 0, connected = 0, sent_eof = 0;
-    int phase = 0, ok = 0;
+    int phase = -1, reset_sent = 0, window_checked = 0, ok = 0;
     pqfold_info client_info, server_info;
     memset(&echo, 0, sizeof(echo));
     echo.listener = echo.peer = TUNNEL_INVALID_SOCKET;
@@ -394,6 +484,68 @@ static int test_tcp(uint64_t started, selftest_metrics* metrics)
         CHECK(tunnel_session_step(&server, 0));
         CHECK(tcp_echo_step(&echo));
         CHECK(pair_info(&client, &server, &client_info, &server_info));
+        if (!window_checked && client_info.state == PQFOLD_STATE_ACTIVE &&
+            server_info.state == PQFOLD_STATE_ACTIVE && client_info.tx_window_free >= 10) {
+            for (i = 1; i <= 64; ++i) {
+                CHECK(tunnel_frame_cells((uint16_t)i) == 1);
+                CHECK(tunnel_session_can_send_cells(&client, tunnel_frame_cells((uint16_t)i)));
+            }
+            CHECK(tunnel_frame_cells(4096) == 10);
+            CHECK(tunnel_session_can_send_cells(&client, tunnel_frame_cells(4096)));
+            client.inflight_cells = TUNNEL_FLOW_WINDOW_CELLS - 1;
+            CHECK(tunnel_session_can_send_cells(&client, 1));
+            CHECK(!tunnel_session_can_send_cells(&client, 2));
+            client.inflight_cells = 0;
+            window_checked = 1;
+        }
+        if (phase == -1) {
+            if (reset_sent && client.local == TUNNEL_INVALID_SOCKET) {
+                phase = 0;
+                connected = 0;
+            } else if (app == TUNNEL_INVALID_SOCKET && !reset_sent &&
+                       client_info.state == PQFOLD_STATE_ACTIVE &&
+                       server_info.state == PQFOLD_STATE_ACTIVE) {
+                app = tunnel_tcp_connect(&listen_address);
+                CHECK(app != TUNNEL_INVALID_SOCKET);
+            } else if (app != TUNNEL_INVALID_SOCKET && client.local != TUNNEL_INVALID_SOCKET) {
+                struct linger rst;
+                uint64_t before, after;
+                unsigned waits;
+                const char byte = 'x';
+                int count;
+                CHECK(tcp_connect_ready(app, &connected));
+                if (!connected) goto tcp_wait;
+                if (reset_sent_bytes < sizeof(reset_payload) - 1) {
+                    count = (int)send(app, reset_payload + reset_sent_bytes,
+                                      (int)(sizeof(reset_payload) - 1 - reset_sent_bytes), 0);
+                    if (count < 0) CHECK(tunnel_would_block());
+                    else reset_sent_bytes += (size_t)count;
+                }
+                count = (int)recv(app, (char*)received, (int)sizeof(received), 0);
+                if (count < 0) CHECK(tunnel_would_block());
+                else {
+                    CHECK(count > 0 && reset_got + (size_t)count <= sizeof(reset_payload) - 1);
+                    CHECK(memcmp(received, reset_payload + reset_got, (size_t)count) == 0);
+                    reset_got += (size_t)count;
+                }
+                if (reset_got != sizeof(reset_payload) - 1) goto tcp_wait;
+                if (client.inflight_cells || server.inflight_cells) goto tcp_wait;
+                CHECK(send(app, &byte, 1, 0) == 1);
+                client.inflight_cells = TUNNEL_FLOW_WINDOW_CELLS;
+                for (waits = 0; waits < 3; ++waits) CHECK(tunnel_session_step(&client, 2));
+                before = tunnel_now_ms();
+                for (waits = 0; waits < 20; ++waits) CHECK(tunnel_session_step(&client, 2));
+                after = tunnel_now_ms();
+                CHECK(before != UINT64_MAX && after != UINT64_MAX && after >= before && after - before >= 10);
+                client.inflight_cells = 0;
+                rst.l_onoff = 1; rst.l_linger = 0;
+                CHECK(setsockopt(app, SOL_SOCKET, SO_LINGER, (const char*)&rst, sizeof(rst)) == 0);
+                tunnel_close_socket(app);
+                app = TUNNEL_INVALID_SOCKET;
+                reset_sent = 1;
+            }
+            if (phase == -1) goto tcp_wait;
+        }
         if (phase == 2 && client_info.state == PQFOLD_STATE_ACTIVE &&
             server_info.state == PQFOLD_STATE_ACTIVE &&
             client.flow_acks_rx >= 4 && server.flow_acks_tx >= 4) {
@@ -756,6 +908,9 @@ int tunnel_run_selftest(void)
           path_join(b_store, sizeof(b_store), directory, "b.counter"));
     CHECK(test_local_events());
     CHECK(test_key_file(key_path));
+    CHECK(test_identity_file(directory));
+    CHECK(test_empty_poll());
+    CHECK(test_listen_backlog(started));
     CHECK(test_tcp(started, &metrics));
     CHECK(test_udp(started, a_store, b_store, &metrics));
     CHECK(metrics.tcp_bytes == TCP_FIRST_BYTES + TCP_SECOND_BYTES &&

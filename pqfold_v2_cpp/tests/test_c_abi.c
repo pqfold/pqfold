@@ -3,9 +3,41 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef PQFOLD_SHARED_TEST
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+#endif
+
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr, "line %d: %s\n", __LINE__, #expr); return 1; \
 } } while (0)
+
+#ifdef PQFOLD_SHARED_TEST
+static int shared_exports(void) {
+    static const char* names[] = {
+        "pqfold_connect", "pqfold_create", "pqfold_destroy", "pqfold_export_identity",
+        "pqfold_get_identity", "pqfold_get_info", "pqfold_import_identity", "pqfold_recv",
+        "pqfold_rx_cell", "pqfold_send", "pqfold_trust_peer", "pqfold_tx_cell"
+    };
+    size_t i;
+#ifdef _WIN32
+    HMODULE library = GetModuleHandleA("pqfold_v2.dll");
+    CHECK(library != NULL);
+    for (i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+        CHECK(GetProcAddress(library, names[i]) != NULL);
+#else
+    void* library = dlopen(NULL, RTLD_NOW);
+    CHECK(library != NULL);
+    for (i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+        CHECK(dlsym(library, names[i]) != NULL);
+    CHECK(dlclose(library) == 0);
+#endif
+    return 0;
+}
+#endif
 
 static int monotonic(void* raw, uint32_t generation, uint64_t seq) {
     const int* fail = (const int*)raw;
@@ -81,8 +113,11 @@ static int negative(void) {
     cfg.struct_size = (uint32_t)sizeof(cfg) + 1;
     CHECK(pqfold_create(&cfg, &ctx) == PQFOLD_STATUS_INVALID_ARG);
     cfg.struct_size = (uint32_t)sizeof(cfg);
-    cfg.abi_version = PQFOLD_ABI_VERSION + 1;
-    CHECK(pqfold_create(&cfg, &ctx) == PQFOLD_STATUS_INVALID_ARG);
+    for (len = 0; len <= 3; ++len) {
+        if (len == PQFOLD_ABI_VERSION) continue;
+        cfg.abi_version = (uint32_t)len;
+        CHECK(pqfold_create(&cfg, &ctx) == PQFOLD_STATUS_ABI_MISMATCH && ctx == NULL);
+    }
     cfg.abi_version = PQFOLD_ABI_VERSION;
     for (len = 0; len < 4; ++len) {
         cfg.reserved[len] = 1;
@@ -126,6 +161,124 @@ static int negative(void) {
     CHECK(pqfold_get_info(NULL, &info) == PQFOLD_STATUS_INVALID_ARG);
     CHECK(pqfold_recv(ctx, cell, sizeof(cell), NULL) == PQFOLD_STATUS_INVALID_ARG);
     pqfold_destroy(ctx);
+    return 0;
+}
+static int identity_export_import(void) {
+    static const uint8_t id[] = "identity";
+    static const uint8_t peer[] = "peer";
+    uint8_t key[PQFOLD_IDENTITY_WRAP_KEY_LEN] = {42}, wrong[32] = {43};
+    uint8_t blob[PQFOLD_IDENTITY_BLOB_LEN + 1], ed[32], imported_ed[32];
+    uint8_t pk[PQFOLD_MLDSA_PK_LEN], imported_pk[PQFOLD_MLDSA_PK_LEN];
+    pqfold_ctx *ctx = NULL, *copy = NULL;
+    pqfold_config cfg = {0};
+    size_t size = 0;
+    cfg.struct_size = (uint32_t)sizeof(cfg); cfg.abi_version = PQFOLD_ABI_VERSION;
+    cfg.node_id = id; cfg.node_id_len = sizeof(id) - 1; cfg.role = PQFOLD_ROLE_INITIATOR;
+    CHECK(pqfold_create(&cfg, &ctx) == PQFOLD_OK);
+    CHECK(pqfold_export_identity(ctx, key, NULL, 0, &size) == PQFOLD_STATUS_BUFFER_TOO_SMALL);
+    CHECK(size == PQFOLD_IDENTITY_BLOB_LEN);
+    CHECK(pqfold_export_identity(ctx, key, blob, size - 1, &size) == PQFOLD_STATUS_BUFFER_TOO_SMALL);
+    CHECK(pqfold_export_identity(ctx, NULL, blob, sizeof(blob), &size) == PQFOLD_STATUS_INVALID_ARG);
+    CHECK(pqfold_export_identity(ctx, key, blob, sizeof(blob), &size) == PQFOLD_OK);
+    CHECK(pqfold_import_identity(&cfg, key, blob, size, &copy) == PQFOLD_OK);
+    CHECK(pqfold_get_identity(ctx, ed, pk) == PQFOLD_OK);
+    CHECK(pqfold_get_identity(copy, imported_ed, imported_pk) == PQFOLD_OK);
+    CHECK(memcmp(ed, imported_ed, sizeof(ed)) == 0 && memcmp(pk, imported_pk, sizeof(pk)) == 0);
+    pqfold_destroy(copy); copy = NULL;
+    CHECK(pqfold_import_identity(&cfg, wrong, blob, size, &copy) == PQFOLD_STATUS_REJECTED && !copy);
+    CHECK(pqfold_import_identity(&cfg, key, blob, size - 1, &copy) == PQFOLD_STATUS_INVALID_ARG && !copy);
+    CHECK(pqfold_import_identity(&cfg, key, blob, size + 1, &copy) == PQFOLD_STATUS_INVALID_ARG && !copy);
+    blob[size - 1] ^= 1;
+    CHECK(pqfold_import_identity(&cfg, key, blob, size, &copy) == PQFOLD_STATUS_REJECTED && !copy);
+    blob[size - 1] ^= 1; blob[6] ^= 1;
+    CHECK(pqfold_import_identity(&cfg, key, blob, size, &copy) == PQFOLD_STATUS_INVALID_ARG && !copy);
+    CHECK(pqfold_trust_peer(ctx, peer, sizeof(peer) - 1, ed, pk) == PQFOLD_OK);
+    CHECK(pqfold_export_identity(ctx, key, blob, sizeof(blob), &size) == PQFOLD_OK);
+    CHECK(pqfold_import_identity(&cfg, key, blob, size, &copy) == PQFOLD_OK);
+    CHECK(pqfold_get_identity(copy, imported_ed, imported_pk) == PQFOLD_OK);
+    CHECK(memcmp(ed, imported_ed, sizeof(ed)) == 0 && memcmp(pk, imported_pk, sizeof(pk)) == 0);
+    pqfold_destroy(copy);
+    pqfold_destroy(ctx);
+    return 0;
+}
+static int window_backpressure(void) {
+    static const uint8_t aid[] = "A", bid[] = "B", addr_b[] = "addr-b";
+    uint8_t a_ed[32], b_ed[32], a_m[PQFOLD_MLDSA_PK_LEN], b_m[PQFOLD_MLDSA_PK_LEN];
+    uint8_t data[64 * 452] = {0};
+    pqfold_ctx *a = NULL, *b = NULL;
+    pqfold_config ac = {0}, bc = {0};
+    pqfold_info ai, bi;
+    monotonic_failure calls = {0, 0};
+    uint64_t now = 60000, before_seq;
+    unsigned before_calls;
+    ac.struct_size = (uint32_t)sizeof(ac); bc.struct_size = (uint32_t)sizeof(bc);
+    ac.abi_version = bc.abi_version = PQFOLD_ABI_VERSION;
+    ac.node_id = aid; ac.node_id_len = sizeof(aid) - 1; ac.role = PQFOLD_ROLE_INITIATOR;
+    bc.node_id = bid; bc.node_id_len = sizeof(bid) - 1; bc.role = PQFOLD_ROLE_RESPONDER;
+    ac.monotonic_cb = fail_on_call; ac.monotonic_ctx = &calls;
+    CHECK(pqfold_create(&ac, &a) == PQFOLD_OK && pqfold_create(&bc, &b) == PQFOLD_OK);
+    CHECK(pqfold_get_info(a, &ai) == PQFOLD_OK && !ai.tx_window_free && !ai.tx_window_max);
+    CHECK(pqfold_get_identity(a, a_ed, a_m) == PQFOLD_OK && pqfold_get_identity(b, b_ed, b_m) == PQFOLD_OK);
+    CHECK(pqfold_trust_peer(a, bid, sizeof(bid) - 1, b_ed, b_m) == PQFOLD_OK);
+    CHECK(pqfold_trust_peer(b, aid, sizeof(aid) - 1, a_ed, a_m) == PQFOLD_OK);
+    CHECK(pqfold_connect(a, addr_b, sizeof(addr_b) - 1, now) == PQFOLD_OK);
+    do {
+        CHECK(step(a, b, now++) == 0);
+        CHECK(pqfold_get_info(a, &ai) == PQFOLD_OK && pqfold_get_info(b, &bi) == PQFOLD_OK);
+    } while (now < 69000 && (ai.state != PQFOLD_STATE_ACTIVE || bi.state != PQFOLD_STATE_ACTIVE));
+    CHECK(ai.state == PQFOLD_STATE_ACTIVE && ai.tx_window_max == 64 && ai.tx_window_free >= 2);
+    CHECK(pqfold_send(a, data, (ai.tx_window_free - 1) * 452, now) == PQFOLD_OK);
+    CHECK(pqfold_get_info(a, &ai) == PQFOLD_OK && ai.tx_window_free == 1);
+    before_seq = ai.c0_tx_seq; before_calls = calls.calls;
+    CHECK(pqfold_send(a, data, 453, now) == PQFOLD_STATUS_WOULD_BLOCK);
+    CHECK(pqfold_get_info(a, &ai) == PQFOLD_OK && ai.c0_tx_seq == before_seq && ai.tx_window_free == 1);
+    CHECK(calls.calls == before_calls);
+    CHECK(pqfold_send(a, data, 1, now) == PQFOLD_OK);
+    CHECK(pqfold_get_info(a, &ai) == PQFOLD_OK && ai.tx_window_free == 0);
+    before_calls = calls.calls; before_seq = ai.c0_tx_seq;
+    CHECK(pqfold_send(a, data, 1, now) == PQFOLD_STATUS_WOULD_BLOCK);
+    CHECK(calls.calls == before_calls);
+    CHECK(pqfold_get_info(a, &ai) == PQFOLD_OK && ai.c0_tx_seq == before_seq && !ai.tx_window_free);
+    pqfold_destroy(a); pqfold_destroy(b);
+    return 0;
+}
+static int deep_overdue_status(void) {
+    static const uint8_t aid[] = "A", bid[] = "B", addr_b[] = "addr-b", payload[] = "x";
+    uint8_t a_ed[32], b_ed[32], a_m[PQFOLD_MLDSA_PK_LEN], b_m[PQFOLD_MLDSA_PK_LEN];
+    pqfold_ctx *a = NULL, *b = NULL;
+    pqfold_config ac = {0}, bc = {0};
+    pqfold_info ai, bi;
+    uint64_t now = 60000, stop;
+    unsigned generation;
+    ac.struct_size = (uint32_t)sizeof(ac); bc.struct_size = (uint32_t)sizeof(bc);
+    ac.abi_version = bc.abi_version = PQFOLD_ABI_VERSION;
+    ac.node_id = aid; ac.node_id_len = sizeof(aid) - 1; ac.role = PQFOLD_ROLE_INITIATOR;
+    bc.node_id = bid; bc.node_id_len = sizeof(bid) - 1; bc.role = PQFOLD_ROLE_RESPONDER;
+    ac.fold_interval_c0 = bc.fold_interval_c0 = 1;
+    ac.deep_interval_epochs = bc.deep_interval_epochs = 100;
+    ac.max_epochs_without_deep = bc.max_epochs_without_deep = 1;
+    CHECK(pqfold_create(&ac, &a) == PQFOLD_OK && pqfold_create(&bc, &b) == PQFOLD_OK);
+    CHECK(pqfold_get_identity(a, a_ed, a_m) == PQFOLD_OK && pqfold_get_identity(b, b_ed, b_m) == PQFOLD_OK);
+    CHECK(pqfold_trust_peer(a, bid, sizeof(bid) - 1, b_ed, b_m) == PQFOLD_OK);
+    CHECK(pqfold_trust_peer(b, aid, sizeof(aid) - 1, a_ed, a_m) == PQFOLD_OK);
+    CHECK(pqfold_connect(a, addr_b, sizeof(addr_b) - 1, now) == PQFOLD_OK);
+    stop = now + 9000;
+    do {
+        CHECK(step(a, b, now++) == 0);
+        CHECK(pqfold_get_info(a, &ai) == PQFOLD_OK && pqfold_get_info(b, &bi) == PQFOLD_OK);
+    } while (now < stop && (ai.state != PQFOLD_STATE_ACTIVE || bi.state != PQFOLD_STATE_ACTIVE));
+    CHECK(ai.state == PQFOLD_STATE_ACTIVE && bi.state == PQFOLD_STATE_ACTIVE);
+    for (generation = 0; generation < 2; ++generation) {
+        CHECK(pqfold_send(a, payload, 1, now) == PQFOLD_OK);
+        stop = now + 9000;
+        do {
+            CHECK(step(a, b, now++) == 0);
+            CHECK(pqfold_get_info(a, &ai) == PQFOLD_OK && pqfold_get_info(b, &bi) == PQFOLD_OK);
+        } while (now < stop && (ai.generation <= generation || bi.generation <= generation));
+        CHECK(ai.generation > generation && bi.generation > generation);
+    }
+    CHECK(ai.deep_overdue && pqfold_send(a, payload, 1, now) == PQFOLD_STATUS_DEEP_OVERDUE);
+    pqfold_destroy(a); pqfold_destroy(b);
     return 0;
 }
 static int roaming_pacing(void) {
@@ -230,7 +383,7 @@ static int exchange(void) {
     int deny = 0;
     unsigned entropy_calls = 0;
     ac.struct_size = (uint32_t)sizeof(ac); bc.struct_size = (uint32_t)sizeof(bc);
-    bc.abi_version = PQFOLD_ABI_VERSION;
+    ac.abi_version = bc.abi_version = PQFOLD_ABI_VERSION;
     ac.node_id = aid; ac.node_id_len = sizeof(aid) - 1; ac.role = PQFOLD_ROLE_INITIATOR;
     ac.flags = PQFOLD_FLAG_STRICT_WAIT_ACK; ac.fold_interval_c0 = 1;
     ac.monotonic_cb = monotonic; ac.monotonic_ctx = &deny;
@@ -329,6 +482,7 @@ static int rollback_latch(void) {
     uint64_t now = 60000;
     size_t i, n = 123;
     ac.struct_size = (uint32_t)sizeof(ac); bc.struct_size = (uint32_t)sizeof(bc);
+    ac.abi_version = bc.abi_version = PQFOLD_ABI_VERSION;
     ac.node_id = aid; ac.node_id_len = sizeof(aid) - 1; ac.role = PQFOLD_ROLE_INITIATOR;
     bc.node_id = bid; bc.node_id_len = sizeof(bid) - 1; bc.role = PQFOLD_ROLE_RESPONDER;
     ac.monotonic_cb = fail_on_call; ac.monotonic_ctx = &failure;
@@ -373,6 +527,7 @@ static int drain_timeout_latch(void) {
     uint64_t now = 60000, stop;
     size_t i, n;
     ac.struct_size = (uint32_t)sizeof(ac); bc.struct_size = (uint32_t)sizeof(bc);
+    ac.abi_version = bc.abi_version = PQFOLD_ABI_VERSION;
     ac.node_id = aid; ac.node_id_len = sizeof(aid) - 1; ac.role = PQFOLD_ROLE_INITIATOR;
     bc.node_id = bid; bc.node_id_len = sizeof(bid) - 1; bc.role = PQFOLD_ROLE_RESPONDER;
     ac.fold_interval_c0 = 1;
@@ -415,7 +570,13 @@ static int drain_timeout_latch(void) {
     return 0;
 }
 int main(void) {
+#ifdef PQFOLD_SHARED_TEST
+    CHECK(shared_exports() == 0);
+#endif
     CHECK(negative() == 0);
+    CHECK(identity_export_import() == 0);
+    CHECK(window_backpressure() == 0);
+    CHECK(deep_overdue_status() == 0);
     CHECK(exchange() == 0);
     CHECK(rollback_latch() == 0);
     CHECK(drain_timeout_latch() == 0);

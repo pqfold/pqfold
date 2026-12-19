@@ -125,30 +125,17 @@ def max_generation(stderr):
 
 def prepare(config):
     STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
-    library = ctypes.CDLL("/opt/liboqs/lib/liboqs.so")
-    library.OQS_SIG_new.argtypes = [ctypes.c_char_p]
-    library.OQS_SIG_new.restype = ctypes.c_void_p
-    library.OQS_SIG_keypair.argtypes = [
-        ctypes.c_void_p, ctypes.POINTER(ctypes.c_ubyte), ctypes.POINTER(ctypes.c_ubyte)
-    ]
-    library.OQS_SIG_keypair.restype = ctypes.c_int
-    library.OQS_SIG_free.argtypes = [ctypes.c_void_p]
-    signature = library.OQS_SIG_new(b"ML-DSA-87")
-    if not signature:
-        raise RuntimeError("liboqs ML-DSA-87 is unavailable")
-    public = (ctypes.c_ubyte * 2592)()
-    private = (ctypes.c_ubyte * 4896)()
-    try:
-        if library.OQS_SIG_keypair(signature, public, private) != 0:
-            raise RuntimeError("ML-DSA-87 key generation failed")
-        fd = os.open(STORE / "identity.key", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as file:
-            file.write(b"PQFKEY01" + os.urandom(32) + bytes(public) + bytes(private))
-    finally:
-        ctypes.memset(private, 0, ctypes.sizeof(private))
-        library.OQS_SIG_free(signature)
+    fd = os.open(STORE / "identity.wrap", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as file:
+        file.write(os.urandom(32))
+    subprocess.run(
+        ["pqfold_tunnel", "--generate-identity", "--key-file", str(STORE / "identity.key"),
+         "--wrap-key-file", str(STORE / "identity.wrap")],
+        check=True, timeout=30
+    )
     identity = subprocess.run(
-        ["pqfold_tunnel", "--print-identity", "--key-file", str(STORE / "identity.key")],
+        ["pqfold_tunnel", "--print-identity", "--key-file", str(STORE / "identity.key"),
+         "--wrap-key-file", str(STORE / "identity.wrap")],
         capture_output=True, text=True, check=True, timeout=30
     )
     fields = dict(line.split("=", 1) for line in identity.stdout.splitlines())
@@ -185,7 +172,8 @@ def tunnel_command(config, role):
         raise RuntimeError("counter already exists; refusing to reuse it")
     common = [
         "--peer-ed", peer["ed_pk"], "--peer-mldsa", peer["mldsa_pk"],
-        "--key-file", str(STORE / "identity.key"), "--store", str(counter),
+        "--key-file", str(STORE / "identity.key"),
+        "--wrap-key-file", str(STORE / "identity.wrap"), "--store", str(counter),
         "--store-key", os.urandom(32).hex(), "--allow-roaming",
         "--store-lease", str(config.get("store_lease", 64)),
         "--fold-interval", str(config["fold"]), "--stats-ms", "50",

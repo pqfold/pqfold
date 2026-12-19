@@ -1,5 +1,6 @@
 #include "pqfold_v2.h"
 
+#include "aead_siv.hpp"
 #include "common.hpp"
 #include "ecc_monocypher.hpp"
 #include "node_fsm.hpp"
@@ -70,6 +71,7 @@ pqfold_status_t guard_mutation(pqfold_ctx* ctx, Fn&& fn) noexcept {
     };
     try { return fn(); }
     catch (const RollbackRejected&) { return latch(PQFOLD_STATUS_ROLLBACK_REJECTED); }
+    catch (const WindowFull&) { return PQFOLD_STATUS_WOULD_BLOCK; }
     catch (const DrainDeliveryTimeout&) { return latch(PQFOLD_STATUS_TIMEOUT); }
     catch (const FecTimeout&) { return latch(PQFOLD_STATUS_TIMEOUT); }
     catch (const std::invalid_argument&) { return PQFOLD_STATUS_INVALID_ARG; }
@@ -107,8 +109,8 @@ pqfold_status_t pqfold_create(const pqfold_config* cfg, pqfold_ctx** out_ctx) {
         constexpr std::uint32_t known_flags = PQFOLD_FLAG_FAST_START_1RTT | PQFOLD_FLAG_STRICT_WAIT_ACK |
             PQFOLD_FLAG_CHAFF_ENABLE | PQFOLD_FLAG_ENABLE_NLM512_EXPERIMENTAL |
             PQFOLD_FLAG_ALLOW_ROAMING;
-        if ((cfg->abi_version != 0 && cfg->abi_version != PQFOLD_ABI_VERSION) ||
-            cfg->pacing_ms > 10000 ||
+        if (cfg->abi_version != PQFOLD_ABI_VERSION) return PQFOLD_STATUS_ABI_MISMATCH;
+        if (cfg->pacing_ms > 10000 ||
             std::any_of(std::begin(cfg->reserved), std::end(cfg->reserved), [](auto v) { return v != 0; }) ||
             !valid_id(cfg->node_id, cfg->node_id_len) ||
             (cfg->role != PQFOLD_ROLE_INITIATOR && cfg->role != PQFOLD_ROLE_RESPONDER) ||
@@ -168,6 +170,65 @@ pqfold_status_t pqfold_get_identity(const pqfold_ctx* ctx, std::uint8_t* ed, std
         std::copy(ctx->ed_pk.begin(), ctx->ed_pk.end(), ed);
         std::copy(ctx->mldsa_pk.begin(), ctx->mldsa_pk.end(), mldsa);
         return PQFOLD_OK;
+    });
+}
+pqfold_status_t pqfold_export_identity(const pqfold_ctx* ctx, const std::uint8_t* key,
+                                        std::uint8_t* out, std::size_t cap, std::size_t* len) {
+    if (len) *len = 0;
+    return guard([&]() -> pqfold_status_t {
+        if (!ctx || !key || !len || ctx->terminal_status != PQFOLD_OK)
+            return PQFOLD_STATUS_INVALID_ARG;
+        const auto* identity = ctx->node ? ctx->node->identity_for_export() : nullptr;
+        if (ctx->node && !identity) return PQFOLD_STATUS_FORK_LOCKED;
+        *len = PQFOLD_IDENTITY_BLOB_LEN;
+        if (!out || cap < PQFOLD_IDENTITY_BLOB_LEN) return PQFOLD_STATUS_BUFFER_TOO_SMALL;
+        constexpr std::array<std::uint8_t, 8> magic{'P','Q','F','I','D','0','2',0};
+        constexpr char aad[] = "PQFOLD_V2_IDENTITY_EXPORT_V1";
+        std::array<std::uint8_t, PQFOLD_ED25519_SEED_LEN + PQFOLD_MLDSA_PK_LEN + PQFOLD_MLDSA_SK_LEN> plain{};
+        pqfold_v2::detail::WipeGuard wipe(plain);
+        std::array<std::uint8_t, 12> nonce{};
+        os_random(nonce);
+        const auto& seed = identity ? identity->ed_seed : ctx->ed_seed;
+        const auto& secret = identity ? identity->mldsa_sk : ctx->mldsa_sk;
+        auto it = std::copy(seed.begin(), seed.end(), plain.begin());
+        it = std::copy(ctx->mldsa_pk.begin(), ctx->mldsa_pk.end(), it);
+        std::copy(secret.begin(), secret.end(), it);
+        std::array<std::uint8_t, PQFOLD_IDENTITY_BLOB_LEN> result{};
+        std::copy(magic.begin(), magic.end(), result.begin());
+        std::copy(nonce.begin(), nonce.end(), result.begin() + magic.size());
+        const auto status = aes256_gcm_siv_seal(std::span<const std::uint8_t, 32>(key, 32), nonce,
+            Bytes(reinterpret_cast<const std::uint8_t*>(aad), sizeof(aad) - 1), plain,
+            std::span(result).subspan(magic.size() + nonce.size()));
+        if (status != AeadStatus::ok) return PQFOLD_STATUS_INTERNAL_ERROR;
+        std::copy(result.begin(), result.end(), out);
+        return PQFOLD_OK;
+    });
+}
+pqfold_status_t pqfold_import_identity(const pqfold_config* cfg, const std::uint8_t* key,
+                                        const std::uint8_t* blob, std::size_t len, pqfold_ctx** out) {
+    if (out) *out = nullptr;
+    return guard([&]() -> pqfold_status_t {
+        constexpr std::array<std::uint8_t, 8> magic{'P','Q','F','I','D','0','2',0};
+        constexpr char aad[] = "PQFOLD_V2_IDENTITY_EXPORT_V1";
+        if (!cfg || !key || !blob || !out) return PQFOLD_STATUS_INVALID_ARG;
+        if (cfg->struct_size != sizeof(pqfold_config)) return PQFOLD_STATUS_INVALID_ARG;
+        if (cfg->abi_version != PQFOLD_ABI_VERSION) return PQFOLD_STATUS_ABI_MISMATCH;
+        if (len != PQFOLD_IDENTITY_BLOB_LEN ||
+            cfg->ed25519_seed || cfg->mldsa_pk || cfg->mldsa_sk ||
+            !std::equal(magic.begin(), magic.end(), blob))
+            return PQFOLD_STATUS_INVALID_ARG;
+        std::array<std::uint8_t, PQFOLD_ED25519_SEED_LEN + PQFOLD_MLDSA_PK_LEN + PQFOLD_MLDSA_SK_LEN> plain{};
+        pqfold_v2::detail::WipeGuard wipe(plain);
+        const auto status = aes256_gcm_siv_open(std::span<const std::uint8_t, 32>(key, 32),
+            std::span<const std::uint8_t, 12>(blob + magic.size(), 12),
+            Bytes(reinterpret_cast<const std::uint8_t*>(aad), sizeof(aad) - 1),
+            Bytes(blob + magic.size() + 12, len - magic.size() - 12), plain);
+        if (status != AeadStatus::ok) return PQFOLD_STATUS_REJECTED;
+        auto imported = *cfg;
+        imported.ed25519_seed = plain.data();
+        imported.mldsa_pk = plain.data() + PQFOLD_ED25519_SEED_LEN;
+        imported.mldsa_sk = imported.mldsa_pk + PQFOLD_MLDSA_PK_LEN;
+        return pqfold_create(&imported, out);
     });
 }
 pqfold_status_t pqfold_trust_peer(pqfold_ctx* ctx, const std::uint8_t* id, std::size_t len,
@@ -263,6 +324,10 @@ pqfold_status_t pqfold_get_info(const pqfold_ctx* ctx, pqfold_info* out) {
         out->c0_rx_contiguous = info.c0_rx_contiguous; out->deep_overdue = info.deep_overdue;
         out->hs_a_cached = info.hs_a_cached; out->active_init_buffers = info.active_init_buffers;
         out->early_c0_buffered = info.early_c0_buffered; out->p_hat = info.p_hat;
+        if (!ctx->terminal_info) {
+            out->tx_window_free = info.tx_window_free;
+            out->tx_window_max = info.tx_window_max;
+        }
         return PQFOLD_OK;
     });
 }

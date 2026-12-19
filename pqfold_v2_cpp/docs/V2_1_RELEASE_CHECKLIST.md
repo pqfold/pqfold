@@ -87,15 +87,39 @@ v2.0.2-rc2 — Hardening Candidate, не production-релиз и не
 
 ## ABI, демон и хранилище
 
-- [ ] **S06.** Добавить `PQFOLD_STATUS_WOULD_BLOCK` и доступные слоты окна в
-  `pqfold_info`; зафиксировать версионирование ABI и проверить полный/частично
-  свободный буфер, старых клиентов и ошибки. Источники:
-  [pqfold_v2.h:34](../include/pqfold_v2.h#L34),
-  [node_fsm.cpp:185](../src/internal/node_fsm.cpp#L185).
-- [ ] **S07.** Определить штатный безопасный импорт/экспорт идентичности
-  вместо внешнего `PQFKEY01`; проверить целостность, права, ошибки и обратную
-  совместимость/миграцию. Источники: [pqfold_v2.h:71](../include/pqfold_v2.h#L71),
-  [tunnel_selftest.c:147](../apps/pqfold_tunnel/tunnel_selftest.c#L147).
+- [x] **S06.** ABI v2 строго проверяет версию, сообщает `WOULD_BLOCK` и
+  свободные слоты. До готовности и после терминальной ошибки слоты равны нулю.
+  Полное/частичное окно, отсутствие повторного monotonic callback и версии
+  0/1/3 проверяются в [C ABI тесте](../tests/test_c_abi.c).
+- [x] **S07.** `PQFID02` использует AES-256-GCM-SIV с отдельным 32-байтным
+  wrapping key; повреждение, неверный ключ и длины отклоняются. Импорт и экспорт
+  доступны через ABI до уничтожения секретов. Legacy `PQFKEY01` принимается
+  только явной миграцией в новый файл, без перезаписи исходника. Тесты:
+  [C ABI](../tests/test_c_abi.c), [CLI](../tests/test_tunnel_store_cli.py) и
+  [тесты файлов](../apps/pqfold_tunnel/tunnel_selftest.c).
+
+  Файл состоит из `PQFID02\0` (8 байт), случайного nonce (12), шифртекста
+  `ed25519_seed || mldsa_pk || mldsa_sk` (7520) и тега (16); AAD —
+  `PQFOLD_V2_IDENTITY_EXPORT_V1`. Это не защита при компрометации wrapping
+  key, процесса или хоста. Экспорт недоступен после терминального отказа и
+  `FORK_LOCKED`.
+
+  Создайте отдельный файл из 32 случайных байт и ограничьте доступ к нему.
+  На POSIX проверяются владелец, отсутствие прав группы/остальных и `O_NOFOLLOW`;
+  на Windows оператор должен ограничить ACL средствами ОС — код их не проверяет.
+  Храните wrapping key отдельно от защищённой идентичности и резервных копий.
+  Команды:
+
+  ```text
+  pqfold_tunnel --generate-identity --key-file IDENTITY --wrap-key-file WRAPPING_KEY
+  pqfold_tunnel --migrate-identity LEGACY --key-file IDENTITY --wrap-key-file WRAPPING_KEY
+  pqfold_tunnel --print-identity --key-file IDENTITY --wrap-key-file WRAPPING_KEY
+  ```
+
+  Для обычного запуска передаются оба флага `--key-file` и `--wrap-key-file`.
+  Выводной файл создаётся исключительно новым; исходный plaintext-файл
+  остаётся на месте и требует отдельного безопасного обращения. При ошибке
+  записи неполный новый файл может остаться на диске.
 - [x] **S08.** Добавлена аренда до 64 номеров на одну запись в совместимом
   формате `PQFMST02`, блокировка отдельного `.lock` на время работы и проверка
   состояния файла при продлении. Краш процесса на четырёх фазах, конкурентный
@@ -124,15 +148,18 @@ v2.0.2-rc2 — Hardening Candidate, не production-релиз и не
   последовательный замер, а не статистический вывод о производительности.
   Источники: [store](../examples/pqfold_monotonic_store.c),
   [тесты](../tests/test_monotonic_store.c).
-- [ ] **S09.** При `POLLERR` локального TCP закрывать `s->local`, сохраняя
-  работоспособность процесса и повторное подключение; отдельно обрабатывать
-  остальные ошибки. Источник: [tunnel_core.c:649](../apps/pqfold_tunnel/tunnel_core.c#L649).
-- [ ] **S10.** Уточнить `can_send_cells` вместо безусловного резервирования
-  для 4096 байт; проверить небольшие и максимальные кадры, backpressure и
-  отсутствие busy-spin. Источник: [tunnel_core.c:615](../apps/pqfold_tunnel/tunnel_core.c#L615).
-- [ ] **S11.** Пересмотреть `listen(..., 1)` и документировать/испытать
-  поведение очереди соединений и повторного подключения.
-  Источник: [tunnel_os.c:236](../apps/pqfold_tunnel/tunnel_os.c#L236).
+- [x] **S09.** TCP poll/read/write ошибки закрывают локальный сокет; после
+  RST отправляется EOF, старый поток дренируется до EOF партнёра перед новым
+  подключением. При недоступном партнёре новое подключение ожидает завершения
+  этого обмена. RST после передачи и reconnect проверяет
+  [self-test](../apps/pqfold_tunnel/tunnel_selftest.c).
+- [x] **S10.** Свободные слоты ABI и FLOW_ACK ограничивают отправку; TCP читает
+  доступный размер, а датаграмма может ожидать в однофреймовом буфере.
+  [Self-test](../apps/pqfold_tunnel/tunnel_selftest.c) проверяет размеры,
+  очередь, ожидание poll при полном окне и передачу UDP до 4096 байт.
+- [x] **S11.** Backlog TCP listener равен 16; ОС может ограничить эффективный
+  размер очереди. [Self-test](../apps/pqfold_tunnel/tunnel_selftest.c)
+  проверяет ожидающее подключение и последовательный приём.
 - [ ] **S12.** Добавить и проверить IPv6 либо явно зафиксировать принятые
   границы поддержки v2.1. Сейчас транспорт использует `AF_INET`.
   Источник: [tunnel_os.c:211](../apps/pqfold_tunnel/tunnel_os.c#L211).
@@ -267,8 +294,6 @@ v2.0.2-rc2 — Hardening Candidate, не production-релиз и не
   коммит `1d37206`,
   [assertions self-test](../apps/pqfold_tunnel/tunnel_selftest.c#L755),
   [Windows 30/30 и Linux 20/20](audit_pack/VERIFICATION_SUMMARY.md#L36).
-- [ ] **S21.** Добавить отдельные негативный тест symlink для `O_NOFOLLOW` и
-  проверку `timeout_ms == 0` с пустым набором дескрипторов; сохранить зелёные
-  результаты на соответствующих платформах. Источники:
-  [tunnel_os.c:67](../apps/pqfold_tunnel/tunnel_os.c#L67),
-  [tunnel_os.c:193](../apps/pqfold_tunnel/tunnel_os.c#L193).
+- [x] **S21.** [Self-test](../apps/pqfold_tunnel/tunnel_selftest.c) проверяет
+  отказ POSIX symlink при чтении и эксклюзивном создании и 100 пустых poll с
+  `timeout_ms == 0` менее чем за 50 мс.

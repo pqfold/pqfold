@@ -41,10 +41,8 @@ void tunnel_wipe(void* data, size_t length)
     while (length--) *p++ = 0;
 }
 
-tunnel_key_result tunnel_read_key_file(const char* path,
-                                      uint8_t output[TUNNEL_KEY_FILE_SIZE])
+tunnel_key_result tunnel_read_private_file(const char* path, uint8_t* output, size_t length)
 {
-    static const uint8_t magic[8] = {'P', 'Q', 'F', 'K', 'E', 'Y', '0', '1'};
     tunnel_key_result result = TUNNEL_KEY_IO_ERROR;
     size_t used = 0;
     int fd = -1;
@@ -56,7 +54,7 @@ tunnel_key_result tunnel_read_key_file(const char* path,
 #endif
 
     if (!output) return TUNNEL_KEY_IO_ERROR;
-    tunnel_wipe(output, TUNNEL_KEY_FILE_SIZE);
+    tunnel_wipe(output, length);
     if (!path) return result;
 #ifdef _WIN32
     if (_sopen_s(&fd, path, _O_RDONLY | _O_BINARY, _SH_DENYWR, 0) != 0)
@@ -67,17 +65,17 @@ tunnel_key_result tunnel_read_key_file(const char* path,
     fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
     if (fd < 0) return result;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) goto cleanup;
-    if ((st.st_mode & 07177u) != 0) {
+    if (st.st_uid != geteuid() || (st.st_mode & 07177u) != 0) {
         result = TUNNEL_KEY_INSECURE_PERMISSIONS;
         goto cleanup;
     }
 #endif
-    while (used < TUNNEL_KEY_FILE_SIZE) {
+    while (used < length) {
         int count;
 #ifdef _WIN32
-        count = _read(fd, output + used, (unsigned int)(TUNNEL_KEY_FILE_SIZE - used));
+        count = _read(fd, output + used, (unsigned int)(length - used));
 #else
-        count = (int)read(fd, output + used, TUNNEL_KEY_FILE_SIZE - used);
+        count = (int)read(fd, output + used, length - used);
 #endif
         if (count < 0 && errno == EINTR) continue;
         if (count < 0) goto cleanup;
@@ -96,7 +94,7 @@ tunnel_key_result tunnel_read_key_file(const char* path,
 #endif
         if (count < 0 && errno == EINTR) continue;
         if (count < 0) goto cleanup;
-        if (count != 0 || memcmp(output, magic, sizeof(magic)) != 0) {
+        if (count != 0) {
             result = TUNNEL_KEY_INVALID_FORMAT;
             goto cleanup;
         }
@@ -110,8 +108,57 @@ cleanup:
     if (close(fd) != 0) result = TUNNEL_KEY_IO_ERROR;
 #endif
     tunnel_wipe(&extra, sizeof(extra));
-    if (result != TUNNEL_KEY_OK) tunnel_wipe(output, TUNNEL_KEY_FILE_SIZE);
+    if (result != TUNNEL_KEY_OK) tunnel_wipe(output, length);
     return result;
+}
+
+tunnel_key_result tunnel_read_key_file(const char* path, uint8_t output[TUNNEL_KEY_FILE_SIZE])
+{
+    static const uint8_t magic[8] = {'P', 'Q', 'F', 'K', 'E', 'Y', '0', '1'};
+    tunnel_key_result result = tunnel_read_private_file(path, output, TUNNEL_KEY_FILE_SIZE);
+    if (result == TUNNEL_KEY_OK && memcmp(output, magic, sizeof(magic)) != 0) {
+        tunnel_wipe(output, TUNNEL_KEY_FILE_SIZE);
+        result = TUNNEL_KEY_INVALID_FORMAT;
+    }
+    return result;
+}
+
+int tunnel_write_new_private_file(const char* path, const uint8_t* data, size_t length)
+{
+    size_t written = 0;
+    int fd = -1, ok = 0;
+    if (!path || !data) return 0;
+#ifdef _WIN32
+    if (_sopen_s(&fd, path, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY,
+                 _SH_DENYRW, _S_IREAD | _S_IWRITE) != 0) return 0;
+#else
+    fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    if (fd < 0) return 0;
+#endif
+    while (written < length) {
+        int count;
+#ifdef _WIN32
+        count = _write(fd, data + written, (unsigned int)(length - written));
+#else
+        count = (int)write(fd, data + written, length - written);
+#endif
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) break;
+        written += (size_t)count;
+    }
+    if (written == length) {
+#ifdef _WIN32
+        ok = _commit(fd) == 0;
+#else
+        ok = fsync(fd) == 0;
+#endif
+    }
+#ifdef _WIN32
+    if (_close(fd) != 0) ok = 0;
+#else
+    if (close(fd) != 0) ok = 0;
+#endif
+    return ok;
 }
 
 int tunnel_network_init(void)
@@ -237,7 +284,7 @@ tunnel_sock_t tunnel_tcp_listen(const struct sockaddr_in* address)
 {
     tunnel_sock_t sock = tunnel_bind_socket(address, SOCK_STREAM, IPPROTO_TCP);
     if (sock == TUNNEL_INVALID_SOCKET) return sock;
-    if (listen(sock, 1) != 0) {
+    if (listen(sock, 16) != 0) {
         tunnel_close_socket(sock);
         return TUNNEL_INVALID_SOCKET;
     }

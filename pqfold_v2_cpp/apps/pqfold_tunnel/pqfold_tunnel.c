@@ -7,46 +7,79 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int print_identity(const char* key_file)
+static int print_identity(const char* key_file, const char* wrap_key_file)
 {
     static const uint8_t node_id[] = "pqfold-tunnel-identity";
-    uint8_t key[TUNNEL_KEY_FILE_SIZE];
     pqfold_config config;
     pqfold_ctx* ctx = NULL;
-    pqfold_status_t status;
     int result = 1;
 
     memset(&config, 0, sizeof(config));
-    memset(key, 0, sizeof(key));
     config.struct_size = (uint32_t)sizeof(config);
     config.abi_version = PQFOLD_ABI_VERSION;
     config.node_id = node_id;
     config.node_id_len = sizeof(node_id) - 1;
     config.role = PQFOLD_ROLE_INITIATOR;
-    if (key_file) {
-        tunnel_key_result key_status = tunnel_read_key_file(key_file, key);
-        if (key_status != TUNNEL_KEY_OK) {
-            fprintf(stderr, "Cannot load key file (error %d).\n", (int)key_status);
-            goto cleanup;
-        }
-        config.ed25519_seed = key + TUNNEL_KEY_SEED_OFFSET;
-        config.mldsa_pk = key + TUNNEL_KEY_MLDSA_PK_OFFSET;
-        config.mldsa_sk = key + TUNNEL_KEY_MLDSA_SK_OFFSET;
-    }
-    status = pqfold_create(&config, &ctx);
-    tunnel_wipe(key, sizeof(key));
+    if (!tunnel_create_identity(&config, key_file, wrap_key_file, &ctx)) goto cleanup;
     tunnel_wipe(&config, sizeof(config));
-    if (status != PQFOLD_OK) {
-        fprintf(stderr, "Cannot create identity (PQ-Fold status %d).\n", (int)status);
-        goto cleanup;
-    }
     if (!tunnel_print_identity(ctx)) goto cleanup;
     result = 0;
 
 cleanup:
     pqfold_destroy(ctx);
-    tunnel_wipe(key, sizeof(key));
     tunnel_wipe(&config, sizeof(config));
+    return result;
+}
+
+static int write_identity(const char* legacy_path, const char* output_path, const char* wrap_path)
+{
+    static const uint8_t node_id[] = "pqfold-tunnel-identity";
+    uint8_t legacy[TUNNEL_KEY_FILE_SIZE], key[PQFOLD_IDENTITY_WRAP_KEY_LEN];
+    uint8_t blob[PQFOLD_IDENTITY_BLOB_LEN];
+    pqfold_config cfg;
+    pqfold_ctx* ctx = NULL;
+    pqfold_status_t status;
+    tunnel_key_result file_status;
+    size_t size = 0;
+    int result = 1;
+    memset(&cfg, 0, sizeof(cfg));
+    memset(legacy, 0, sizeof(legacy));
+    memset(key, 0, sizeof(key));
+    memset(blob, 0, sizeof(blob));
+    cfg.struct_size = (uint32_t)sizeof(cfg); cfg.abi_version = PQFOLD_ABI_VERSION;
+    cfg.node_id = node_id; cfg.node_id_len = sizeof(node_id) - 1; cfg.role = PQFOLD_ROLE_INITIATOR;
+    file_status = tunnel_read_private_file(wrap_path, key, sizeof(key));
+    if (file_status != TUNNEL_KEY_OK) {
+        fprintf(stderr, "Cannot read wrapping key (error %d).\n", (int)file_status);
+        goto cleanup;
+    }
+    if (legacy_path) {
+        file_status = tunnel_read_key_file(legacy_path, legacy);
+        if (file_status != TUNNEL_KEY_OK) {
+            fprintf(stderr, "Cannot read legacy key (error %d).\n", (int)file_status);
+            goto cleanup;
+        }
+        cfg.ed25519_seed = legacy + TUNNEL_KEY_SEED_OFFSET;
+        cfg.mldsa_pk = legacy + TUNNEL_KEY_MLDSA_PK_OFFSET;
+        cfg.mldsa_sk = legacy + TUNNEL_KEY_MLDSA_SK_OFFSET;
+    }
+    status = pqfold_create(&cfg, &ctx);
+    if (status == PQFOLD_OK) status = pqfold_export_identity(ctx, key, blob, sizeof(blob), &size);
+    if (status != PQFOLD_OK) {
+        fprintf(stderr, "Cannot export identity (PQ-Fold status %d).\n", (int)status);
+        goto cleanup;
+    }
+    if (!tunnel_write_new_private_file(output_path, blob, size)) {
+        fputs("Cannot create identity file; destination must not already exist.\n", stderr);
+        goto cleanup;
+    }
+    result = 0;
+cleanup:
+    pqfold_destroy(ctx);
+    tunnel_wipe(&cfg, sizeof(cfg));
+    tunnel_wipe(legacy, sizeof(legacy));
+    tunnel_wipe(key, sizeof(key));
+    tunnel_wipe(blob, sizeof(blob));
     return result;
 }
 
@@ -102,7 +135,8 @@ int main(int argc, char** argv)
 {
     tunnel_options opt;
     tunnel_session session;
-    int identity = 0, role_set = 0, mode_set = 0, ed_set = 0, mldsa_set = 0;
+    int identity = 0, generate_identity = 0, role_set = 0, mode_set = 0, ed_set = 0, mldsa_set = 0;
+    const char* migrate_identity = NULL;
     int store_key_set = 0, store_lease_set = 0, network_ready = 0, session_open = 0, result = 1;
     const char* error = "invalid or incomplete arguments";
     int i;
@@ -128,6 +162,10 @@ int main(int argc, char** argv)
         const char* arg = argv[i];
         if (strcmp(arg, "--print-identity") == 0 && !identity) {
             identity = 1;
+        } else if (strcmp(arg, "--generate-identity") == 0 && !generate_identity) {
+            generate_identity = 1;
+        } else if (strcmp(arg, "--migrate-identity") == 0 && !migrate_identity && i + 1 < argc) {
+            migrate_identity = argv[++i];
         } else if ((strcmp(arg, "--server") == 0 || strcmp(arg, "--client") == 0) &&
                    !role_set && i + 2 < argc) {
             const char* ip = argv[++i];
@@ -153,6 +191,8 @@ int main(int argc, char** argv)
             opt.peer_id = argv[++i];
         } else if (strcmp(arg, "--key-file") == 0 && !opt.key_file && i + 1 < argc) {
             opt.key_file = argv[++i];
+        } else if (strcmp(arg, "--wrap-key-file") == 0 && !opt.wrap_key_file && i + 1 < argc) {
+            opt.wrap_key_file = argv[++i];
         } else if (strcmp(arg, "--store") == 0 && !opt.store_path && i + 1 < argc) {
             opt.store_path = argv[++i];
         } else if (strcmp(arg, "--store-key") == 0 && !store_key_set && i + 1 < argc) {
@@ -193,15 +233,22 @@ int main(int argc, char** argv)
             goto done;
         }
     }
-    if (identity) {
+    if (identity || generate_identity || migrate_identity) {
+        if ((identity + generate_identity + (migrate_identity != NULL)) != 1) goto done;
         if (role_set || mode_set || ed_set || mldsa_set || opt.node_id || opt.peer_id ||
             opt.store_path || store_key_set || store_lease_set || opt.allow_roaming || opt.fast_start ||
             opt.chaff || opt.pacing_ms || opt.fold_interval_c0 || opt.stats_ms) goto done;
-        result = print_identity(opt.key_file);
+        if (!!opt.key_file != !!opt.wrap_key_file) goto done;
+        if (identity) result = print_identity(opt.key_file, opt.wrap_key_file);
+        else {
+            if (!opt.key_file || !opt.wrap_key_file) goto done;
+            result = write_identity(migrate_identity, opt.key_file, opt.wrap_key_file);
+        }
         error = NULL;
         goto done;
     }
     if (!role_set || !mode_set || !ed_set || !mldsa_set ||
+        (!!opt.key_file != !!opt.wrap_key_file) ||
         (!!opt.store_path != !!store_key_set)) goto done;
     if (!opt.node_id)
         opt.node_id = opt.role == PQFOLD_ROLE_INITIATOR ? "client" : "server";

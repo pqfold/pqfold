@@ -1015,6 +1015,7 @@ void pending_commit_rollback_c_abi() {
     const auto b_ed = ed25519_public_from_seed(b_seed);
     pqfold_config cfg{};
     cfg.struct_size = sizeof(cfg);
+    cfg.abi_version = PQFOLD_ABI_VERSION;
     cfg.node_id = text("A").data(); cfg.node_id_len = text("A").size();
     cfg.role = PQFOLD_ROLE_INITIATOR;
     cfg.deep_interval_epochs = 64;

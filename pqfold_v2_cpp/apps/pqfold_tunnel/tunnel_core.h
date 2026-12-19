@@ -24,6 +24,7 @@ typedef struct tunnel_options {
     const char* node_id;
     const char* peer_id;
     const char* key_file;
+    const char* wrap_key_file;
     uint8_t peer_ed_pk[PQFOLD_ED25519_PK_LEN];
     uint8_t peer_mldsa_pk[PQFOLD_MLDSA_PK_LEN];
     const char* store_path;
@@ -59,6 +60,7 @@ typedef struct tunnel_session {
     int connecting;
     int local_eof;
     int remote_eof;
+    int tcp_reset_draining;
     tunnel_frame_decoder decoder;
     uint8_t rx_buffer[TUNNEL_LOCAL_BUFFER_SIZE];
     size_t rx_offset;
@@ -66,6 +68,10 @@ typedef struct tunnel_session {
     uint8_t local_buffer[TUNNEL_LOCAL_BUFFER_SIZE];
     size_t local_offset;
     size_t local_length;
+    uint8_t tx_buffer[TUNNEL_FRAME_MAX_PAYLOAD];
+    uint16_t tx_length;
+    uint8_t tx_type;
+    int tx_pending;
     uint8_t pending_cell[PQFOLD_CELL_SIZE];
     int has_pending_cell;
     uint32_t inflight_cells;
@@ -88,6 +94,8 @@ int tunnel_session_trust_and_connect(tunnel_session* s,
     const struct sockaddr_in* peer_addr);
 int tunnel_run_selftest(void);
 int tunnel_print_identity(pqfold_ctx* ctx);
+int tunnel_create_identity(const pqfold_config* config, const char* identity_file,
+                           const char* wrap_key_file, pqfold_ctx** ctx);
 int tunnel_session_send_frame(tunnel_session* s, uint8_t type,
                               const uint8_t* payload, uint16_t len, uint64_t now_ms);
 int tunnel_session_can_send_cells(const tunnel_session* s, size_t cells);

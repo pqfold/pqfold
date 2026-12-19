@@ -5,10 +5,14 @@
 
 #include <deque>
 #include <memory>
+#include <stdexcept>
 
 namespace pqfold_v2 {
 enum class SessionMode { fast_start_1rtt, strict_wait_ack };
 enum class NodeState { init, active, fork_locked };
+struct WindowFull : std::runtime_error {
+    WindowFull() : std::runtime_error("C0 window full") {}
+};
 enum class RxStatus {
     retry, duplicate, pending, init_a, provisional, ready, ready_with_rejections,
     buffered, new_accept, replay, too_old, rejected, fork_locked
@@ -38,6 +42,7 @@ struct NodeInfo {
     std::size_t active_init_buffers, early_c0_buffered;
     double p_hat;
     bool hs_a_cached;
+    std::uint32_t tx_window_free, tx_window_max;
 };
 class NodeFsm {
 public:
@@ -53,6 +58,7 @@ public:
     void trigger_fold(std::uint64_t now_ms);
     std::uint32_t start_deep_offer(std::uint64_t now_ms);
     NodeInfo info() const;
+    const Identity* identity_for_export() const noexcept { return identity_.get(); }
     const Key32& current_rk() const;
     unsigned init_last_attempts() const;
     std::size_t init_mldsa_verify_count() const;

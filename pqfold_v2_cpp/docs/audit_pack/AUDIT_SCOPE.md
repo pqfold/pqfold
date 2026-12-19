@@ -2,9 +2,9 @@
 
 ## Snapshot boundary
 
-This inventory fingerprints the v2.1.0-dev R08 / HQC v5.1.0 snapshot of 43
+This inventory fingerprints the v2.1.0-dev ABI v2 / HQC v5.1.0 snapshot of 43
 critical source/header files: all `src/internal/*.cpp`,
-`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,352 lines.
+`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,444 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
 Windows checkout with CRLF conversion. They identify the source snapshot
 independently of changes outside the listed paths.
@@ -17,7 +17,7 @@ snapshot. The historical release tag remains a separate audit boundary.
 |---|---:|---|
 | `src/internal/aead_siv.cpp` | 722 | `b7ccbe0e2235ae888605641d4c60620a2191ed8f2918391aec8ca328f59f4b73` |
 | `src/internal/aead_siv.hpp` | 33 | `80f747a4f0e615777be7cd94365a49e935841ccd53bfc54d00eb4b22238844b7` |
-| `src/internal/c_abi.cpp` | 269 | `fcb597f7c01f7a1f31dec51142642d0e7d59ab959b1fc171f9bb61cd8c63a60a` |
+| `src/internal/c_abi.cpp` | 334 | `93859e0b99238708ace1714ffbf8e409be247c24c99572e0dfcbe21b93613f56` |
 | `src/internal/cell_framing.cpp` | 210 | `eae3c755344736e4ca6f72e85cb131f0c040c70e80ada5ad7d9cebd20aa7c1ff` |
 | `src/internal/cell_framing.hpp` | 56 | `aa98bf7c14578d2ba53eb85ab22d4fa8c087cf18e41f61b2807bc295137c2611` |
 | `src/internal/combiner.cpp` | 154 | `f061a19cc8fb1a00dddb11ab97e2767b4a54f8f0300bb1cc1991509a6fa41302` |
@@ -45,8 +45,8 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/key_schedule.hpp` | 26 | `6ccac4ba7770f187fea2126d0fe1ca27e1b927b7b5e7c02c92db27539d6ebfc0` |
 | `src/internal/nlm512.cpp` | 158 | `7640a265ee079bdd66ee1e510573e4a4093607e21aa6f7489ccc4ae8e8fc9eac` |
 | `src/internal/nlm512.hpp` | 24 | `aa961b32dcd37d7e944cb2c64396341f98e5319de9a7f976dfa517891c31f42d` |
-| `src/internal/node_fsm.cpp` | 841 | `48f7aa7045581a0ab0715c42cd4605d0fbffd425eff5b4bb779a930038360c99` |
-| `src/internal/node_fsm.hpp` | 124 | `72c775651949fb5b6d067924aaa6997d930af10c9c80e04d9ae7eb9690b63283` |
+| `src/internal/node_fsm.cpp` | 848 | `936fd1c1229943ecc813e0efe0f4bc71c000201cebd8c022004cfe9a1a4bd773` |
+| `src/internal/node_fsm.hpp` | 130 | `ae0af6c30a9fd5fd13b24413fd2fc6dad475e2439ce72e22a6a0f068b16afc32` |
 | `src/internal/os_rng.cpp` | 55 | `b129af1e7ff959d05fa1500ac44fc88d340e386a552892f935b9843379b0545a` |
 | `src/internal/os_rng.hpp` | 8 | `297ad28f7aff61fd80dc58a56a52f4e682e82c98932680bd748ebd8cd62bc264` |
 | `src/internal/pq_oqs.cpp` | 133 | `d264a8dd0e75f5accfb673ea08ffe9e0c67e4f6b6d54b0d8619829ce0d074878` |
@@ -57,7 +57,7 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/transcript.cpp` | 118 | `705366a17768160f94042ea2c72d8e16ff82aa21625afdfbf6ed6dd98be17307` |
 | `src/internal/transcript.hpp` | 30 | `14f7a3ada5f78ba72473b2cc933d162328c5e748e7b0019a5d1d3b070b5d75c1` |
 | `src/internal/wire_util.hpp` | 59 | `e9e88fd4523dfb6d25c48308f293aa1a2aaa7f751513d9dad60a3d862881d3f2` |
-| `include/pqfold_v2.h` | 137 | `883308637d0f645f66d879cdd99d0836ba9529f7def177b6ee3ec6e72c8f6a46` |
+| `include/pqfold_v2.h` | 151 | `65a7cc3fd4835495980866e49e4f07465e3cd39c82bb980bd9bbace85e5945d2` |
 
 ## Dependency and ABI boundary
 
@@ -72,12 +72,13 @@ The Docker verification build pins and checks the liboqs source archive.
 The Monocypher identity remains the provenance recorded in
 `GATE3_REPORT.md`; confirm its exact vendored tree hash before release.
 
-The public ABI surface is intended to contain exactly these ten C functions:
+The public ABI surface is intended to contain exactly these twelve C functions:
 `pqfold_create`, `pqfold_destroy`, `pqfold_get_identity`,
 `pqfold_trust_peer`, `pqfold_connect`, `pqfold_send`, `pqfold_recv`,
-`pqfold_rx_cell`, `pqfold_tx_cell`, and `pqfold_get_info`. Runtime symbol
+`pqfold_rx_cell`, `pqfold_tx_cell`, `pqfold_get_info`,
+`pqfold_export_identity`, and `pqfold_import_identity`. Runtime symbol
 verification is recorded separately in `VERIFICATION_SUMMARY.md`.
-`PQFOLD_ABI_VERSION` is 1. NLM-512 is opt-in via
+`PQFOLD_ABI_VERSION` is 2. NLM-512 is opt-in via
 `PQFOLD_FLAG_ENABLE_NLM512_EXPERIMENTAL` and is disabled by default.
 The verification configuration disables OpenSSL in liboqs; do not infer
 side-channel properties from that configuration choice.

@@ -96,7 +96,8 @@ else()
     # AES-NI/PCLMUL intrinsics use per-function target attributes in aead_siv.cpp.
 endif()
 set(PQFOLD_EXPORTS pqfold_create pqfold_destroy pqfold_get_identity pqfold_trust_peer
-    pqfold_connect pqfold_send pqfold_recv pqfold_rx_cell pqfold_tx_cell pqfold_get_info)
+    pqfold_connect pqfold_send pqfold_recv pqfold_rx_cell pqfold_tx_cell pqfold_get_info
+    pqfold_export_identity pqfold_import_identity)
 if(APPLE)
     foreach(symbol IN LISTS PQFOLD_EXPORTS)
         target_link_options(pqfold_v2 PRIVATE "LINKER:-exported_symbol,_${symbol}")
@@ -193,8 +194,14 @@ if(PQFOLD_BUILD_TUNNEL)
     if(BUILD_TESTING)
         add_test(NAME tunnel_self_test COMMAND pqfold_tunnel --self-test)
         set_tests_properties(tunnel_self_test PROPERTIES TIMEOUT 30)
+        if(WIN32)
+            set(PQFOLD_TEST_OQS "${PQFOLD_OQS_DLL}")
+        else()
+            set(PQFOLD_TEST_OQS "${PQFOLD_OQS_LIBRARY}")
+        endif()
         add_test(NAME tunnel_store_lease_cli COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tunnel_store_cli.py" "$<TARGET_FILE:pqfold_tunnel>")
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tunnel_store_cli.py" "$<TARGET_FILE:pqfold_tunnel>"
+            "${PQFOLD_TEST_OQS}")
     endif()
 endif()
 
@@ -302,7 +309,8 @@ pqfold_copy_oqs(test_c_abi)
 
 add_executable(test_c_abi_shared tests/test_c_abi.c)
 set_target_properties(test_c_abi_shared PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
-target_link_libraries(test_c_abi_shared PRIVATE pqfold_v2)
+target_compile_definitions(test_c_abi_shared PRIVATE PQFOLD_SHARED_TEST)
+target_link_libraries(test_c_abi_shared PRIVATE pqfold_v2 ${CMAKE_DL_LIBS})
 if(MSVC)
     target_compile_options(test_c_abi_shared PRIVATE /W4 /TC)
 else()

@@ -232,15 +232,17 @@ void NodeFsm::prepare(Bytes addr, std::uint64_t now) {
 }
 void NodeFsm::send(Bytes data, std::uint64_t now) {
     if (state_ == NodeState::fork_locked) throw std::runtime_error("session is fork locked");
+    const auto count = data.size() / 452 + (data.size() % 452 != 0);
+    if (epoch_ && (count > kC0WindowMax || epoch_->unacked.size() > kC0WindowMax - count))
+        throw WindowFull();
     now = clock_now(now);
     expire(now);
     if (!epoch_ || (state_ != NodeState::active &&
         (config_.role != Role::initiator || config_.mode != SessionMode::fast_start_1rtt)))
         throw std::runtime_error("session not ready");
     if (deep_->deep_overdue()) throw std::runtime_error("DeepKEM overdue");
-    const auto count = data.size() / 452 + (data.size() % 452 != 0);
     if (count > kC0WindowMax || epoch_->unacked.size() > kC0WindowMax - count)
-        throw std::runtime_error("C0 window full");
+        throw WindowFull();
     if (count > std::numeric_limits<std::uint64_t>::max() - epoch_->tx_seq ||
         epoch_->nonce > kMaxEpochCells || count > kMaxEpochCells - epoch_->nonce)
         throw std::overflow_error("C0 sequence or nonce exhausted");
@@ -782,11 +784,16 @@ std::optional<Cell576> NodeFsm::tx_cell(std::uint64_t now) {
     return {};
 }
 NodeInfo NodeFsm::info() const {
+    const bool can_send = epoch_ && (state_ == NodeState::active ||
+        (state_ == NodeState::init && config_.role == Role::initiator &&
+         config_.mode == SessionMode::fast_start_1rtt));
     return {state_, epoch_ ? epoch_->generation : 0, epoch_ ? epoch_->tx_seq : 0,
             epoch_ ? epoch_->rx->contiguous() : 0, deep_ && deep_->deep_overdue(),
             init_ ? init_->active_fec() : 0, early_.size(),
             epoch_ ? epoch_->fec.loss.p_hat() : (init_ ? init_->p_hat() : 0),
-            init_ && init_->hs_a_cached()};
+            init_ && init_->hs_a_cached(),
+            can_send ? static_cast<std::uint32_t>(kC0WindowMax - epoch_->unacked.size()) : 0u,
+            can_send ? static_cast<std::uint32_t>(kC0WindowMax) : 0u};
 }
 const Key32& NodeFsm::current_rk() const {
     if (!epoch_) throw std::runtime_error("epoch not available");

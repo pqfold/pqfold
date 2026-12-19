@@ -35,6 +35,35 @@ static void address_token(const struct sockaddr_in* address, uint8_t token[6])
     memcpy(token + 4, &address->sin_port, 2);
 }
 
+int tunnel_create_identity(const pqfold_config* config, const char* identity_file,
+                           const char* wrap_key_file, pqfold_ctx** ctx)
+{
+    uint8_t key[PQFOLD_IDENTITY_WRAP_KEY_LEN], blob[PQFOLD_IDENTITY_BLOB_LEN];
+    pqfold_status_t status;
+    tunnel_key_result result;
+    int ok = 0;
+    memset(key, 0, sizeof(key));
+    memset(blob, 0, sizeof(blob));
+    if (!identity_file && !wrap_key_file) return pq_ok("create", pqfold_create(config, ctx));
+    if (!identity_file || !wrap_key_file) return fail("identity and wrapping key files must be specified together");
+    result = tunnel_read_private_file(wrap_key_file, key, sizeof(key));
+    if (result != TUNNEL_KEY_OK) {
+        fprintf(stderr, "pqfold_tunnel: wrapping key file error %d\n", (int)result);
+        goto cleanup;
+    }
+    result = tunnel_read_private_file(identity_file, blob, sizeof(blob));
+    if (result != TUNNEL_KEY_OK) {
+        fprintf(stderr, "pqfold_tunnel: identity file error %d\n", (int)result);
+        goto cleanup;
+    }
+    status = pqfold_import_identity(config, key, blob, sizeof(blob), ctx);
+    ok = pq_ok("import identity", status);
+cleanup:
+    tunnel_wipe(key, sizeof(key));
+    tunnel_wipe(blob, sizeof(blob));
+    return ok;
+}
+
 int tunnel_print_identity(pqfold_ctx* ctx)
 {
     static const char digits[] = "0123456789abcdef";
@@ -101,14 +130,11 @@ int tunnel_session_trust_and_connect(tunnel_session* s,
 
 int tunnel_session_open(tunnel_session* s, const tunnel_options* opt)
 {
-    uint8_t key[TUNNEL_KEY_FILE_SIZE];
     pqfold_config config;
-    pqfold_status_t status;
     if (!s || !opt) return fail("invalid session options");
     memset(s, 0, sizeof(*s));
     s->transport = s->listener = s->local = TUNNEL_INVALID_SOCKET;
     s->tun_fd = -1;
-    memset(key, 0, sizeof(key));
     memset(&config, 0, sizeof(config));
     s->opt = *opt;
     if (!opt->node_id || !opt->peer_id ||
@@ -140,21 +166,9 @@ int tunnel_session_open(tunnel_session* s, const tunnel_options* opt)
     if (opt->chaff) config.flags |= PQFOLD_FLAG_CHAFF_ENABLE;
     config.pacing_ms = opt->pacing_ms;
     config.fold_interval_c0 = opt->fold_interval_c0;
-    if (opt->key_file) {
-        tunnel_key_result result = tunnel_read_key_file(opt->key_file, key);
-        if (result != TUNNEL_KEY_OK) {
-            fprintf(stderr, "pqfold_tunnel: key file error %d\n", (int)result);
-            goto failed;
-        }
-        config.ed25519_seed = key + TUNNEL_KEY_SEED_OFFSET;
-        config.mldsa_pk = key + TUNNEL_KEY_MLDSA_PK_OFFSET;
-        config.mldsa_sk = key + TUNNEL_KEY_MLDSA_SK_OFFSET;
-    }
-    status = pqfold_create(&config, &s->ctx);
-    tunnel_wipe(key, sizeof(key));
+    if (!tunnel_create_identity(&config, opt->key_file, opt->wrap_key_file, &s->ctx)) goto failed;
     tunnel_wipe(&config, sizeof(config));
-    if (!pq_ok("create", status) ||
-        (!opt->quiet_identity && !tunnel_print_identity(s->ctx))) goto failed;
+    if (!opt->quiet_identity && !tunnel_print_identity(s->ctx)) goto failed;
     s->transport = tunnel_udp_bind(&opt->bind_addr);
     if (s->transport == TUNNEL_INVALID_SOCKET) {
         fail("cannot bind UDP transport");
@@ -209,7 +223,6 @@ int tunnel_session_open(tunnel_session* s, const tunnel_options* opt)
     tunnel_frame_reset(&s->decoder);
     return 1;
 failed:
-    tunnel_wipe(key, sizeof(key));
     tunnel_wipe(&config, sizeof(config));
     tunnel_session_close(s);
     return 0;
@@ -217,8 +230,11 @@ failed:
 
 int tunnel_session_can_send_cells(const tunnel_session* s, size_t cells)
 {
-    return s && s->inflight_cells <= TUNNEL_FLOW_WINDOW_CELLS &&
-           cells <= TUNNEL_FLOW_WINDOW_CELLS - s->inflight_cells;
+    pqfold_info info;
+    if (!s || !s->ctx || !pq_ok("get state", pqfold_get_info(s->ctx, &info))) return 0;
+    return s->inflight_cells <= TUNNEL_FLOW_WINDOW_CELLS &&
+           cells <= TUNNEL_FLOW_WINDOW_CELLS - s->inflight_cells &&
+           cells <= info.tx_window_free;
 }
 
 int tunnel_session_send_frame(tunnel_session* s, uint8_t type,
@@ -238,6 +254,7 @@ int tunnel_session_send_frame(tunnel_session* s, uint8_t type,
     if (len) memcpy(frame + TUNNEL_FRAME_HEADER_SIZE, payload, len);
     status = pqfold_send(s->ctx, frame, TUNNEL_FRAME_HEADER_SIZE + (size_t)len, now_ms);
     tunnel_wipe(frame, sizeof(frame));
+    if (status == PQFOLD_STATUS_WOULD_BLOCK) return 2;
     if (!pq_ok("send frame", status)) return 0;
     if (type != TUNNEL_FRAME_FLOW_ACK) {
         s->inflight_cells += (uint32_t)cells;
@@ -273,12 +290,14 @@ static int send_flow_ack(tunnel_session* s, uint64_t now)
 {
     uint8_t bytes[4];
     uint32_t credit = s->ack_credit_cells;
+    int result;
     if (!credit || (credit < 4 && now - s->ack_pending_since < 25)) return 1;
     bytes[0] = (uint8_t)(credit >> 24);
     bytes[1] = (uint8_t)(credit >> 16);
     bytes[2] = (uint8_t)(credit >> 8);
     bytes[3] = (uint8_t)credit;
-    if (!tunnel_session_send_frame(s, TUNNEL_FRAME_FLOW_ACK, bytes, 4, now)) return 0;
+    result = tunnel_session_send_frame(s, TUNNEL_FRAME_FLOW_ACK, bytes, 4, now);
+    if (result != 1) return result == 2;
     ++s->flow_acks_tx;
     s->ack_credit_cells = 0;
     return 1;
@@ -288,6 +307,42 @@ static int is_tcp(const tunnel_session* s)
 {
     return s->opt.mode == TUNNEL_MODE_TCP_LISTEN ||
            s->opt.mode == TUNNEL_MODE_TCP_CONNECT;
+}
+
+static void reset_tcp(tunnel_session* s)
+{
+    const int eof_sent = s->local_eof;
+    tunnel_close_socket(s->local);
+    s->local = TUNNEL_INVALID_SOCKET;
+    s->connecting = 0;
+    tunnel_wipe(s->local_buffer, sizeof(s->local_buffer));
+    s->local_offset = s->local_length = 0;
+    tunnel_wipe(s->tx_buffer, sizeof(s->tx_buffer));
+    s->tx_pending = 0;
+    s->tcp_reset_draining = 1;
+    if (!eof_sent) {
+        s->tx_type = TUNNEL_FRAME_TCP_EOF;
+        s->tx_length = 0;
+        s->tx_pending = 1;
+    } else if (s->remote_eof) {
+        s->local_eof = s->remote_eof = s->tcp_reset_draining = 0;
+    }
+}
+
+static int send_pending(tunnel_session* s, uint64_t now)
+{
+    int result;
+    if (!s->tx_pending) return 1;
+    if (!tunnel_session_can_send_cells(s, tunnel_frame_cells(s->tx_length))) return 1;
+    result = tunnel_session_send_frame(s, s->tx_type, s->tx_buffer, s->tx_length, now);
+    if (result == 0) return 0;
+    if (result == 2) return 1;
+    if (s->tx_type == TUNNEL_FRAME_TCP_EOF) s->local_eof = 1;
+    tunnel_wipe(s->tx_buffer, sizeof(s->tx_buffer));
+    s->tx_pending = 0;
+    if (s->tcp_reset_draining && s->local_eof && s->remote_eof)
+        s->local_eof = s->remote_eof = s->tcp_reset_draining = 0;
+    return 1;
 }
 
 static int local_output_pending(const tunnel_session* s)
@@ -313,8 +368,11 @@ static int finish_tcp_connection(tunnel_session* s)
     int error = 0;
     tunnel_socklen_t length = (tunnel_socklen_t)sizeof(error);
     if (!s->connecting) return 1;
-    if (getsockopt(s->local, SOL_SOCKET, SO_ERROR, (char*)&error, &length) != 0 || error != 0)
-        return fail("local TCP connection failed");
+    if (getsockopt(s->local, SOL_SOCKET, SO_ERROR, (char*)&error, &length) != 0 || error != 0) {
+        fprintf(stderr, "pqfold_tunnel: local TCP connection failed; closing connection\n");
+        reset_tcp(s);
+        return 1;
+    }
     s->connecting = 0;
     return 1;
 }
@@ -325,7 +383,11 @@ static int flush_tcp(tunnel_session* s)
         int sent = (int)send(s->local, (const char*)s->local_buffer + s->local_offset,
                              (int)(s->local_length - s->local_offset), 0);
         if (sent < 0 && tunnel_would_block()) return 1;
-        if (sent <= 0) return fail("local TCP write failed");
+        if (sent <= 0) {
+            fprintf(stderr, "pqfold_tunnel: local TCP write failed; closing connection\n");
+            reset_tcp(s);
+            return 1;
+        }
         s->local_offset += (size_t)sent;
     }
     if (s->local_offset == s->local_length) {
@@ -363,6 +425,14 @@ static int deliver_frame(tunnel_session* s, uint64_t now)
     if (type == TUNNEL_FRAME_TCP_DATA || type == TUNNEL_FRAME_TCP_EOF) {
         size_t remaining;
         if (!is_tcp(s)) return fail("unexpected TCP frame");
+        if (s->tcp_reset_draining) {
+            if (type == TUNNEL_FRAME_TCP_EOF) {
+                s->remote_eof = 1;
+                if (s->local_eof && !s->tx_pending)
+                    s->local_eof = s->remote_eof = s->tcp_reset_draining = 0;
+            }
+            goto credit;
+        }
         if (!start_tcp_connection(s)) return 0;
         if (s->remote_eof) return fail("TCP frame after EOF");
         if (type == TUNNEL_FRAME_TCP_EOF) {
@@ -406,6 +476,7 @@ static int deliver_frame(tunnel_session* s, uint64_t now)
     } else {
         return fail("unexpected frame type");
     }
+credit:
     if (!s->ack_credit_cells) s->ack_pending_since = now;
     if (cells > UINT32_MAX - s->ack_credit_cells) return fail("flow acknowledgement overflow");
     s->ack_credit_cells += (uint32_t)cells;
@@ -517,12 +588,26 @@ static int read_local(tunnel_session* s, uint64_t now)
     int amount;
     uint8_t type;
     if (is_tcp(s)) {
-        amount = (int)recv(s->local, (char*)buffer, TUNNEL_FRAME_MAX_PAYLOAD, 0);
+        pqfold_info info;
+        size_t available, capacity;
+        if (!pq_ok("get state", pqfold_get_info(s->ctx, &info))) return 0;
+        available = TUNNEL_FLOW_WINDOW_CELLS - s->inflight_cells;
+        if (available > info.tx_window_free) available = info.tx_window_free;
+        if (!available) return 1;
+        capacity = available * 452u - TUNNEL_FRAME_HEADER_SIZE;
+        if (capacity > TUNNEL_FRAME_MAX_PAYLOAD) capacity = TUNNEL_FRAME_MAX_PAYLOAD;
+        amount = (int)recv(s->local, (char*)buffer, (int)capacity, 0);
         if (amount < 0 && tunnel_would_block()) return 1;
-        if (amount < 0) return fail("local TCP receive failed");
+        if (amount < 0) {
+            fprintf(stderr, "pqfold_tunnel: local TCP receive failed; closing connection\n");
+            reset_tcp(s);
+            return 1;
+        }
         if (amount == 0) {
-            s->local_eof = 1;
-            if (!tunnel_session_send_frame(s, TUNNEL_FRAME_TCP_EOF, NULL, 0, now)) return 0;
+            s->tx_type = TUNNEL_FRAME_TCP_EOF;
+            s->tx_length = 0;
+            s->tx_pending = 1;
+            if (!send_pending(s, now)) return 0;
             maybe_close_tcp(s);
             return 1;
         }
@@ -557,12 +642,12 @@ static int read_local(tunnel_session* s, uint64_t now)
 #endif
     }
     if (amount > (int)TUNNEL_FRAME_MAX_PAYLOAD) return fail("local datagram exceeds 4096 bytes");
-    if (!tunnel_session_send_frame(s, type, buffer, (uint16_t)amount, now)) {
-        tunnel_wipe(buffer, sizeof(buffer));
-        return 0;
-    }
+    memcpy(s->tx_buffer, buffer, (size_t)amount);
+    s->tx_length = (uint16_t)amount;
+    s->tx_type = type;
+    s->tx_pending = 1;
     tunnel_wipe(buffer, sizeof(buffer));
-    return 1;
+    return send_pending(s, now);
 }
 
 static int write_stats(tunnel_session* s, const pqfold_info* info, uint64_t now)
@@ -595,7 +680,7 @@ int tunnel_session_step(tunnel_session* s, int poll_timeout_ms)
     if (!pq_ok("get state", pqfold_get_info(s->ctx, &info))) return 0;
     if (info.state == PQFOLD_STATE_FORK_LOCKED) return fail("session is FORK_LOCKED");
     if (info.state == PQFOLD_STATE_ACTIVE) {
-        if (!drain_frames(s, now) || !send_flow_ack(s, now)) return 0;
+        if (!drain_frames(s, now) || !send_flow_ack(s, now) || !send_pending(s, now)) return 0;
     }
     if (!tunnel_session_pump_tx_udp(s, now) || !write_stats(s, &info, now)) return 0;
     memset(fds, 0, sizeof(fds));
@@ -603,28 +688,32 @@ int tunnel_session_step(tunnel_session* s, int poll_timeout_ms)
     fds[transport_index].fd = s->transport;
     fds[transport_index].events = POLLIN;
     if (s->has_pending_cell) fds[transport_index].events |= POLLOUT;
-    if (s->listener != TUNNEL_INVALID_SOCKET && s->local == TUNNEL_INVALID_SOCKET &&
+    if (s->listener != TUNNEL_INVALID_SOCKET && s->local == TUNNEL_INVALID_SOCKET && !s->tcp_reset_draining &&
         info.state == PQFOLD_STATE_ACTIVE) {
         listener_index = count++;
         fds[listener_index].fd = s->listener;
         fds[listener_index].events = POLLIN;
     }
     if (s->local != TUNNEL_INVALID_SOCKET) {
-        local_index = count++;
-        fds[local_index].fd = s->local;
-        if (s->connecting || s->local_length) fds[local_index].events |= POLLOUT;
-        if (info.state == PQFOLD_STATE_ACTIVE && !s->connecting && !s->local_eof &&
-            !local_output_pending(s) && tunnel_session_can_send_cells(s, tunnel_frame_cells(4096)))
-            fds[local_index].events |= POLLIN;
+        short events = 0;
+        if (s->connecting || s->local_length) events |= POLLOUT;
+        if (info.state == PQFOLD_STATE_ACTIVE && !s->connecting && !s->local_eof && !s->tx_pending &&
+            !local_output_pending(s) && tunnel_session_can_send_cells(s, 1))
+            events |= POLLIN;
         if (s->decoder.ready && !is_tcp(s) && s->local_peer_set)
-            fds[local_index].events |= POLLOUT;
+            events |= POLLOUT;
+        if (events) {
+            local_index = count++;
+            fds[local_index].fd = s->local;
+            fds[local_index].events = events;
+        }
     }
 #ifndef _WIN32
     if (s->tun_fd >= 0) {
         local_index = count++;
         fds[local_index].fd = s->tun_fd;
-        if (info.state == PQFOLD_STATE_ACTIVE && !local_output_pending(s) &&
-            tunnel_session_can_send_cells(s, tunnel_frame_cells(4096)))
+        if (info.state == PQFOLD_STATE_ACTIVE && !s->tx_pending && !local_output_pending(s) &&
+            tunnel_session_can_send_cells(s, 1))
             fds[local_index].events |= POLLIN;
         if (s->decoder.ready) fds[local_index].events |= POLLOUT;
     }
@@ -648,26 +737,40 @@ int tunnel_session_step(tunnel_session* s, int poll_timeout_ms)
     }
     if (local_index != (size_t)-1) {
         short events = fds[local_index].revents;
-        if (events & (POLLERR | POLLNVAL)) return fail("local poll error");
+        if (events & (POLLERR | POLLNVAL)) {
+            if (!is_tcp(s)) return fail("local poll error");
+            fprintf(stderr, "pqfold_tunnel: local TCP poll error; closing connection\n");
+            reset_tcp(s);
+            events = 0;
+        }
+        if (is_tcp(s) && (events & POLLHUP) && s->local != TUNNEL_INVALID_SOCKET) {
+            int error = 0;
+            tunnel_socklen_t length = (tunnel_socklen_t)sizeof(error);
+            if (getsockopt(s->local, SOL_SOCKET, SO_ERROR, (char*)&error, &length) != 0 || error != 0) {
+                fprintf(stderr, "pqfold_tunnel: local TCP hangup with error; closing connection\n");
+                reset_tcp(s);
+                events = 0;
+            }
+        }
         if (is_tcp(s) && (events & POLLOUT)) {
             if (!finish_tcp_connection(s) || !flush_tcp(s)) return 0;
             maybe_close_tcp(s);
         }
         if ((fds[local_index].events & POLLIN) && (events & (POLLIN | POLLHUP)) &&
             s->local != TUNNEL_INVALID_SOCKET && !local_output_pending(s) &&
-            tunnel_session_can_send_cells(s, tunnel_frame_cells(4096)) &&
+            !s->tx_pending && tunnel_session_can_send_cells(s, 1) &&
             (!is_tcp(s) || (!s->connecting && !s->local_eof))) {
             if (!read_local(s, now)) return 0;
         }
 #ifndef _WIN32
         if (s->tun_fd >= 0 && (events & POLLIN) && !local_output_pending(s) &&
-            tunnel_session_can_send_cells(s, tunnel_frame_cells(4096)) &&
+            !s->tx_pending && tunnel_session_can_send_cells(s, 1) &&
             !read_local(s, now)) return 0;
 #endif
     }
     if (!pq_ok("get state", pqfold_get_info(s->ctx, &info))) return 0;
     if (info.state == PQFOLD_STATE_ACTIVE &&
-        (!drain_frames(s, now) || !send_flow_ack(s, now))) return 0;
+        (!drain_frames(s, now) || !send_flow_ack(s, now) || !send_pending(s, now))) return 0;
     return tunnel_session_pump_tx_udp(s, now);
 }
 

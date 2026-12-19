@@ -29,7 +29,9 @@ extern "C" {
 #define PQFOLD_ED25519_PK_LEN 32
 #define PQFOLD_MLDSA_PK_LEN 2592
 #define PQFOLD_MLDSA_SK_LEN 4896
-#define PQFOLD_ABI_VERSION 1u
+#define PQFOLD_ABI_VERSION 2u
+#define PQFOLD_IDENTITY_WRAP_KEY_LEN 32u
+#define PQFOLD_IDENTITY_BLOB_LEN (8u + 12u + PQFOLD_ED25519_SEED_LEN + PQFOLD_MLDSA_PK_LEN + PQFOLD_MLDSA_SK_LEN + 16u)
 
 typedef enum pqfold_status_t {
     PQFOLD_OK = 0,
@@ -45,7 +47,9 @@ typedef enum pqfold_status_t {
     PQFOLD_STATUS_DEEP_OVERDUE,
     PQFOLD_STATUS_INVALID_ARG,
     PQFOLD_STATUS_BUFFER_TOO_SMALL,
-    PQFOLD_STATUS_INTERNAL_ERROR
+    PQFOLD_STATUS_INTERNAL_ERROR,
+    PQFOLD_STATUS_ABI_MISMATCH,
+    PQFOLD_STATUS_WOULD_BLOCK
 } pqfold_status_t;
 
 typedef enum pqfold_state_t {
@@ -101,12 +105,14 @@ typedef struct pqfold_info {
     size_t active_init_buffers;
     size_t early_c0_buffered;
     double p_hat;
+    uint32_t tx_window_free;
+    uint32_t tx_window_max;
 } pqfold_info;
 
 typedef struct pqfold_ctx pqfold_ctx;
 
 /* Zero-initialize the config, then set struct_size to sizeof(pqfold_config).
-   ABI version 0 or PQFOLD_ABI_VERSION selects the current ABI. A zero-initialized
+   Set abi_version to PQFOLD_ABI_VERSION. A zero-initialized
    policy selects STRICT_WAIT_ACK and default policy values. Roaming is disabled
    by default; pacing_ms is zero for no pacing and may be set up to 10000.
    Supplied ML-DSA secret and public keys must be provided together. */
@@ -114,6 +120,14 @@ PQFOLD_API pqfold_status_t pqfold_create(const pqfold_config* cfg, pqfold_ctx** 
 PQFOLD_API void pqfold_destroy(pqfold_ctx* ctx);
 PQFOLD_API pqfold_status_t pqfold_get_identity(const pqfold_ctx* ctx, uint8_t out_ed25519_pk[PQFOLD_ED25519_PK_LEN],
                                     uint8_t out_mldsa_pk[PQFOLD_MLDSA_PK_LEN]);
+/* Export is available while identity secrets remain in the context or live session.
+   The wrapping key must be supplied by the caller and protected separately. */
+PQFOLD_API pqfold_status_t pqfold_export_identity(const pqfold_ctx* ctx,
+    const uint8_t wrapping_key[PQFOLD_IDENTITY_WRAP_KEY_LEN], uint8_t* out, size_t out_cap, size_t* out_len);
+/* cfg must not specify ed25519_seed, mldsa_sk or mldsa_pk. */
+PQFOLD_API pqfold_status_t pqfold_import_identity(const pqfold_config* cfg,
+    const uint8_t wrapping_key[PQFOLD_IDENTITY_WRAP_KEY_LEN], const uint8_t* blob, size_t blob_len,
+    pqfold_ctx** out_ctx);
 PQFOLD_API pqfold_status_t pqfold_trust_peer(pqfold_ctx* ctx, const uint8_t* peer_id, size_t peer_id_len,
                                    const uint8_t peer_ed25519_pk[PQFOLD_ED25519_PK_LEN],
                                    const uint8_t peer_mldsa_pk[PQFOLD_MLDSA_PK_LEN]);

@@ -39,6 +39,8 @@ typedef enum tunnel_key_result {
 void tunnel_wipe(void* data, size_t length);
 tunnel_key_result tunnel_read_key_file(const char* path,
                                       uint8_t output[TUNNEL_KEY_FILE_SIZE]);
+tunnel_key_result tunnel_read_private_file(const char* path, uint8_t* output, size_t length);
+int tunnel_write_new_private_file(const char* path, const uint8_t* data, size_t length);
 
 int tunnel_network_init(void);
 void tunnel_network_cleanup(void);
