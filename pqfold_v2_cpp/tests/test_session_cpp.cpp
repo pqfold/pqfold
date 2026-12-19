@@ -1667,4 +1667,5 @@ int main() {
         periodic_loss_phase_matrix();
     }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+    return 0;
 }
