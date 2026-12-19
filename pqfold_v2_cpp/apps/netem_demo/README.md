@@ -106,6 +106,15 @@ each loss level: p50/p95 246.17/246.53 ms at 0% and 6522.51/8892.82 ms at
 30%. The historical
 [Iter 3 summary](results/iter3-28800bf.summary.json) remains separate.
 
+At 40% loss, the nine `openssl_pqquic` failures have four distinct runtime
+failures confirmed in `arena-v21-827a77f.jsonl`: four QUIC channel failures
+at `quic_channel.c:2713` with
+`INTERNAL_ERROR "internal error (txp generate)"`, four shutdown failures at
+`quic_impl.c:2001/3037`, and one
+`dgram_recvmmsg: Connection refused` arriving after server shutdown. These
+are complete-system transport failures, not failures of `pqquic_bench.c`
+certificate or PQ-hybrid negotiation.
+
 ### Isolated PMTU check
 
 Build the image from the repository root and run the test in an isolated

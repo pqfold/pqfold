@@ -53,9 +53,10 @@ points outside the standalone tree; supply this option explicitly.
 
 | Check | Recorded result and boundary |
 |---|---|
-| Windows x64 MSVC Release | 28/28 CTests; 10 DLL exports; changed C++ files passed `clang-cl /W4 /WX /Zs`. |
-| Linux x86_64 Docker verify | 28/28 CTests; exactly 10 dynamic exports. |
-| Linux ARM64 QEMU `-cpu max` | Hardware ARM AES/POLYVAL path, five other tests, shared C ABI, and 10 exports passed; not all tests (historical snapshot; predates minor source changes). |
+| Current Windows x64 MSVC Release | 37/37 CTests; exactly 13 DLL exports; changed C++/test files pass `clang-cl /std:c++20 /EHsc /W4 /WX /Zs /DPQFOLD_BUILDING_DLL`. |
+| Current Linux x86_64 Docker verify | 37/37 CTests; exactly 13 dynamic exports. |
+| Current Linux ARM64 QEMU `-cpu max` | Fast target 8/8; AEAD reports `(ARMv8 hardware)`; exactly 13 exports. The earlier full matrix attempt passed 28/37. QEMU is not physical ARM64 silicon. |
+| Historical snapshots | `v2.0.2-rc2`/`28800bf`: Windows and Linux 28/28 CTests, 10 exports; older P4D snapshot: Windows/Linux 27/27 and 10 exports. These remain attributed to their original cores. |
 | ProVerif 2.05 | 21 reachable, 25 security queries proven, 0 unproved under the modeled assumptions. |
 | TIMECOP / libFuzzer | Project history reports TIMECOP 6/6, zero errors and libFuzzer runs. Raw P4A logs are absent from this pack. |
 | PractRand 0.96 | 64 GiB, 0 FAIL or suspicious, 2 unusual findings. |

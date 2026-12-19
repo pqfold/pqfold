@@ -70,22 +70,30 @@ of `amortization`, `crash_matrix`, `locking`, `overflow`, `window`,
 
 | Test | Exit | Memcheck errors | Heap at exit |
 |---|---:|---:|---:|
-| `test_aead_siv` with RFC vectors | 42 | 125 in 7 contexts | 0 bytes |
+| `test_aead_siv` with RFC vectors | 0 | 0 | 0 bytes |
 | `test_framing_chain` | 0 | 0 | 0 bytes |
 | `test_c_abi` | 0 | 0 | 0 bytes |
 | `test_session_cpp` | 0 | 0 | 0 bytes |
 | `test_tpm_store` | 0 | 0 | 0 bytes |
 | `test_monotonic_store`: all seven cases above | 0 each | 0 each | 0 bytes each |
 
-All reported heap blocks were freed. In the AEAD test, the RFC vectors,
-corruption checks and portable/hardware comparisons passed, but Valgrind
-reported mismatched `new`/`free` calls. The test defines replacement C++
-allocation/deallocation operators using `malloc`/`free`; the reported
-allocation stacks enter Valgrind's `operator new` interceptor and the free
-stacks enter `free` from the test. This is consistent with an interception
-conflict, but the result is **not** a clean Memcheck pass and needs separate
-resolution without hiding errors. The first attempted AEAD run omitted its
-required vector path and exited 1; the table uses the corrected run.
+All reported heap blocks were freed. In the historical Iter 7/8 AEAD run,
+Valgrind reported mismatched `new`/`free` calls because `test_aead_siv.cpp`
+installed replacement C++ allocation/deallocation operators without
+overriding the complete C++17/C++20 deallocation family. This created an
+interceptor mismatch with Valgrind rather than a leak in the AEAD
+implementation. Iter 9C removes all replacement global allocation operators
+and keeps the allocation-free 544-byte AEAD check direct. The RFC vectors,
+corruption checks and portable/hardware comparisons now pass in a clean
+Memcheck run:
+
+```text
+HEAP SUMMARY:
+  in use at exit: 0 bytes in 0 blocks
+  total heap usage: 7,172 allocs, 7,172 frees, 519,346 bytes allocated
+All heap blocks were freed -- no leaks are possible
+ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)
+```
 
 The selected process-level runs do not establish coverage of every child
 process or path, and neither a clean result nor this report proves

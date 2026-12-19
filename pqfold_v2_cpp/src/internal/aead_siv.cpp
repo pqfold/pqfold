@@ -480,23 +480,56 @@ void crypt(const Aes& aes,const Block& tag,
 
 namespace detail {
 
+inline std::uint8_t value_barrier_u8(std::uint8_t value) {
+#if defined(__GNUC__) || defined(__clang__)
+    __asm__ volatile("" : "+r"(value));
+    return value;
+#else
+    volatile std::uint8_t barrier = value;
+    return barrier;
+#endif
+}
+
+inline std::uint64_t value_barrier_u64(std::uint64_t value) {
+#if defined(__GNUC__) || defined(__clang__)
+    __asm__ volatile("" : "+r"(value));
+    return value;
+#else
+    volatile std::uint64_t barrier = value;
+    return barrier;
+#endif
+}
+
 std::array<std::uint8_t,16> polyval_dot_portable(
     std::span<const std::uint8_t,16> a,
     std::span<const std::uint8_t,16> b) {
     const auto multiply=[&](const Block& x,const Block& y) {
         std::array<std::uint8_t,32> product{};
         for(unsigned i=0;i<128;++i) {
-            const std::uint8_t bm=std::uint8_t{0}-((y[i/8]>>(i%8))&1u);
+            const std::uint64_t ybit=value_barrier_u64((y[i/8]>>(i%8))&1u);
+            const std::uint64_t bmask=std::uint64_t{0}-ybit;
             for(unsigned j=0;j<128;++j) {
-                const std::uint8_t am=std::uint8_t{0}-((x[j/8]>>(j%8))&1u);
+                const std::uint64_t xbit=value_barrier_u64((x[j/8]>>(j%8))&1u);
+                const std::uint64_t amask=std::uint64_t{0}-xbit;
+                const std::uint64_t mask=bmask&amask;
                 const unsigned d=i+j;
-                product[d/8]^=std::uint8_t((bm&am)&(1u<<(d%8)));
+                const std::uint64_t bit=std::uint64_t{1}<<(d%8);
+                product[d/8]^=static_cast<std::uint8_t>(value_barrier_u64(mask&bit));
             }
         }
-        for(int d=255;d>=128;--d) {
-            const std::uint8_t m=std::uint8_t{0}-((product[d/8]>>(d%8))&1u);
-            const int bits[]={d,d-1,d-2,d-7,d-128};
-            for(int bit:bits)product[bit/8]^=std::uint8_t(m&(1u<<(bit%8)));
+        for(unsigned d=255;d>=128;--d) {
+            const std::uint64_t pbit=value_barrier_u64((product[d/8]>>(d%8))&1u);
+            const std::uint64_t mask=std::uint64_t{0}-pbit;
+            product[d/8]^=static_cast<std::uint8_t>(
+                value_barrier_u64(mask&(std::uint64_t{1}<<(d%8))));
+            product[(d-1)/8]^=static_cast<std::uint8_t>(
+                value_barrier_u64(mask&(std::uint64_t{1}<<((d-1)%8))));
+            product[(d-2)/8]^=static_cast<std::uint8_t>(
+                value_barrier_u64(mask&(std::uint64_t{1}<<((d-2)%8))));
+            product[(d-7)/8]^=static_cast<std::uint8_t>(
+                value_barrier_u64(mask&(std::uint64_t{1}<<((d-7)%8))));
+            product[(d-128)/8]^=static_cast<std::uint8_t>(
+                value_barrier_u64(mask&(std::uint64_t{1}<<((d-128)%8))));
         }
         Block out{};
         std::copy_n(product.begin(),out.size(),out.begin());

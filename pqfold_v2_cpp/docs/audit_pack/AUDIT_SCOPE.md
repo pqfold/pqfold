@@ -4,7 +4,7 @@
 
 This inventory fingerprints the v2.1.0-dev ABI v2 / HQC v5.1.0 / F01 snapshot of 43
 critical source/header files: all `src/internal/*.cpp`,
-`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,651 lines.
+`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,684 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
 Windows checkout with CRLF conversion. They identify the source snapshot
 independently of changes outside the listed paths.
@@ -15,7 +15,7 @@ snapshot. The historical release tag remains a separate audit boundary.
 
 | File | Lines | SHA-256 |
 |---|---:|---|
-| `src/internal/aead_siv.cpp` | 722 | `b7ccbe0e2235ae888605641d4c60620a2191ed8f2918391aec8ca328f59f4b73` |
+| `src/internal/aead_siv.cpp` | 755 | `bc4ac146bcd65cbfb12779d4b845352ef665435653aa2d7062b2265febe661e8` |
 | `src/internal/aead_siv.hpp` | 33 | `80f747a4f0e615777be7cd94365a49e935841ccd53bfc54d00eb4b22238844b7` |
 | `src/internal/c_abi.cpp` | 366 | `992cfa0c9c8736eccc5a3d1118ff37c23c28e250bdcce16f13fb03bae341bbf1` |
 | `src/internal/cell_framing.cpp` | 221 | `19a6731fae703629b34b93e6905ddcad7bc246c5f2835f45497b470e465531d9` |

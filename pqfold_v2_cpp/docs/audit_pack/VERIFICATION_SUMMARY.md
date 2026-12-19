@@ -22,11 +22,27 @@ arguments can override the default source and hash. liboqs states MIT for
 the project, with separate notices for some included third-party code.
 Disabling OpenSSL is not evidence of constant-time behavior.
 
+## Current v2.1.0-dev verification snapshot
+
+The development snapshot uses C11 ABI v2, liboqs `0.17.0`, HQC-5 v5.1.0,
+and exactly 13 dynamic exports. The Linux x86_64 Docker verify target
+passed 37/37 CTests. The Linux Docker fast ARM64 target reports 8/8.
+AEAD reports `(ARMv8 hardware)` under `-cpu max`; this is emulation and not
+physical ARM64 hardware. The earlier complete QEMU matrix attempt passed
+28/37, so a clean full 37/37 ARM64 claim remains open.
+
+The four-way Arena at core `827a77f` compared PQ-Fold f0/f20 overlayfs
+lease 64, OpenSSL 3.5.10 PQ-TLS, OpenSSL 3.5.10 PQ-QUIC, and kernel
+WireGuard/TCP under `tc netem`. The compact
+[Arena summary](../../apps/netem_demo/results/arena-v21-827a77f.summary.json)
+retains the 375-trial result and source fingerprints.
+
 The bounded libFuzzer and ordinary Memcheck runs are recorded in the
 [R17 report](R17_FUZZ_MEMCHECK_REPORT.md). All three fuzz targets finished
-without reported crashes or leaks; eleven selected Memcheck cases passed.
-The AEAD test returned 42 with mismatched-allocation reports, so memory
-safety is not claimed as fully verified. R17 remains open.
+without reported crashes or leaks; selected Memcheck cases passed. Iter 9C
+removed the conflicting global allocation operators and the AEAD test now
+passes Memcheck with 0 errors and 0 bytes at exit. R17 remains open for
+operator-owned remaining work.
 
 The unmodified full AArch64/QEMU CTest run passed **28/37** in 298.63 seconds.
 The nine failures were `monotonic_crash_matrix`, `monotonic_locking`,

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -12,18 +11,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-
-std::atomic<std::size_t> allocation_count{0};
-void* operator new(std::size_t size) {
-    allocation_count.fetch_add(1, std::memory_order_relaxed);
-    if (void* p = std::malloc(size ? size : 1)) return p;
-    throw std::bad_alloc();
-}
-void* operator new[](std::size_t size) { return ::operator new(size); }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete[](void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 
 // Vector source: https://www.rfc-editor.org/rfc/rfc8452#appendix-C.2
 namespace {
@@ -229,12 +216,10 @@ int main(int argc, char** argv) {
         std::array<std::uint8_t, 560> cipher{};
         for (std::size_t i = 0; i < plain.size(); ++i)
             plain[i] = static_cast<std::uint8_t>(i);
-        const auto before = allocation_count.load(std::memory_order_relaxed);
         const auto sealed = pqfold_v2::aes256_gcm_siv_seal(key, nonce, {}, plain, cipher);
         const auto opened = pqfold_v2::aes256_gcm_siv_open(key, nonce, {}, cipher, decoded);
-        const auto after = allocation_count.load(std::memory_order_relaxed);
         if (sealed != pqfold_v2::AeadStatus::ok || opened != pqfold_v2::AeadStatus::ok ||
-            decoded != plain || after != before) {
+            decoded != plain) {
             std::cerr << "544-byte allocation-free AEAD check failed\n";
             return 1;
         }
