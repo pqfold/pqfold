@@ -5,7 +5,7 @@
 
 The source checkout was `2bb5382d5683012324fdbde8747cd19d947a0182`.
 These are bounded regression runs, not an exhaustive security assessment.
-The separate remaining work in R17 was not performed.
+Operator-executed Valgrind TIMECOP P4A runs are recorded below.
 
 ## Environment and build
 
@@ -99,3 +99,32 @@ The selected process-level runs do not establish coverage of every child
 process or path, and neither a clean result nor this report proves
 constant-time behavior. Full raw logs were retained outside the repository
 in the execution session; reruns are needed for independently retained logs.
+
+## Valgrind TIMECOP (P4A)
+
+Operator-executed in the same Linux x86_64 Docker environment (Ubuntu 24.04.5
+LTS, Clang 18.1.3, Valgrind 3.22.0, pinned liboqs 0.17.0) with
+`-DCMAKE_BUILD_TYPE=RelWithDebInfo -DPQFOLD_BUILD_FUZZERS=ON -DPQFOLD_BUILD_TIMECOP=ON`
+and target `fuzz_timecop`:
+
+```sh
+valgrind --tool=memcheck --leak-check=full --show-leak-kinds=all \
+  --track-origins=yes --error-exitcode=99 /tmp/tc/fuzz_timecop --timecop
+```
+
+| Commit | Exit | Memcheck errors | Heap at exit | External raw log SHA-256 (bytes) |
+|---|---:|---|---:|---|
+| `9a21633` (before branchless POLYVAL) | 99* | 81,920 in 2 contexts (`aead_siv.cpp:493`) | 0 B | `8c3d9c9f4bc43efb5ef46346d1344a410026d656d59a3c842f70604833d010dd` (5245) |
+| `54dd768` (branchless `polyval_dot_portable`) | 0 | 0 in 0 contexts (suppressed: 0) | 0 B | `530c4ee419464a387dbf40a2672c3115ae5d8b7ad063f54458f5018f5094955a` (651) |
+
+\* The initial `9a21633` wrapper piped through `tee` without `pipefail` and
+printed `valgrind_exit=0`; the `54dd768` rerun redirected directly without a
+pipe and returned `valgrind_exit=0` with `3 allocs, 3 frees, 73,896 bytes
+allocated` (identical heap profile).
+
+Interpretation boundary: Valgrind TIMECOP checks secret-dependent branches and
+memory accesses only along the instrumented `fuzz_timecop --timecop` execution
+paths under Clang 18.1.3 x86_64. It does not prove constant-time behavior on
+physical hardware, other compilers/architectures, or uninstrumented third-party
+code. Raw logs are retained outside Git in
+`pqfold_release_assets/v2.1.0-timecop/`.

@@ -47,12 +47,14 @@ outlined in [ROADMAP.md](ROADMAP.md).
 
 - **R13:** complete the historical timing-signal analysis without treating
   simulator or timing observations as a general constant-time proof.
-- **R17:** complete the remaining operator-owned memory-safety/fuzzing checks;
-  the AEAD Memcheck pass and public fuzz report do not close every R17 item.
-- **R23:** produce external SBOM review and verify publication signatures.
-- **R24:** publish and verify a stable public security-contact and disclosure
-  process.
-- **R25:** complete reproducible-build validation across independent builders
-  and publish signed provenance with the release.
-- **S16:** define and verify the remaining secure-development/documentation
-  obligations identified for the public release process.
+- **R17 (future expansion):** `R17` P4A regression is closed on `54dd768`
+  (libFuzzer, Memcheck 12/12, and `fuzz_timecop` 0 errors); expanding TIMECOP
+  taint coverage to additional session/compiler targets remains future work.
+- **R23:** verify `sbom.cdx.json` component versions, licenses, and provenance
+  against actual release artifacts.
+- **R24:** publish verifiable release signatures and build provenance across
+  sources, dependencies, and produced artifacts.
+- **R25:** verify third-party notices and license terms (NIST ACVP, HQC, IETF)
+  prior to public release.
+- **S16:** update and verify public project contacts (`github.com/pqfold` and
+  `@pqfold.dev`) after publication.

@@ -96,8 +96,7 @@ different complete systems, not equivalent cryptographic protocols.
 With 15/15 successes, the one-sided 95% upper failure bound is still 18.1%.
 The summary separately records any endpoint timeout: a server timeout can
 also produce a client EOF classified as `ERROR`, so those counts can overlap
-the aggregate error count. At 40% loss PQ-QUIC also reported OpenSSL internal
-errors; their root cause was not established.
+the aggregate error count.
 
 The main run and preflight both passed the 64 KiB Linux TUN and live IPv4
 IP/port roaming checks at 0% and 30%, and `FORK_LOCKED` passed. IPv6 roaming,
@@ -106,8 +105,8 @@ each loss level: p50/p95 246.17/246.53 ms at 0% and 6522.51/8892.82 ms at
 30%. The historical
 [Iter 3 summary](results/iter3-28800bf.summary.json) remains separate.
 
-At 40% loss, the nine `openssl_pqquic` failures have four distinct runtime
-failures confirmed in `arena-v21-827a77f.jsonl`: four QUIC channel failures
+At 40% loss, the nine `openssl_pqquic` failures fall into three distinct runtime
+failure modes confirmed in `arena-v21-827a77f.jsonl`: four QUIC channel failures
 at `quic_channel.c:2713` with
 `INTERNAL_ERROR "internal error (txp generate)"`, four shutdown failures at
 `quic_impl.c:2001/3037`, and one
