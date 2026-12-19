@@ -1,43 +1,27 @@
-# Commercial licensing
+<!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-PQ-Fold v2 project-authored material is offered under either
-`AGPL-3.0-or-later` or a separately negotiated
-`LicenseRef-PQFold-Commercial` agreement. A commercial license can
-permit proprietary firmware, embedded devices, closed-source gateways, and
-commercial SaaS without AGPL source-disclosure obligations for the licensed
-project material. Third-party components and test vectors retain their own
-licenses and notices. No commercial rights are granted by this page alone.
+# OEM licensing contact
 
-## Engagement options
+The public repository and all grant-funded project results are distributed
+exclusively under free licenses: `AGPL-3.0-or-later` for project code and
+`BSD-2-Clause` for the specification and formal models. Third-party
+components and vectors retain their own licenses and notices.
 
-1. **Paid NRE Integration Pilot:** a fixed-scope 2–3 week engagement covering
-   ARM64/x86_64 integration, loss and roaming tests, and `monotonic_cb`
-   integration. Deliverables and acceptance criteria are agreed in writing.
-2. **OEM Standard Commercial License:** an annual license per product line
-   for closed-source embedding and agreed updates.
-3. **Enterprise / Custom License:** negotiated unlimited product lines,
-   priority engineering support, TPM/HSM adapters, and custom compliance
-   packages.
-
-Terms, pricing, support, and availability require a signed agreement.
+An OEM exception for code owned by the author requires a separate bilateral
+agreement with the rights holder; this page grants no additional rights.
 Contact [PQ-Fold](https://github.com/pqfold/pqfold) or
-[pqfold@proton.me](mailto:pqfold@proton.me) for commercial inquiries and NRE pilots.
+[pqfold@proton.me](mailto:pqfold@proton.me).
 
-## Release status
+## Verification snapshot
 
-The `v2.0.2-rc1` candidate includes `pqfold_tunnel`, `netem_demo`,
-and the S2B FEC/NACK fix. Windows MSVC Release and Linux Docker verify each
-passed 28/28 CTests; Linux checked 10 dynamic exports, and changed C++ files
-passed `clang-cl /W4 /WX /Zs`. The S2B live file-counter rollback check did
-not fail closed. The tmpfs trials and ECDSA-authenticated TLS baseline do not
-establish equivalent security or Internet performance.
-
-The project has internal ProVerif 2.05 and platform-test evidence. Historical
-project records also report TIMECOP 6/6 and libFuzzer runs, but their raw
-logs are not in the audit pack; Arena P2A raw logs are also absent.
-The older ARM64/QEMU run was partial and predates minor source changes.
-See [verification](docs/audit_pack/VERIFICATION_SUMMARY.md).
-
-An independent audit and migration of HQC-5 from revision `161cd4f` to the
-final v5.0.0 profile are planned for v2.1.0, not completed guarantees.
-NLM-512 is experimental and disabled by default.
+The `v2.0.2-rc2` tag (`41d5c49`, core `28800bf`) recorded Windows MSVC
+Release and Linux Docker verification at 28/28 CTests each, with 10 Linux
+dynamic exports. ARM64/QEMU passed 7/7 selected tests, reported
+`(ARMv8 hardware)`, and verified 10 exports; physical ARM64 has not been tested.
+Iter 3 compared the system against OpenSSL 3.5.10
+`TLSv1.3/SecP384r1MLKEM1024/mldsa87`; see the
+[verification summary](docs/audit_pack/VERIFICATION_SUMMARY.md)
+for the measured baseline failures and methodology. A historical live
+file-counter rollback check did not fail closed; tmpfs does not protect
+against rollback or restart.

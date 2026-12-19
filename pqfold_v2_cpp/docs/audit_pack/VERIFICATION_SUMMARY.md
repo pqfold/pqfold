@@ -1,5 +1,5 @@
 <!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
-<!-- SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
 # P4D verification summary
 
@@ -44,9 +44,11 @@ are in the following intended `v2.0.2-rc2` Release assets:
 | `iter3-28800bf.jsonl.gz` | `745d476b23b7fcfa5e6e3656b06b8d241ce9bd6a9462183437c1aaad100d265b` |
 
 These assets are staged outside the repository for publication; they are not
-included in this commit. The benchmark source hashes describe the exact bytes
-used for the run, including CRLF in `bench.py` and `docker-compose.yml`;
-repository attributes preserve those two files without line-ending conversion.
+included in that release commit. Iter 3 and the four `benchmark_source_sha256`
+values in the summary refer to the unchanged `v2.0.2-rc2` tag (`41d5c49`,
+core `28800bf`), including CRLF in `bench.py` and `docker-compose.yml`.
+The subsequent licensing commit changes SPDX headers, benchmark line endings,
+and licensing/governance documentation, but no executable code.
 
 The upper bound is the one-sided 95% Clopper-Pearson bound for failure
 probability. Latency and overhead cover successful trials only; p50 is the

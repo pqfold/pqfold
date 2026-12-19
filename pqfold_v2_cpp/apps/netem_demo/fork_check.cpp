@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
-// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 #define main pqfold_full_session_test_main
 #include "../../tests/test_session_cpp.cpp"

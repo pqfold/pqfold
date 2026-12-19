@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
-# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Run the S2B single-stream comparison, or an isolated container worker."""
 
 import argparse

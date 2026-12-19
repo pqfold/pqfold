@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-PQFold-Commercial
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #include "hash_internal/sha256.hpp"
 #include "secure_wipe.hpp"
 

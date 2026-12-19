@@ -2,12 +2,14 @@
 
 ## Snapshot boundary
 
-This inventory fingerprints the v2.0.2-rc2 Iter 2C working-tree snapshot of 43
+This inventory fingerprints the post-v2.0.2-rc2 licensing snapshot of 43
 critical source/header files: all `src/internal/*.cpp`,
 `src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,352 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
 Windows checkout with CRLF conversion. They identify the source snapshot
 independently of changes outside the listed paths.
+The executable code in all 43 files is identical to `28800bf`; the only
+differences are three SPDX comment lines.
 
 ## Critical source inventory
 
@@ -49,9 +51,9 @@ independently of changes outside the listed paths.
 | `src/internal/os_rng.hpp` | 8 | `297ad28f7aff61fd80dc58a56a52f4e682e82c98932680bd748ebd8cd62bc264` |
 | `src/internal/pq_oqs.cpp` | 133 | `7708b7dba0f5ccabee53ec55fb0c59acbc1b8fdf146fa802f45e80df6ed197bc` |
 | `src/internal/pq_oqs.hpp` | 41 | `1d623cb5d3e0116ab751afe6bc10700abdb70b87e9aaae27b2fade9494fb40ec` |
-| `src/internal/secure_wipe.hpp` | 50 | `ec8dfec951b70643edca1dcbd6f01f6378399aa4bd4912b16adb1fa257b24da7` |
-| `src/internal/sha256.cpp` | 198 | `01421af4a91793fc811b8523fb065f25755899eb504f3fd57e8ba30788dde02e` |
-| `src/internal/sha3.cpp` | 222 | `c93d9c6910b030b3cc04ba3d01f6a05e9be7f77ee7675f3abfb72c18c4c00e28` |
+| `src/internal/secure_wipe.hpp` | 50 | `45a6f62c5ec5eb040964b32e9b06d2350500de67165e2dab070ab7c6814b9299` |
+| `src/internal/sha256.cpp` | 198 | `2b885e2dcec0005cc25a7030758e094b4d37b8590025d2df7e5618ee0fc133be` |
+| `src/internal/sha3.cpp` | 222 | `e9548fd0664a88e35928210581077783a9a969e35622f61823ac4b9a2251e254` |
 | `src/internal/transcript.cpp` | 118 | `7c5d4918826e40f29ed50f07f60291d70c2bc3676e5746c84dd26c9ebbe6b43c` |
 | `src/internal/transcript.hpp` | 30 | `14f7a3ada5f78ba72473b2cc933d162328c5e748e7b0019a5d1d3b070b5d75c1` |
 | `src/internal/wire_util.hpp` | 59 | `e9e88fd4523dfb6d25c48308f293aa1a2aaa7f751513d9dad60a3d862881d3f2` |

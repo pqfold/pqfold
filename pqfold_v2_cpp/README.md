@@ -74,10 +74,10 @@ The S2B netem demo includes the tunnel and FEC/NACK regression; its live
 `p521_mlkem1024` and ECDSA `secp384r1`. These results do not establish
 equivalent security or Internet performance.
 
-The root `LICENSES/` directory contains SPDX texts and four LicenseRef
+The root `LICENSES/` directory contains SPDX texts and three LicenseRef
 notices. REUSE lint is a metadata check, not legal clearance: the NIST
 upstream notice and applicable IETF and HQC terms still require legal review.
 
 Review the [audit pack](docs/audit_pack/), [security policy](SECURITY.md),
 [license](LICENSE), [commercial licensing](COMMERCIAL_LICENSING.md),
-[CLA](CLA.md), and [REUSE metadata](REUSE.toml).
+[contribution policy and DCO](../CONTRIBUTING.md), and [REUSE metadata](REUSE.toml).

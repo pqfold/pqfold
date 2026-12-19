@@ -210,19 +210,10 @@ v2.0.2-rc2 — Pre-Grant Hardening Candidate, не production-релиз и не
   проверку: NIST upstream требует сохранения полного notice, а условия IETF
   и применимость HQC к векторам необходимо сверить.
   Источники: [REUSE.toml:31](../REUSE.toml#L31).
-- [ ] **S15.** Синхронно переименовать коммерческий SPDX идентификатор на
-  `LicenseRef-PQFold-Commercial` во всех проектных текстах и исходниках:
-  `CLA.md`, `COMMERCIAL_LICENSING.md`, `REUSE.toml`,
-  `pqfold_v2_cpp/CLA.md`, `pqfold_v2_cpp/COMMERCIAL_LICENSING.md`,
-  `pqfold_v2_cpp/REUSE.toml`, `pqfold_v2_cpp/docs/V2_1_RELEASE_CHECKLIST.md`,
-  `pqfold_v2_cpp/src/internal/hash_internal/sha256.hpp`,
-  `pqfold_v2_cpp/src/internal/hash_internal/sha3.hpp`,
-  `pqfold_v2_cpp/src/internal/hash_internal/sha512.hpp`,
-  `pqfold_v2_cpp/src/internal/secure_wipe.hpp`,
-  `pqfold_v2_cpp/src/internal/sha256.cpp`,
-  `pqfold_v2_cpp/src/internal/sha3.cpp`; переименование выполнено в Срезе A.
-  Добавлены четыре файла `LicenseRef-*` в корневом `LICENSES/`; коммерческий
-  файл не предоставляет прав, а уведомления третьих сторон требуют сверки R25.
+- [x] **S15.** `LicenseRef-PQFold-Commercial` и `CLA.md` выведены: проектный
+  код распространяется под `AGPL-3.0-or-later`, спецификация и формальные
+  модели — под `BSD-2-Clause`, для вкладов применяется DCO. Уведомления
+  третьих сторон остаются без изменений и требуют сверки R25.
   Источники: [REUSE.toml:14](../REUSE.toml#L14),
   [COMMERCIAL_LICENSING.md:3](../COMMERCIAL_LICENSING.md#L3).
 - [ ] **S16.** После фактической публикации обновить проверенные контакты на
