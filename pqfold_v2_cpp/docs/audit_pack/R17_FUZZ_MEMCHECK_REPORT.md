@@ -1,0 +1,93 @@
+<!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
+# R17: fuzz and memory-safety regression
+
+The source checkout was `2bb5382d5683012324fdbde8747cd19d947a0182`.
+These are bounded regression runs, not an exhaustive security assessment.
+The separate remaining work in R17 was not performed.
+
+## Environment and build
+
+Linux x86_64 Docker, Ubuntu 24.04.5 LTS, Clang 18.1.3, Valgrind 3.22.0,
+liboqs 0.17.0 from the pinned verification image. The test image extended
+the `x86_64-verify` target of `pqfold_v2_cpp/Dockerfile.verify` with
+`valgrind` and `libclang-rt-18-dev`. Run with the checkout mounted read-only
+at `/source` and a writable log/build directory at `/session`; set
+`LD_LIBRARY_PATH=/opt/liboqs/lib`. `PQFOLD_BUILD_TIMECOP=OFF`.
+
+The following build commands are run inside that image; `/session` is outside
+the repository. libFuzzer targets use `fuzzer,address,undefined` through
+the existing CMake target flags; `fuzzer-no-link` additionally instruments
+the linked project code for coverage.
+
+```sh
+cmake -S /source/pqfold_v2_cpp -B /session/fuzz -G Ninja \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang \
+  -DCMAKE_CXX_COMPILER=clang++ -DPQFOLD_OQS_DIR=/opt/liboqs \
+  -DCMAKE_C_FLAGS=-fsanitize=fuzzer-no-link \
+  -DCMAKE_CXX_FLAGS=-fsanitize=fuzzer-no-link \
+  -DBUILD_TESTING=OFF -DPQFOLD_USE_LIBFUZZER=ON -DPQFOLD_BUILD_TIMECOP=OFF
+cmake --build /session/fuzz --parallel 2 --target \
+  fuzz_wire_parsers fuzz_rx_cell_abi fuzz_duplex_network
+for target in fuzz_wire_parsers fuzz_rx_cell_abi fuzz_duplex_network; do
+  mkdir -p "/session/corpus-$target"
+  "/session/fuzz/$target" "/session/corpus-$target" \
+    -max_total_time=30 -max_len=4096 -timeout=15 -detect_leaks=1 \
+    -print_final_stats=1 "-artifact_prefix=/session/$target-"
+done
+```
+
+Each run started with an empty corpus and completed in 31 seconds. Coverage,
+feature counts and corpus sizes are libFuzzer's reported final values.
+All three exited 0 with no reported crashes or leaks.
+
+| Target | Executions | cov | ft | Corpus (units/bytes) |
+|---|---:|---:|---:|---:|
+| `fuzz_wire_parsers` | 779,863 | 351 | 486 | 76/1,821 |
+| `fuzz_rx_cell_abi` | 2,518,358 | 3,365 | 5,659 | 118/895 |
+| `fuzz_duplex_network` | 2,349 | 7,756 | 22,797 | 320/979 |
+
+## Valgrind Memcheck
+
+```sh
+cmake -S /source/pqfold_v2_cpp -B /session/memcheck -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang \
+  -DCMAKE_CXX_COMPILER=clang++ -DPQFOLD_OQS_DIR=/opt/liboqs \
+  -DBUILD_TESTING=ON -DPQFOLD_BUILD_TIMECOP=OFF
+cmake --build /session/memcheck --parallel 2 --target \
+  test_aead_siv test_framing_chain test_c_abi test_session_cpp \
+  test_monotonic_store test_tpm_store
+valgrind --tool=memcheck --leak-check=full \
+  --errors-for-leak-kinds=definite --error-exitcode=42 \
+  /session/memcheck/test_aead_siv /session/memcheck/rfc8452_c2.txt
+```
+
+Use the same Valgrind options for each of the other executables; pass each
+of `amortization`, `crash_matrix`, `locking`, `overflow`, `window`,
+`anti_clobber`, `format_compatibility` as the argument to
+`test_monotonic_store`. Individual commands had a 600-second timeout.
+
+| Test | Exit | Memcheck errors | Heap at exit |
+|---|---:|---:|---:|
+| `test_aead_siv` with RFC vectors | 42 | 125 in 7 contexts | 0 bytes |
+| `test_framing_chain` | 0 | 0 | 0 bytes |
+| `test_c_abi` | 0 | 0 | 0 bytes |
+| `test_session_cpp` | 0 | 0 | 0 bytes |
+| `test_tpm_store` | 0 | 0 | 0 bytes |
+| `test_monotonic_store`: all seven cases above | 0 each | 0 each | 0 bytes each |
+
+All reported heap blocks were freed. In the AEAD test, the RFC vectors,
+corruption checks and portable/hardware comparisons passed, but Valgrind
+reported mismatched `new`/`free` calls. The test defines replacement C++
+allocation/deallocation operators using `malloc`/`free`; the reported
+allocation stacks enter Valgrind's `operator new` interceptor and the free
+stacks enter `free` from the test. This is consistent with an interception
+conflict, but the result is **not** a clean Memcheck pass and needs separate
+resolution without hiding errors. The first attempted AEAD run omitted its
+required vector path and exited 1; the table uses the corrected run.
+
+The selected process-level runs do not establish coverage of every child
+process or path, and neither a clean result nor this report proves
+constant-time behavior. Full raw logs were retained outside the repository
+in the execution session; reruns are needed for independently retained logs.

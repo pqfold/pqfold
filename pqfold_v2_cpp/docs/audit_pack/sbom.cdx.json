@@ -17,9 +17,46 @@
       "type": "library",
       "bom-ref": "pkg:generic/monocypher@55158d37",
       "name": "Monocypher",
-      "version": "55158d37",
+      "version": "4.0.3-2-g55158d3",
       "scope": "required",
-      "purl": "pkg:generic/monocypher@55158d37"
+      "purl": "pkg:generic/monocypher@55158d37",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause OR CC0-1.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/LoupVaillant/Monocypher/tree/55158d37f4d86a536fb807096fa9cacc7d4469db"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pqfold:sourceCommit",
+          "value": "55158d37f4d86a536fb807096fa9cacc7d4469db"
+        },
+        {
+          "name": "pqfold:vendoredLfSha256:LICENCE.md",
+          "value": "a5781770269d2516e52ba4863f790c10a16da4089a1e81823aee19ff1e9026b0"
+        },
+        {
+          "name": "pqfold:vendoredLfSha256:src/monocypher.c",
+          "value": "a7b1ee8a971517ea848e742ed8df1e5439a51371884351289a5f577824d062f2"
+        },
+        {
+          "name": "pqfold:vendoredLfSha256:src/monocypher.h",
+          "value": "ef2afbf935215ce2bced2533fd7ee2034d9ee84c3582f3ca28882e13d9710a0d"
+        },
+        {
+          "name": "pqfold:vendoredLfSha256:src/optional/monocypher-ed25519.c",
+          "value": "ce0d2f8e32ca8f66398ba5b3456cc74327c3eff14e7b950ce7d57be9025cc453"
+        },
+        {
+          "name": "pqfold:vendoredLfSha256:src/optional/monocypher-ed25519.h",
+          "value": "4e9ff4ab3be24f3be13a15ca28e1ad67153645bf96e947d7fe719f2e0400cfd8"
+        }
+      ]
     },
     {
       "type": "library",
@@ -28,6 +65,20 @@
       "version": "0.17.0",
       "scope": "required",
       "purl": "pkg:github/open-quantum-safe/liboqs@0.17.0",
+      "description": "Upstream project license MIT; included third-party components can carry separate licenses. SHA-256 identifies the codeload source archive, not the compiled library.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/open-quantum-safe/liboqs/tree/53cad902c0e2b9104de2497c0cf2c86d1f6a2b83"
+        }
+      ],
       "hashes": [
         {
           "alg": "SHA-256",
@@ -38,6 +89,10 @@
         {
           "name": "pqfold:sourceCommit",
           "value": "53cad902c0e2b9104de2497c0cf2c86d1f6a2b83"
+        },
+        {
+          "name": "pqfold:dockerBuildOptions",
+          "value": "OQS_USE_OPENSSL=OFF; OQS_MINIMAL_BUILD=KEM_ml_kem_1024;KEM_hqc_5;SIG_ml_dsa_87"
         }
       ]
     },

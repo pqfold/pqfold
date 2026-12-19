@@ -3,6 +3,50 @@
 
 # P4D verification summary
 
+## Dependency and regression verification at `2bb5382`
+
+The five files vendored under `third_party/monocypher/` match upstream
+`55158d37f4d86a536fb807096fa9cacc7d4469db` after LF normalization, including
+the license file. The upstream description is `4.0.3-2-g55158d3`; the license
+is `BSD-2-Clause OR CC0-1.0`. Individual hashes and reproduction guidance
+are in [AUDIT_SCOPE.md](AUDIT_SCOPE.md).
+
+The upstream liboqs `0.17.0` tag resolves to
+`53cad902c0e2b9104de2497c0cf2c86d1f6a2b83`; the codeload archive of that
+commit independently matched SHA-256
+`9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200`.
+Both Dockerfiles pin and verify that default source and use
+`OQS_USE_OPENSSL=OFF` and
+`OQS_MINIMAL_BUILD="KEM_ml_kem_1024;KEM_hqc_5;SIG_ml_dsa_87"`. Build
+arguments can override the default source and hash. liboqs states MIT for
+the project, with separate notices for some included third-party code.
+Disabling OpenSSL is not evidence of constant-time behavior.
+
+The bounded libFuzzer and ordinary Memcheck runs are recorded in the
+[R17 report](R17_FUZZ_MEMCHECK_REPORT.md). All three fuzz targets finished
+without reported crashes or leaks; eleven selected Memcheck cases passed.
+The AEAD test returned 42 with mismatched-allocation reports, so memory
+safety is not claimed as fully verified. R17 remains open.
+
+The unmodified full AArch64/QEMU CTest run passed **28/37** in 298.63 seconds.
+The nine failures were `monotonic_crash_matrix`, `monotonic_locking`,
+`tunnel_store_lease_cli`, `fuzz_wire_regression`, `interop_py_cpp`,
+`external_wycheproof`, `external_acvp`, `external_hqc`, and
+`external_combiner`. Subprocesses lacked the AArch64 loader prefix, host
+Python was configured to load AArch64 liboqs, and the five-second fuzz
+timeout was too short under emulation. Separate reruns and their precise
+configuration must not be presented as one clean full CTest run. Eight of
+the failed tests passed on selective reruns with `QEMU_LD_PREFIX` pointing
+to the AArch64 sysroot and host Python using x86_64 liboqs; for two of
+those tests the generated CTest command's Python library argument also
+needed the host library path. The ninth, `fuzz_wire_regression`, passed
+20,000 deterministic cases in 9,372 ms when run directly without CTest's
+five-second limit. The RFC
+8452 test printed `(ARMv8 hardware)` under QEMU, and the AArch64 shared
+library had exactly 13 defined dynamic exports. QEMU is not physical ARM64
+hardware. The existing `arm64-verify` remains unchanged: it explicitly
+selects eight tests rather than running the full suite.
+
 ## Current v2.0.2-rc2 Iter 3 core snapshot
 
 The audited core is commit `28800bf21dc5310c2f4533fb130c3005e398e8f5`.

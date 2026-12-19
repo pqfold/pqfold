@@ -63,14 +63,34 @@ snapshot. The historical release tag remains a separate audit boundary.
 
 | Component | Recorded identity | Audit boundary |
 |---|---|---|
-| Monocypher | Vendored, commit `55158d37` (as recorded in `GATE3_REPORT.md`) | X25519 and Ed25519 implementation; validate the exact vendored tree and its license/provenance at release cut. |
-| liboqs | `0.17.0`, source commit `53cad902c0e2b9104de2497c0cf2c86d1f6a2b83` | PQ KEM/signature provider; the Dockerfile verifies source archive SHA-256 `9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200`; `OQS_USE_OPENSSL=OFF`. |
+| Monocypher | `4.0.3-2-g55158d3`, commit `55158d37f4d86a536fb807096fa9cacc7d4469db` | Five vendored files match that upstream commit after LF normalization; license `BSD-2-Clause OR CC0-1.0`. See hashes below. |
+| liboqs | Tag `0.17.0`, source commit `53cad902c0e2b9104de2497c0cf2c86d1f6a2b83` | The verification and netem Dockerfiles check the source archive SHA-256 `9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200`; upstream license MIT, subject to separately licensed included components. |
 | HQC-5 | v5.1.0, KAT commit `06567ccbad10580d78dd7863b15d23f41076d57f` | The suite label is `HQC-5-v5.1`; independent external audit R10 remains open. |
 | OS RNG | Optional system-provided source | Platform entropy-source quality and initialization remain operating-system responsibilities. |
 
-The Docker verification build pins and checks the liboqs source archive.
-The Monocypher identity remains the provenance recorded in
-`GATE3_REPORT.md`; confirm its exact vendored tree hash before release.
+The liboqs Docker builds use `OQS_USE_OPENSSL=OFF` and
+`OQS_MINIMAL_BUILD="KEM_ml_kem_1024;KEM_hqc_5;SIG_ml_dsa_87"`. Build
+arguments can override the default ref and hash; an independently downloaded
+archive for the default commit matched the recorded hash.
+
+The following are SHA-256 values of each file under
+`third_party/monocypher/`, after CRLF-to-LF normalization. Each matches the
+corresponding file at the full upstream commit above; this does not assert
+that the vendor directory contains the entire upstream repository.
+
+| Vendored file | LF SHA-256 |
+|---|---|
+| `LICENCE.md` | `a5781770269d2516e52ba4863f790c10a16da4089a1e81823aee19ff1e9026b0` |
+| `src/monocypher.c` | `a7b1ee8a971517ea848e742ed8df1e5439a51371884351289a5f577824d062f2` |
+| `src/monocypher.h` | `ef2afbf935215ce2bced2533fd7ee2034d9ee84c3582f3ca28882e13d9710a0d` |
+| `src/optional/monocypher-ed25519.c` | `ce0d2f8e32ca8f66398ba5b3456cc74327c3eff14e7b950ce7d57be9025cc453` |
+| `src/optional/monocypher-ed25519.h` | `4e9ff4ab3be24f3be13a15ca28e1ad67153645bf96e947d7fe719f2e0400cfd8` |
+
+Reproduce the upstream checkout with
+`git clone https://github.com/LoupVaillant/Monocypher.git` and
+`git -C Monocypher checkout 55158d37f4d86a536fb807096fa9cacc7d4469db`;
+compare the paths above after LF normalization. For liboqs, resolve tag
+`0.17.0` and SHA-256 the codeload archive of its recorded commit.
 
 The public ABI surface is intended to contain exactly these thirteen C functions:
 `pqfold_create`, `pqfold_destroy`, `pqfold_get_identity`,
