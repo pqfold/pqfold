@@ -13,6 +13,34 @@ import bench
 
 
 class BenchStatisticsTests(unittest.TestCase):
+    def test_arena_systems_and_loss_profile(self):
+        self.assertIn("openssl_pqquic", bench.SYSTEMS)
+        self.assertIn("wireguard_tcp", bench.SYSTEMS)
+        self.assertEqual(bench.PROFILES["40%"], ["delay", "10ms", "loss", "random", "40%"])
+
+    def test_aggregate_distinguishes_timeouts_and_errors(self):
+        records = [
+            {"profile": "40%", "system": "wireguard_tcp", "completion": True,
+             "status": "PASS", "duration_ms": 10},
+            {"profile": "40%", "system": "wireguard_tcp", "completion": False,
+             "status": "TIMEOUT", "duration_ms": 90000},
+            {"profile": "40%", "system": "wireguard_tcp", "completion": False,
+             "status": "ERROR", "duration_ms": 5},
+        ]
+        result = bench.aggregate(records)["40%"]["wireguard_tcp"]
+        self.assertEqual((result["n"], result["completed"], result["timeouts"], result["errors"]),
+                         (3, 1, 1, 1))
+        self.assertEqual((result["p50_ms"], result["p95_ms"]), (10, 10))
+
+    def test_resilience_summary_excludes_full_logs(self):
+        record = {"profile": "30%", "scenario": "roaming", "completion": True,
+                  "client": {"stderr": "large log", "roaming": {"new_ip": "172.30.1.3"}},
+                  "server": {"stderr": "large log"}}
+        result = bench.compact_resilience([record])[0]
+        self.assertEqual(result["roaming"]["new_ip"], "172.30.1.3")
+        self.assertNotIn("client", result)
+        self.assertNotIn("server", result)
+
     def test_tunnel_command_passes_selected_lease(self):
         config = {"peer": {"ed_pk": "ed", "mldsa_pk": "mldsa"}, "token": "trial",
                   "store_fs": "tmpfs", "fold": 0}
@@ -76,7 +104,8 @@ class BenchStatisticsTests(unittest.TestCase):
 
     def test_filtered_network_matrix_skips_other_controls(self):
         instance = MagicMock()
-        instance.records = [{"completion": True}]
+        instance.records = [{"profile": "30%", "system": "pqfold_f0",
+                             "completion": True, "status": "PASS", "duration_ms": 1}]
         instance.resilience = []
         instance.qdiscs = {}
         instance.server = {}

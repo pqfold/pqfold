@@ -44,9 +44,10 @@ PROFILES = {
     "0%": ["delay", "10ms"],
     "15%": ["delay", "10ms", "loss", "random", "15%"],
     "30%": ["delay", "10ms", "loss", "random", "30%"],
+    "40%": ["delay", "10ms", "loss", "random", "40%"],
     "gemodel": ["delay", "10ms", "loss", "gemodel", "5%", "25%", "90%", "10%"],
 }
-SYSTEMS = ("pqfold_f0", "pqfold_f20", "openssl_pqtls")
+SYSTEMS = ("pqfold_f0", "pqfold_f20", "openssl_pqtls", "openssl_pqquic", "wireguard_tcp")
 
 
 def remaining(deadline):
@@ -328,7 +329,7 @@ def tun_trial(config):
     listener = None
     conn = None
     result = {"status": "ERROR", "sha256_ok": False}
-    payload = DATA[:8192]
+    payload = DATA
     with tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as out:
         try:
             proc = subprocess.Popen(tunnel_command(config, role), stdin=subprocess.DEVNULL,
@@ -358,7 +359,7 @@ def tun_trial(config):
                 digest = hashlib.sha256(received).hexdigest()
                 conn.sendall(("OK:" + digest + "\n").encode())
                 result["sha256_ok"] = received == payload
-                time.sleep(min(2, remaining(deadline)))
+                wait_for_confirmation(config["token"], deadline)
             else:
                 ping = subprocess.run(["ping", "-c", "3", "-W", "3", "10.200.0.2"],
                                       capture_output=True, text=True,
@@ -424,6 +425,119 @@ def wait_for_confirmation(token, deadline):
     while not marker.exists():
         time.sleep(min(0.05, remaining(deadline)))
     marker.unlink()
+
+
+def wireguard_setup(mode, config):
+    key_path = STORE / (config["token"] + ".wg-key")
+    if mode == "wg_prepare":
+        private = subprocess.check_output(["wg", "genkey"], text=True)
+        fd = os.open(key_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as file:
+            file.write(private)
+        public = subprocess.run(["wg", "pubkey"], input=private, text=True,
+                                capture_output=True, check=True).stdout.strip()
+        return {"public_key": public}
+    if mode == "wg_configure":
+        role = config["role"]
+        subprocess.run(["ip", "link", "add", "wg0", "type", "wireguard"], check=True)
+        args = ["wg", "set", "wg0", "listen-port", "51820",
+                "private-key", str(key_path), "peer", config["peer_key"],
+                "allowed-ips", "10.77.0.2/32" if role == "client" else "10.77.0.1/32"]
+        if role == "client":
+            args.extend(["endpoint", SERVER + ":51820"])
+        subprocess.run(args, check=True)
+        addr = "10.77.0.1/30" if role == "client" else "10.77.0.2/30"
+        subprocess.run(["ip", "address", "add", addr, "dev", "wg0"], check=True)
+        subprocess.run(["ip", "link", "set", "wg0", "up"], check=True)
+        return {"configured": True}
+    exists = subprocess.run(["ip", "link", "show", "dev", "wg0"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    if exists:
+        subprocess.run(["ip", "link", "delete", "dev", "wg0"], check=True)
+    key_path.unlink(missing_ok=True)
+    return {"removed": True}
+
+
+def wireguard_trial(config):
+    started = time.monotonic()
+    deadline = started + LIMIT
+    result = {"status": "ERROR", "sha256_ok": False, "elapsed_ms": None,
+              "max_gen": None, "stderr": ""}
+    listener = conn = None
+    try:
+        if config["role"] == "server":
+            listener = socket.socket()
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(("10.77.0.2", TCP_PORT))
+            listener.listen(1)
+            listener.settimeout(remaining(deadline))
+            conn, _ = listener.accept()
+            payload = read_exact_socket(conn, SIZE, deadline)
+            digest = hashlib.sha256(payload).hexdigest()
+            conn.sendall(("OK:" + digest + "\n").encode())
+            result["sha256_ok"] = digest == DIGEST
+            if result["sha256_ok"]:
+                wait_for_confirmation(config["token"], deadline)
+        else:
+            conn = socket.create_connection(("10.77.0.2", TCP_PORT), timeout=remaining(deadline))
+            conn.settimeout(remaining(deadline))
+            conn.sendall(DATA)
+            result["sha256_ok"] = read_exact_socket(conn, len(ACK), deadline) == ACK
+        if not result["sha256_ok"]:
+            raise RuntimeError("WireGuard TCP SHA-256 mismatch")
+        result["status"] = "PASS"
+    except (OSError, RuntimeError, TimeoutError) as exc:
+        result["status"] = "TIMEOUT" if isinstance(exc, (TimeoutError, socket.timeout)) else "ERROR"
+        result["error"] = str(exc)
+    finally:
+        result["elapsed_ms"] = round((time.monotonic() - started) * 1000, 2)
+        if conn is not None:
+            conn.close()
+        if listener is not None:
+            listener.close()
+    return result
+
+
+def quic_trial(config):
+    started = time.monotonic()
+    deadline = started + LIMIT
+    role = config["role"]
+    path = Path("/tmp") / (config["token"] + ".quic")
+    result = {"status": "ERROR", "sha256_ok": False, "elapsed_ms": None,
+              "max_gen": None, "stderr": ""}
+    proc = None
+    try:
+        if role == "client":
+            path.write_bytes(DATA)
+            (STORE / "tls.crt").write_text(config["certificate"], encoding="ascii")
+            command = ["pqquic_bench", "--client", SERVER, str(UDP_PORT),
+                       str(STORE / "tls.crt"), str(path)]
+        else:
+            command = ["pqquic_bench", "--server", SERVER, str(UDP_PORT),
+                       str(STORE / "tls.crt"), str(STORE / "tls.key"), str(path), str(SIZE)]
+        proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        stdout, result["stderr"] = proc.communicate(timeout=remaining(deadline))
+        if proc.returncode:
+            raise RuntimeError(f"PQ-QUIC exit {proc.returncode}: {result['stderr']}")
+        if role == "client":
+            result.update(tls_details(stdout))
+            details = {**result, "tls_protocol": "TLSv1.3"}
+            if result["tls_protocol"] != "QUICv1" or not valid_tls(details):
+                raise RuntimeError("PQ-QUIC negotiation mismatch: " + stdout)
+        result["sha256_ok"] = role == "client" or hashlib.sha256(path.read_bytes()).hexdigest() == DIGEST
+        if not result["sha256_ok"]:
+            raise RuntimeError("PQ-QUIC SHA-256 mismatch")
+        result["status"] = "PASS"
+        if role == "server":
+            wait_for_confirmation(config["token"], deadline)
+    except (OSError, RuntimeError, subprocess.SubprocessError, TimeoutError) as exc:
+        result["status"] = "TIMEOUT" if isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)) else "ERROR"
+        result["error"] = str(exc)
+    finally:
+        result["elapsed_ms"] = round((time.monotonic() - started) * 1000, 2)
+        terminate(proc)
+        path.unlink(missing_ok=True)
+    return result
 
 
 def trial(config):
@@ -630,6 +744,8 @@ def worker(mode):
         return prepare(config)
     if mode == "fsync":
         return fsync_control(config)
+    if mode in ("wg_prepare", "wg_configure", "wg_cleanup"):
+        return wireguard_setup(mode, config)
     if mode == "confirm":
         path = STORE / (config["token"] + ".confirmed")
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -652,7 +768,13 @@ def worker(mode):
 
     signal.signal(signal.SIGTERM, interrupted)
     try:
-        return tun_trial(config) if config.get("scenario") == "tun" else trial(config)
+        if config.get("scenario") == "tun":
+            return tun_trial(config)
+        if config["kind"] == "wireguard_tcp":
+            return wireguard_trial(config)
+        if config["kind"] == "openssl_pqquic":
+            return quic_trial(config)
+        return trial(config)
     finally:
         path.unlink(missing_ok=True)
 
@@ -763,7 +885,25 @@ class Bench:
 
     def run_trial(self, profile, kind, run_idx, scenario=None):
         token = "s2b" + uuid.uuid4().hex
+        if kind != "wireguard_tcp":
+            return self._run_trial(profile, kind, run_idx, scenario, token)
+        try:
+            client = self.worker("client", "wg_prepare", {"token": token})
+            server = self.worker("server", "wg_prepare", {"token": token})
+            self.worker("server", "wg_configure", {"token": token, "role": "server",
+                                                       "peer_key": client["public_key"]})
+            self.worker("client", "wg_configure", {"token": token, "role": "client",
+                                                       "peer_key": server["public_key"]})
+            return self._run_trial(profile, kind, run_idx, scenario, token)
+        finally:
+            try:
+                self.worker("client", "wg_cleanup", {"token": token})
+            finally:
+                self.worker("server", "wg_cleanup", {"token": token})
+
+    def _run_trial(self, profile, kind, run_idx, scenario, token):
         is_tls = kind == "openssl_pqtls"
+        is_pqfold = kind.startswith("pqfold_")
         config = {
             "token": token, "kind": kind, "fold": 20 if kind == "pqfold_f20" else 0,
             "store_fs": "overlayfs" if kind == "pqfold_f0_overlayfs" else self.store_fs,
@@ -793,7 +933,7 @@ class Bench:
             if client_result["status"] != "PASS":
                 self.stop_worker("client", token)
                 self.stop_worker("server", token)
-            elif scenario != "tun":
+            else:
                 self.worker("server", "confirm", {"token": token}, timeout=15)
             try:
                 stdout, stderr = server.communicate(timeout=LIMIT + 15)
@@ -815,7 +955,7 @@ class Bench:
                                  "stderr": worker_result.get("stderr", "") + stderr,
                                  "stdout": stdout, "sha256_ok": False}
         passed = client_result["status"] == server_result["status"] == "PASS"
-        if passed and not is_tls and not scenario and client_result.get("init_ms") is None:
+        if passed and is_pqfold and not scenario and client_result.get("init_ms") is None:
             passed = False
             client_result["status"] = "ERROR"
             client_result["error"] = "no ACTIVE sample before transfer completion"
@@ -828,7 +968,7 @@ class Bench:
         elapsed = client_result.get("elapsed_ms")
         after = self.tx_bytes()
         wire_bytes = sum(after[side] - before[side] for side in before)
-        payload_bytes = 8192 if scenario == "tun" else SIZE
+        payload_bytes = SIZE
         item = {
             "record_type": "functional" if scenario else "trial",
             "git_commit": self.commit, "timestamp_utc": timestamp, "run_idx": run_idx,
@@ -838,10 +978,10 @@ class Bench:
             "ok": passed, "failure_reason": None if passed else (
                 client_result.get("error") or server_result.get("error") or status),
             "sha256_match": bool(client_result.get("sha256_ok") and server_result.get("sha256_ok")),
-            "openssl_version": self.server["openssl"] if is_tls else None,
-            "tls_protocol": client_result.get("tls_protocol") if is_tls else None,
-            "negotiated_group": client_result.get("negotiated_group") if is_tls else None,
-            "peer_sig_alg": client_result.get("peer_sig_alg") if is_tls else None,
+            "openssl_version": self.server["openssl"] if kind.startswith("openssl_") else None,
+            "tls_protocol": client_result.get("tls_protocol") if kind.startswith("openssl_") else None,
+            "negotiated_group": client_result.get("negotiated_group") if kind.startswith("openssl_") else None,
+            "peer_sig_alg": client_result.get("peer_sig_alg") if kind.startswith("openssl_") else None,
             "profile": profile, "status": status,
             "completion": passed, "elapsed_ms": elapsed,
             "init_ms": client_result.get("init_ms"),
@@ -852,9 +992,9 @@ class Bench:
             if passed and elapsed else None,
             "sha256_ok": bool(client_result.get("sha256_ok") and
                               server_result.get("sha256_ok")),
-            "store_fs": None if is_tls else config["store_fs"],
-            "store_lease": None if is_tls else self.store_lease,
-            "store_renames": None if is_tls or not self.trace_store else {
+            "store_fs": config["store_fs"] if is_pqfold else None,
+            "store_lease": self.store_lease if is_pqfold else None,
+            "store_renames": None if not is_pqfold or not self.trace_store else {
                 "client": client_result.get("store_renames"),
                 "server": server_result.get("store_renames"),
             },
@@ -862,12 +1002,11 @@ class Bench:
             "max_gen": max((n for n in (client_result.get("max_gen"),
                                         server_result.get("max_gen")) if n is not None),
                            default=None),
-            "max_gen_basis": "largest 50 ms statistics sample" if not is_tls else None,
+            "max_gen_basis": "largest 50 ms statistics sample" if is_pqfold else None,
             "client": client_result, "server": server_result,
         }
-        if not scenario:
-            self.output.write(json.dumps(item, separators=(",", ":")) + "\n")
-            self.output.flush()
+        self.output.write(json.dumps(item, separators=(",", ":")) + "\n")
+        self.output.flush()
         (self.resilience if scenario else self.records).append(item)
         print(json.dumps({k: v for k, v in item.items() if k not in ("client", "server")}),
               flush=True)
@@ -916,6 +1055,40 @@ def failure_upper_bound(failures, total):
     return (low + high) / 2
 
 
+def aggregate(records):
+    results = {}
+    for profile in PROFILES:
+        for system in SYSTEMS:
+            items = [item for item in records
+                     if item["profile"] == profile and item["system"] == system]
+            if not items:
+                continue
+            times = [item["duration_ms"] for item in items if item["completion"]]
+            successes = len(times)
+            results.setdefault(profile, {})[system] = {
+                "n": len(items), "completed": successes,
+                "timeouts": sum(item["status"] == "TIMEOUT" for item in items),
+                "errors": sum(item["status"] == "ERROR" for item in items),
+                "p50_ms": median(times) if times else None,
+                "p95_ms": percentile(times, .95),
+                "p99_ms": percentile(times, .99),
+                "failure_upper_95": failure_upper_bound(len(items) - successes, len(items)),
+            }
+    return results
+
+
+def compact_resilience(records):
+    fields = ("profile", "scenario", "system", "completion", "status", "failure_reason",
+              "payload_bytes", "sha256_ok", "store_fs", "store_lease", "roamed", "max_gen")
+    compact = []
+    for record in records:
+        entry = {field: record.get(field) for field in fields}
+        if record.get("client", {}).get("roaming"):
+            entry["roaming"] = record["client"]["roaming"]
+        compact.append(entry)
+    return compact
+
+
 def print_table(records):
     def cell(items):
         if not items:
@@ -931,8 +1104,8 @@ def print_table(records):
                 f"p50/p95/p99={median(times):.2f}/{percentile(times, .95):.2f}/"
                 f"{percentile(times, .99):.2f} ms; overhead={overhead:.4f}")
 
-    print("| profile | PQ-Fold f0 | PQ-Fold f20 | OpenSSL PQ-TLS |")
-    print("|---|---|---|---|", flush=True)
+    print("| profile | " + " | ".join(SYSTEMS) + " |")
+    print("|---" * (len(SYSTEMS) + 1) + "|", flush=True)
     for profile in PROFILES:
         row = [[r for r in records if r["profile"] == profile
                 and r["system"] == kind] for kind in SYSTEMS]
@@ -941,7 +1114,8 @@ def print_table(records):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--worker", choices=["prepare", "trial", "stop", "fsync", "confirm"])
+    parser.add_argument("--worker", choices=["prepare", "trial", "stop", "fsync", "confirm",
+                                               "wg_prepare", "wg_configure", "wg_cleanup"])
     parser.add_argument("--smoke", action="store_true", help="run one 0%% trial per system")
     parser.add_argument("--runs", type=int, default=30)
     parser.add_argument("--seed", type=int, default=202603)
@@ -996,8 +1170,10 @@ def main():
             "store_fs": args.store_fs, "store_lease": args.store_lease,
             "trace_store": args.trace_store,
             "benchmark_source_sha256": {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                                        for name in ("bench.py", "Dockerfile", "docker-compose.yml", "fork_check.cpp")},
-            "comparison": "PQ-Fold (UDP + IR-RS FEC + X25519/ML-KEM-1024/ML-DSA-87 [+ HQC-5]) vs OpenSSL (TLS 1.3 / TCP)",
+                                        for name in ("bench.py", "Dockerfile", "docker-compose.yml", "fork_check.cpp",
+                                                     "pqquic_bench.c", "pmtu_check.py")},
+            "comparison": "PQ-Fold UDP/FEC vs OpenSSL PQ-TLS/TCP vs OpenSSL PQ-QUIC vs classical WireGuard/TCP",
+            "wireguard_profile": "X25519 + ChaCha20-Poly1305; no PQ KEM or signature",
             "counter_note": ("tmpfs is not rollback- or restart-resistant"
                              if args.store_fs == "tmpfs"
                              else "overlayfs does not protect against full storage or VM rollback"),
@@ -1016,8 +1192,10 @@ def main():
                 bench.set_profile("0%")
                 fsync = bench.worker("client", "fsync", {"runs": args.runs})
                 summary["fsync_control"] = fsync
-                for scenario in ("roaming", "tun"):
-                    bench.run_trial("0%", "pqfold_f0", 1, scenario)
+                for profile in ("0%", "30%"):
+                    bench.set_profile(profile)
+                    for scenario in ("roaming", "tun"):
+                        bench.run_trial(profile, "pqfold_f0", 1, scenario)
                 try:
                     fork = bench.exec("client", "pqfold_fork_check", timeout=60)
                     summary["fork_check"] = {"ok": True, "stdout": fork.stdout, "stderr": fork.stderr}
@@ -1031,7 +1209,8 @@ def main():
             try:
                 bench.cleanup()
             finally:
-                summary.update({"qdiscs": bench.qdiscs, "resilience": bench.resilience,
+                summary.update({"qdiscs": bench.qdiscs, "resilience": compact_resilience(bench.resilience),
+                                "results": aggregate(bench.records),
                                 "openssl": getattr(bench, "server", {}).get("openssl"),
                                 "providers": getattr(bench, "server", {}).get("providers"),
                                 "kernel": getattr(bench, "kernel", None),

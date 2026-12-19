@@ -1,0 +1,670 @@
+{
+  "git_commit": "827a77fb0b12c73206bf0e16609198065f16db96",
+  "status": "completed",
+  "timestamp_utc": "2026-12-19T18:06:33.338529+00:00",
+  "runs": 15,
+  "seed": 202603,
+  "profiles": [
+    "0%",
+    "15%",
+    "30%",
+    "40%",
+    "gemodel"
+  ],
+  "systems": [
+    "pqfold_f0",
+    "pqfold_f20",
+    "openssl_pqtls",
+    "openssl_pqquic",
+    "wireguard_tcp"
+  ],
+  "store_fs": "overlayfs",
+  "store_lease": 64,
+  "trace_store": false,
+  "benchmark_source_sha256": {
+    "bench.py": "1d5267071651c02709a8514887de592d8067a0041e84f38b3cbd79a4920d9505",
+    "Dockerfile": "ace2977b2609d891c5b4a73889c238f119d2775dbc490bb8f09be6948bfef8bb",
+    "docker-compose.yml": "8d52aad6b3accc370e6b2dfdc71d4c7715d2cdff4509b78bf85fc90d87ab2b2a",
+    "fork_check.cpp": "5fcaa3438b5e9c63dc6d9d567df8251ce2783b4b884fdb2d910e82e8f356f3c1",
+    "pqquic_bench.c": "8029b898cd23de0955135a3dc683c59cc012ee1b5b17f80a0266f46118b21eb6",
+    "pmtu_check.py": "12b6a864560a5d68db143a6d35121ff9840afd0a60c702e79cf8be85d629b0b9"
+  },
+  "comparison": "PQ-Fold UDP/FEC vs OpenSSL PQ-TLS/TCP vs OpenSSL PQ-QUIC vs classical WireGuard/TCP",
+  "wireguard_profile": "X25519 + ChaCha20-Poly1305; no PQ KEM or signature",
+  "counter_note": "overlayfs does not protect against full storage or VM rollback",
+  "wire_measurement": "sum of endpoint eth0 tx_bytes deltas from before worker launch through worker shutdown",
+  "quantiles": "p50 median; p95 and p99 nearest-rank; successful trials only",
+  "confidence": "one-sided 95% exact Clopper-Pearson upper bound on failure fraction",
+  "fsync_control": {
+    "filesystem": "overlayfs",
+    "runs": 15,
+    "fsync_calls": 30,
+    "file_bytes": 128,
+    "samples": [
+      {
+        "file_fsync_ms": 5.246023,
+        "dir_fsync_ms": 5.669583,
+        "total_ms": 11.141524
+      },
+      {
+        "file_fsync_ms": 4.40307,
+        "dir_fsync_ms": 5.380874,
+        "total_ms": 9.934686
+      },
+      {
+        "file_fsync_ms": 4.720756,
+        "dir_fsync_ms": 5.293355,
+        "total_ms": 10.216122
+      },
+      {
+        "file_fsync_ms": 4.818755,
+        "dir_fsync_ms": 3.434342,
+        "total_ms": 8.391016
+      },
+      {
+        "file_fsync_ms": 2.718757,
+        "dir_fsync_ms": 6.141377,
+        "total_ms": 8.996248
+      },
+      {
+        "file_fsync_ms": 4.696389,
+        "dir_fsync_ms": 5.75567,
+        "total_ms": 10.667095
+      },
+      {
+        "file_fsync_ms": 4.450071,
+        "dir_fsync_ms": 5.256934,
+        "total_ms": 9.847406
+      },
+      {
+        "file_fsync_ms": 4.386418,
+        "dir_fsync_ms": 5.30638,
+        "total_ms": 9.832147
+      },
+      {
+        "file_fsync_ms": 4.411416,
+        "dir_fsync_ms": 5.350015,
+        "total_ms": 9.909297
+      },
+      {
+        "file_fsync_ms": 2.904717,
+        "dir_fsync_ms": 3.500021,
+        "total_ms": 6.54524
+      },
+      {
+        "file_fsync_ms": 4.837101,
+        "dir_fsync_ms": 5.295528,
+        "total_ms": 10.265707
+      },
+      {
+        "file_fsync_ms": 4.432677,
+        "dir_fsync_ms": 5.226395,
+        "total_ms": 9.841045
+      },
+      {
+        "file_fsync_ms": 4.429411,
+        "dir_fsync_ms": 5.29086,
+        "total_ms": 9.844722
+      },
+      {
+        "file_fsync_ms": 5.371416,
+        "dir_fsync_ms": 5.206196,
+        "total_ms": 10.777188
+      },
+      {
+        "file_fsync_ms": 4.433769,
+        "dir_fsync_ms": 3.557602,
+        "total_ms": 8.174977
+      }
+    ]
+  },
+  "fork_check": {
+    "ok": true,
+    "stdout": "FORK_LOCKED session regression: PASS\n",
+    "stderr": ""
+  },
+  "qdiscs": {
+    "0%": {
+      "172.30.2.254": "qdisc netem 8009: root refcnt 33 limit 1000 delay 10ms seed 1393658267",
+      "172.30.1.254": "qdisc netem 800a: root refcnt 33 limit 1000 delay 10ms seed 3943568606"
+    },
+    "15%": {
+      "172.30.2.254": "qdisc netem 8009: root refcnt 33 limit 1000 delay 10ms loss 15% seed 2580554424",
+      "172.30.1.254": "qdisc netem 800a: root refcnt 33 limit 1000 delay 10ms loss 15% seed 1185895577"
+    },
+    "30%": {
+      "172.30.2.254": "qdisc netem 8009: root refcnt 33 limit 1000 delay 10ms loss 30% seed 3810304188",
+      "172.30.1.254": "qdisc netem 800a: root refcnt 33 limit 1000 delay 10ms loss 30% seed 1546028251"
+    },
+    "40%": {
+      "172.30.2.254": "qdisc netem 8009: root refcnt 33 limit 1000 delay 10ms loss 40% seed 3122827823",
+      "172.30.1.254": "qdisc netem 800a: root refcnt 33 limit 1000 delay 10ms loss 40% seed 2715752531"
+    },
+    "gemodel": {
+      "172.30.2.254": "qdisc netem 8009: root refcnt 33 limit 1000 delay 10ms loss gemodel p 5% r 25% 1-h 90% 1-k 10% seed 4271801715",
+      "172.30.1.254": "qdisc netem 800a: root refcnt 33 limit 1000 delay 10ms loss gemodel p 5% r 25% 1-h 90% 1-k 10% seed 1166293211"
+    }
+  },
+  "resilience": [
+    {
+      "profile": "0%",
+      "scenario": "roaming",
+      "system": "pqfold_f0",
+      "completion": true,
+      "status": "PASS",
+      "failure_reason": null,
+      "payload_bytes": 65536,
+      "sha256_ok": true,
+      "store_fs": "overlayfs",
+      "store_lease": 64,
+      "roamed": true,
+      "max_gen": 0,
+      "roaming": {
+        "old_ip": "172.30.1.2",
+        "new_ip": "172.30.1.3",
+        "old_port": 41372,
+        "new_port": 54135,
+        "responses_new_port": 31
+      }
+    },
+    {
+      "profile": "0%",
+      "scenario": "tun",
+      "system": "pqfold_f0",
+      "completion": true,
+      "status": "PASS",
+      "failure_reason": null,
+      "payload_bytes": 65536,
+      "sha256_ok": true,
+      "store_fs": "overlayfs",
+      "store_lease": 64,
+      "roamed": false,
+      "max_gen": null
+    },
+    {
+      "profile": "30%",
+      "scenario": "roaming",
+      "system": "pqfold_f0",
+      "completion": true,
+      "status": "PASS",
+      "failure_reason": null,
+      "payload_bytes": 65536,
+      "sha256_ok": true,
+      "store_fs": "overlayfs",
+      "store_lease": 64,
+      "roamed": true,
+      "max_gen": 0,
+      "roaming": {
+        "old_ip": "172.30.1.2",
+        "new_ip": "172.30.1.3",
+        "old_port": 35591,
+        "new_port": 40316,
+        "responses_new_port": 101
+      }
+    },
+    {
+      "profile": "30%",
+      "scenario": "tun",
+      "system": "pqfold_f0",
+      "completion": true,
+      "status": "PASS",
+      "failure_reason": null,
+      "payload_bytes": 65536,
+      "sha256_ok": true,
+      "store_fs": "overlayfs",
+      "store_lease": 64,
+      "roamed": false,
+      "max_gen": null
+    }
+  ],
+  "results": {
+    "0%": {
+      "pqfold_f0": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 255.36,
+        "p95_ms": 256.64,
+        "p99_ms": 256.64,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "pqfold_f20": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 337.51,
+        "p95_ms": 364.4,
+        "p99_ms": 364.4,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "openssl_pqtls": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 126.95,
+        "p95_ms": 129.62,
+        "p99_ms": 129.62,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "openssl_pqquic": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 347.15,
+        "p95_ms": 356.15,
+        "p99_ms": 356.15,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "wireguard_tcp": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 104.07,
+        "p95_ms": 104.58,
+        "p99_ms": 104.58,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      }
+    },
+    "15%": {
+      "pqfold_f0": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 2396.78,
+        "p95_ms": 6712.49,
+        "p99_ms": 6712.49,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "pqfold_f20": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 2733.82,
+        "p95_ms": 9261.98,
+        "p99_ms": 9261.98,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "openssl_pqtls": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 420.3,
+        "p95_ms": 6373.02,
+        "p99_ms": 6373.02,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "openssl_pqquic": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 1202.0,
+        "p95_ms": 6271.41,
+        "p99_ms": 6271.41,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "wireguard_tcp": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 1298.96,
+        "p95_ms": 16148.46,
+        "p99_ms": 16148.46,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      }
+    },
+    "30%": {
+      "pqfold_f0": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 7552.45,
+        "p95_ms": 10942.36,
+        "p99_ms": 10942.36,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "pqfold_f20": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 6343.25,
+        "p95_ms": 10792.06,
+        "p99_ms": 10792.06,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "openssl_pqtls": {
+        "n": 15,
+        "completed": 10,
+        "timeouts": 0,
+        "errors": 5,
+        "p50_ms": 6406.344999999999,
+        "p95_ms": 84790.82,
+        "p99_ms": 84790.82,
+        "failure_upper_95": 0.5774436628428432,
+        "any_endpoint_timeouts": 5,
+        "mixed_error_endpoint_timeouts": 5
+      },
+      "openssl_pqquic": {
+        "n": 15,
+        "completed": 13,
+        "timeouts": 1,
+        "errors": 1,
+        "p50_ms": 3919.0,
+        "p95_ms": 15815.0,
+        "p99_ms": 15815.0,
+        "failure_upper_95": 0.36344176554140206,
+        "any_endpoint_timeouts": 2,
+        "mixed_error_endpoint_timeouts": 1
+      },
+      "wireguard_tcp": {
+        "n": 15,
+        "completed": 10,
+        "timeouts": 2,
+        "errors": 3,
+        "p50_ms": 9533.4,
+        "p95_ms": 59647.1,
+        "p99_ms": 59647.1,
+        "failure_upper_95": 0.5774436628428432,
+        "any_endpoint_timeouts": 5,
+        "mixed_error_endpoint_timeouts": 3
+      }
+    },
+    "40%": {
+      "pqfold_f0": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 9303.62,
+        "p95_ms": 15733.57,
+        "p99_ms": 15733.57,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "pqfold_f20": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 10183.37,
+        "p95_ms": 14111.27,
+        "p99_ms": 14111.27,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "openssl_pqtls": {
+        "n": 15,
+        "completed": 0,
+        "timeouts": 1,
+        "errors": 14,
+        "p50_ms": null,
+        "p95_ms": null,
+        "p99_ms": null,
+        "failure_upper_95": 1.0,
+        "any_endpoint_timeouts": 15,
+        "mixed_error_endpoint_timeouts": 14
+      },
+      "openssl_pqquic": {
+        "n": 15,
+        "completed": 6,
+        "timeouts": 0,
+        "errors": 9,
+        "p50_ms": 17250.37,
+        "p95_ms": 59149.65,
+        "p99_ms": 59149.65,
+        "failure_upper_95": 0.8091353138258284,
+        "any_endpoint_timeouts": 2,
+        "mixed_error_endpoint_timeouts": 2
+      },
+      "wireguard_tcp": {
+        "n": 15,
+        "completed": 2,
+        "timeouts": 3,
+        "errors": 10,
+        "p50_ms": 63173.375,
+        "p95_ms": 87826.45,
+        "p99_ms": 87826.45,
+        "failure_upper_95": 0.9757742675314633,
+        "any_endpoint_timeouts": 13,
+        "mixed_error_endpoint_timeouts": 10
+      }
+    },
+    "gemodel": {
+      "pqfold_f0": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 3977.13,
+        "p95_ms": 9299.05,
+        "p99_ms": 9299.05,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "pqfold_f20": {
+        "n": 15,
+        "completed": 15,
+        "timeouts": 0,
+        "errors": 0,
+        "p50_ms": 3680.14,
+        "p95_ms": 9581.32,
+        "p99_ms": 9581.32,
+        "failure_upper_95": 0.1810362725220847,
+        "any_endpoint_timeouts": 0,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "openssl_pqtls": {
+        "n": 15,
+        "completed": 13,
+        "timeouts": 0,
+        "errors": 2,
+        "p50_ms": 1428.54,
+        "p95_ms": 52616.54,
+        "p99_ms": 52616.54,
+        "failure_upper_95": 0.36344176554140206,
+        "any_endpoint_timeouts": 2,
+        "mixed_error_endpoint_timeouts": 2
+      },
+      "openssl_pqquic": {
+        "n": 15,
+        "completed": 13,
+        "timeouts": 1,
+        "errors": 1,
+        "p50_ms": 3152.96,
+        "p95_ms": 38814.24,
+        "p99_ms": 38814.24,
+        "failure_upper_95": 0.36344176554140206,
+        "any_endpoint_timeouts": 1,
+        "mixed_error_endpoint_timeouts": 0
+      },
+      "wireguard_tcp": {
+        "n": 15,
+        "completed": 14,
+        "timeouts": 0,
+        "errors": 1,
+        "p50_ms": 2537.585,
+        "p95_ms": 52866.99,
+        "p99_ms": 52866.99,
+        "failure_upper_95": 0.2793961936128765,
+        "any_endpoint_timeouts": 1,
+        "mixed_error_endpoint_timeouts": 1
+      }
+    }
+  },
+  "openssl": "OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)",
+  "providers": "Providers:\n  default\n    name: OpenSSL Default Provider\n    version: 3.5.10\n    status: active\n",
+  "kernel": "6.6.87.2-microsoft-standard-WSL2",
+  "filesystems": {
+    "client": {
+      "/run/pqfold-store": "tmpfs",
+      "/tmp": "overlayfs"
+    },
+    "server": {
+      "/run/pqfold-store": "tmpfs",
+      "/tmp": "overlayfs"
+    }
+  },
+  "tmpfs_control": {
+    "results": {
+      "0%": {
+        "pqfold_f0": {
+          "n": 5,
+          "completed": 5,
+          "timeouts": 0,
+          "errors": 0,
+          "p50_ms": 246.17,
+          "p95_ms": 246.53,
+          "p99_ms": 246.53,
+          "failure_upper_95": 0.4507197283469412
+        }
+      },
+      "30%": {
+        "pqfold_f0": {
+          "n": 5,
+          "completed": 5,
+          "timeouts": 0,
+          "errors": 0,
+          "p50_ms": 6522.51,
+          "p95_ms": 8892.82,
+          "p99_ms": 8892.82,
+          "failure_upper_95": 0.4507197283469412
+        }
+      }
+    },
+    "runs": 5,
+    "store_fs": "tmpfs",
+    "store_lease": 64
+  },
+  "resilience_preflight": {
+    "fork_check": {
+      "ok": true,
+      "stdout": "FORK_LOCKED session regression: PASS\n",
+      "stderr": ""
+    },
+    "resilience": [
+      {
+        "profile": "0%",
+        "scenario": "roaming",
+        "system": "pqfold_f0",
+        "completion": true,
+        "status": "PASS",
+        "failure_reason": null,
+        "payload_bytes": 65536,
+        "sha256_ok": true,
+        "store_fs": "overlayfs",
+        "store_lease": 64,
+        "roamed": true,
+        "max_gen": 0,
+        "roaming": {
+          "old_ip": "172.30.1.2",
+          "new_ip": "172.30.1.3",
+          "old_port": 60231,
+          "new_port": 54188,
+          "responses_new_port": 27
+        }
+      },
+      {
+        "profile": "0%",
+        "scenario": "tun",
+        "system": "pqfold_f0",
+        "completion": true,
+        "status": "PASS",
+        "failure_reason": null,
+        "payload_bytes": 65536,
+        "sha256_ok": true,
+        "store_fs": "overlayfs",
+        "store_lease": 64,
+        "roamed": false,
+        "max_gen": null
+      },
+      {
+        "profile": "30%",
+        "scenario": "roaming",
+        "system": "pqfold_f0",
+        "completion": true,
+        "status": "PASS",
+        "failure_reason": null,
+        "payload_bytes": 65536,
+        "sha256_ok": true,
+        "store_fs": "overlayfs",
+        "store_lease": 64,
+        "roamed": true,
+        "max_gen": 0,
+        "roaming": {
+          "old_ip": "172.30.1.2",
+          "new_ip": "172.30.1.3",
+          "old_port": 56810,
+          "new_port": 33284,
+          "responses_new_port": 128
+        }
+      },
+      {
+        "profile": "30%",
+        "scenario": "tun",
+        "system": "pqfold_f0",
+        "completion": true,
+        "status": "PASS",
+        "failure_reason": null,
+        "payload_bytes": 65536,
+        "sha256_ok": true,
+        "store_fs": "overlayfs",
+        "store_lease": 64,
+        "roamed": false,
+        "max_gen": null
+      }
+    ]
+  },
+  "ipv6_roaming": {
+    "tested": false,
+    "reason": "Compose topology is IPv4-only"
+  },
+  "release_assets": {
+    "arena-v21-827a77f.jsonl": {
+      "sha256": "d7ca9a1ee77a53968aacd8fd09c61d24b03d56b857602e553dcef4ef5b2c5d9b",
+      "bytes": 6533766
+    },
+    "arena-v21-827a77f.jsonl.gz": {
+      "sha256": "0803e0383dd3fd741e9876242ab6e9fe9606c8efdb6b9982464b79717a5591fe",
+      "bytes": 412553
+    },
+    "gzip_round_trip_sha256": "d7ca9a1ee77a53968aacd8fd09c61d24b03d56b857602e553dcef4ef5b2c5d9b"
+  }
+}

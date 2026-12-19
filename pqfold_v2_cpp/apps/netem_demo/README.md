@@ -4,12 +4,15 @@
 # S2B netem benchmark
 
 The comparison is **system-level**, not a comparison of equivalent protocols:
-PQ-Fold (UDP, IR-RS FEC, X25519/ML-KEM-1024/ML-DSA-87, optionally HQC-5)
-versus OpenSSL 3.5/3.6 (TLS 1.3 over TCP). NLM-512 is disabled. Run from
-the repository root with Docker Compose and Python 3:
+PQ-Fold f0/f20 (UDP, IR-RS FEC, X25519/ML-KEM-1024/ML-DSA-87, optionally
+HQC-5), OpenSSL 3.5.10 PQ-TLS over TCP, OpenSSL 3.5.10 PQ-QUIC over UDP,
+and kernel WireGuard carrying TCP. WireGuard uses classical X25519 and
+ChaCha20-Poly1305, with no post-quantum KEM or signatures. NLM-512 is
+disabled. Run from the repository root with Docker Compose, Python 3,
+`CAP_NET_ADMIN` and `/dev/net/tun`:
 
 ```sh
-python3 pqfold_v2_cpp/apps/netem_demo/bench.py --runs 30
+python3 pqfold_v2_cpp/apps/netem_demo/bench.py --runs 15 --store-fs overlayfs --store-lease 64 --output /outside/repository/arena.jsonl
 ```
 
 `--output PATH` selects a new JSONL output file. Existing results are never
@@ -26,12 +29,15 @@ retains the full matrix and those controls.
 
 The image builds OpenSSL 3.5.10 and iproute2 6.6.0 from pinned, SHA-256
 verified upstream archives. TLS uses the native default provider, an
-ML-DSA-87 certificate and the `SecP384r1MLKEM1024` group. Every trial checks
-the protocol, negotiated group and peer handshake signature. No oqsprovider
-is used.
+ML-DSA-87 certificate and the `SecP384r1MLKEM1024` group. TLS and QUIC
+verify the server certificate, protocol, negotiated group and peer handshake
+signature. QUIC uses `OSSL_QUIC_server_method` and
+`OSSL_QUIC_client_method` with a bidirectional stream. No oqsprovider is used.
+WireGuard gets new keys and fresh kernel interfaces for each trial, then
+cleans up both interfaces; its TCP connection initiates a fresh handshake.
 
 Two router egress interfaces each apply 10 ms netem delay. Profiles add
-random loss of 0%, 15%, or 30%, or `loss gemodel 5% 25% 90% 10%`.
+random loss of 0%, 15%, 30%, or 40%, or `loss gemodel 5% 25% 90% 10%`.
 Per-profile, per-repetition and per-direction PRNG seeds derive from
 `--seed` (default 202603); the same repetition uses the same seeds for
 each system. Every record contains both actual `tc qdisc show` outputs and
@@ -54,9 +60,9 @@ successful trials only, while failure counts and the one-sided 95% exact
 Clopper-Pearson upper bound use all trials. With 30/30 passes the upper
 failure bound is approximately 9.5%, not zero.
 
-The network matrix uses a fresh monotonic store on tmpfs for each trial.
-For an overlayfs comparison use `--store-fs overlayfs --store-lease 1` or
-`--store-lease 64`. With `--trace-store`, `store_renames` records successful
+The default network matrix uses a fresh monotonic store on tmpfs for each
+trial. Use `--store-fs overlayfs --store-lease 64` for the disk-backed
+comparison above. With `--trace-store`, `store_renames` records successful
 atomic replacements separately for client and server using inotify. Each
 replacement follows the file fsync; it is not an independent measurement of
 successful directory fsync or physical-media durability. Monitoring adds
@@ -65,9 +71,40 @@ overhead.
 performs a file write, file `fsync`, rename and directory `fsync` on `/tmp`
 overlayfs and records every sample and the number of calls. This measures
 the container filesystem layer, not a guarantee of physical-media durability.
-Separate loss-free functional checks cover live UDP IP and port roaming, TUN with
-ICMP and an 8 KiB TCP stream, and the deterministic `FORK_LOCKED` session
-regression. TUN requires `/dev/net/tun` and `CAP_NET_ADMIN`.
+An unfiltered run also checks live IPv4 UDP IP/port roaming and Linux TUN
+with ICMP and a 64 KiB TCP stream at 0% and 30%, plus the deterministic
+`FORK_LOCKED` session regression. The Compose topology does not provide an
+IPv6 roaming test. These tests do not establish WinTun or utun readiness.
+
+### Arena results on core `827a77f`
+
+The [compact summary](results/arena-v21-827a77f.summary.json) identifies the
+benchmark sources and external raw artifacts. Each cell below is
+`completed/n; p50/p95 ms`, with quantiles only for successful transfers.
+All runs used 64 KiB, 10 ms per direction and a 90-second deadline;
+PQ-Fold used an overlayfs store with lease 64. These are measurements of
+different complete systems, not equivalent cryptographic protocols.
+
+| Loss | PQ-Fold f0 | PQ-Fold f20 | PQ-TLS | PQ-QUIC | WireGuard/TCP |
+|---|---|---|---|---|---|
+| 0% | 15/15; 255.36/256.64 | 15/15; 337.51/364.40 | 15/15; 126.95/129.62 | 15/15; 347.15/356.15 | 15/15; 104.07/104.58 |
+| 15% | 15/15; 2396.78/6712.49 | 15/15; 2733.82/9261.98 | 15/15; 420.30/6373.02 | 15/15; 1202.00/6271.41 | 15/15; 1298.96/16148.46 |
+| 30% | 15/15; 7552.45/10942.36 | 15/15; 6343.25/10792.06 | 10/15; 6406.34/84790.82 | 13/15; 3919.00/15815.00 | 10/15; 9533.40/59647.10 |
+| 40% | 15/15; 9303.62/15733.57 | 15/15; 10183.37/14111.27 | 0/15; — | 6/15; 17250.37/59149.65 | 2/15; 63173.38/87826.45 |
+| gemodel | 15/15; 3977.13/9299.05 | 15/15; 3680.14/9581.32 | 13/15; 1428.54/52616.54 | 13/15; 3152.96/38814.24 | 14/15; 2537.59/52866.99 |
+
+With 15/15 successes, the one-sided 95% upper failure bound is still 18.1%.
+The summary separately records any endpoint timeout: a server timeout can
+also produce a client EOF classified as `ERROR`, so those counts can overlap
+the aggregate error count. At 40% loss PQ-QUIC also reported OpenSSL internal
+errors; their root cause was not established.
+
+The main run and preflight both passed the 64 KiB Linux TUN and live IPv4
+IP/port roaming checks at 0% and 30%, and `FORK_LOCKED` passed. IPv6 roaming,
+WinTun and utun were not tested. A separate tmpfs f0 control passed 5/5 at
+each loss level: p50/p95 246.17/246.53 ms at 0% and 6522.51/8892.82 ms at
+30%. The historical
+[Iter 3 summary](results/iter3-28800bf.summary.json) remains separate.
 
 ### Isolated PMTU check
 

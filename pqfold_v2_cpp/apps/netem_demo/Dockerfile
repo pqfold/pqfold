@@ -52,6 +52,7 @@ COPY pqfold_v2_cpp/examples/ /workspace/pqfold_v2_cpp/examples/
 COPY pqfold_v2_cpp/apps/pqfold_tunnel/ /workspace/pqfold_v2_cpp/apps/pqfold_tunnel/
 COPY pqfold_v2_cpp/tests/test_session_cpp.cpp /workspace/pqfold_v2_cpp/tests/test_session_cpp.cpp
 COPY pqfold_v2_cpp/apps/netem_demo/fork_check.cpp /workspace/pqfold_v2_cpp/apps/netem_demo/fork_check.cpp
+COPY pqfold_v2_cpp/apps/netem_demo/pqquic_bench.c /workspace/pqfold_v2_cpp/apps/netem_demo/pqquic_bench.c
 RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang \
       -DCMAKE_CXX_COMPILER=clang++ -DBUILD_TESTING=OFF -DPQFOLD_BUILD_FUZZERS=OFF \
@@ -63,16 +64,20 @@ RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build -G Ninja \
       /workspace/pqfold_v2_cpp/apps/netem_demo/fork_check.cpp \
       /workspace/build/libpqfold_v2_gate1a.a /workspace/build/libpqfold_monocypher.a \
       -L/opt/liboqs/lib -loqs -lcrypto -o /workspace/build/pqfold_fork_check
+RUN clang -std=c11 -O2 -Wall -Wextra -Werror -I/opt/openssl/include \
+    /workspace/pqfold_v2_cpp/apps/netem_demo/pqquic_bench.c \
+    -L/opt/openssl/lib -lssl -lcrypto -o /workspace/build/pqquic_bench
 
 FROM ubuntu:24.04
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates iproute2 iputils-ping python3 \
+    ca-certificates iproute2 iputils-ping python3 wireguard-tools \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/liboqs/ /opt/liboqs/
 COPY --from=build /opt/openssl/ /opt/openssl/
 COPY --from=build /workspace/build/pqfold_tunnel /usr/local/bin/pqfold_tunnel
 COPY --from=build /workspace/build/pqfold_fork_check /usr/local/bin/pqfold_fork_check
+COPY --from=build /workspace/build/pqquic_bench /usr/local/bin/pqquic_bench
 COPY --from=build /tmp/iproute2/tc/tc /usr/local/sbin/tc
 COPY --from=build /workspace/build/libpqfold_v2.so /opt/pqfold/lib/libpqfold_v2.so
 ENV PATH=/opt/openssl/bin:$PATH
