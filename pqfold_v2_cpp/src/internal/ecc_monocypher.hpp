@@ -13,6 +13,7 @@ bool x25519_dh(std::span<const std::uint8_t, 32> secret,
 EccKey ed25519_public_from_seed(std::span<const std::uint8_t, 32> seed);
 EdSignature ed25519_sign(std::span<const std::uint8_t, 32> seed,
                          std::span<const std::uint8_t> message);
+bool ed25519_has_small_order(std::span<const std::uint8_t, 32> point);
 bool ed25519_verify(std::span<const std::uint8_t, 32> public_key,
                     std::span<const std::uint8_t> message,
                     std::span<const std::uint8_t> signature);

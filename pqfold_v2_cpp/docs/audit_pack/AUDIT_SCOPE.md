@@ -4,7 +4,7 @@
 
 This inventory fingerprints the v2.1.0-dev ABI v2 / HQC v5.1.0 / F01 snapshot of 43
 critical source/header files: all `src/internal/*.cpp`,
-`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,601 lines.
+`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,651 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
 Windows checkout with CRLF conversion. They identify the source snapshot
 independently of changes outside the listed paths.
@@ -17,18 +17,18 @@ snapshot. The historical release tag remains a separate audit boundary.
 |---|---:|---|
 | `src/internal/aead_siv.cpp` | 722 | `b7ccbe0e2235ae888605641d4c60620a2191ed8f2918391aec8ca328f59f4b73` |
 | `src/internal/aead_siv.hpp` | 33 | `80f747a4f0e615777be7cd94365a49e935841ccd53bfc54d00eb4b22238844b7` |
-| `src/internal/c_abi.cpp` | 355 | `ed23688d820b9bc1cac2b83ac43a451950d953a0d9d7b7f61222d4f37496d282` |
+| `src/internal/c_abi.cpp` | 366 | `992cfa0c9c8736eccc5a3d1118ff37c23c28e250bdcce16f13fb03bae341bbf1` |
 | `src/internal/cell_framing.cpp` | 221 | `19a6731fae703629b34b93e6905ddcad7bc246c5f2835f45497b470e465531d9` |
 | `src/internal/cell_framing.hpp` | 58 | `dbad70a28091af37b2927970047866ca567e3775e1c106b02825d401f8bfe18c` |
 | `src/internal/combiner.cpp` | 154 | `f061a19cc8fb1a00dddb11ab97e2767b4a54f8f0300bb1cc1991509a6fa41302` |
 | `src/internal/combiner.hpp` | 28 | `363ad044fd28e8d4a45a3ee37c7712c0853b8bef236ff6bc4174e6db8ee06a0d` |
 | `src/internal/common.hpp` | 26 | `48b17d62e8671e154e76e2563e8ebcd51bc36c2e22a97b9c8e92ee1cd0e280f2` |
-| `src/internal/deep_manager.cpp` | 279 | `9e0ac472d0977e2532437be0066489326f849f44bcffe1875d01674969d4ef57` |
-| `src/internal/deep_manager.hpp` | 81 | `b354cd18b627dd2c331bead00bf871c9c0d1f391fc2f9423672b49afa7c17814` |
-| `src/internal/duplex.cpp` | 230 | `d813f95cfbe116018abd938b98bc978ee99d255bd11657be97a3ae7a27d4711d` |
-| `src/internal/duplex.hpp` | 49 | `7c3ff7632ccb066ad1620d3c6449de7ab367117d7f5c4b9d51aa44c97382d4ab` |
-| `src/internal/ecc_monocypher.cpp` | 87 | `c7bd4c5f92ec4f5863deed12e900063d70012b0ff6b80e57e407a888e9d757fa` |
-| `src/internal/ecc_monocypher.hpp` | 19 | `3e7df69986a1942aec0cb1152e408464833ba0960319bcde44d5b3020316c1f3` |
+| `src/internal/deep_manager.cpp` | 284 | `60888c4d4b41a5d6896fb7d8f08d9ab3672a2911024655be2ddc935dd4c80b3c` |
+| `src/internal/deep_manager.hpp` | 85 | `987163258f62753c7106643965da5db3c7ace7258409626b3187ab208444ba1c` |
+| `src/internal/duplex.cpp` | 230 | `e09605a5d7bb620b0ef86ef60ea73f33e2726001b6437efa110f89e4f4999c70` |
+| `src/internal/duplex.hpp` | 48 | `3bdf82059873b08caf1245a8058b3d95c82b5fa4f1ebd35344081924a7888f2d` |
+| `src/internal/ecc_monocypher.cpp` | 88 | `a2484b3225652efa2f340e101ce5bb6c687f529bee38524ff2a5020c70ccf005` |
+| `src/internal/ecc_monocypher.hpp` | 20 | `dced441740f678e7edf2c3e36c8e1e23f8c1d2e3c811fcfd3a651c6d9e4e8473` |
 | `src/internal/epoch_state.cpp` | 224 | `3c0c6e374616ad42dc0c03a0be7c05d2272937347380c6177daf0d6570f9bc0c` |
 | `src/internal/epoch_state.hpp` | 96 | `add104970da5f01f73075ad65b4ac6e3c8349a36827c4a02795b152a7e9cf86f` |
 | `src/internal/fec_manager.cpp` | 241 | `669df526ee4fb82cf52b6f764c7c21b28b8cfc4d2442d38809afa08cd8d3b36d` |
@@ -37,7 +37,7 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/framechain.hpp` | 58 | `8c421a9be5193be9aa6229620e65d258edc37d97f47299be8fdf2ceaf53ada96` |
 | `src/internal/hash_kdf.cpp` | 28 | `c1efb4e52c429b390ac25289a8ff55c015c97f3229273c98c26491d6c7207438` |
 | `src/internal/hash_kdf.hpp` | 18 | `473b6b0182b9a89f2e462d807c94470df1d008d91c328fb84a0fcd750453e4d6` |
-| `src/internal/init_fsm.cpp` | 542 | `f2daa905f6946356b3f7252ce34ee741e5049bd9f429fc3733603fa20a2064df` |
+| `src/internal/init_fsm.cpp` | 542 | `d5f7b059b7abe4320b08eaf48bb8c9182798b2cdf86706818a45f6b3f036140c` |
 | `src/internal/init_fsm.hpp` | 79 | `5a59cbe467681ac818733aa99867b0e78cdb0882af53b57be4751ba6570c673d` |
 | `src/internal/ir_fec.cpp` | 140 | `40b98f77aaca4a4ba26df0e186e06a93a19c1dfd2fb99d5a9dbc10632ec83d62` |
 | `src/internal/ir_fec.hpp` | 16 | `a8ad5b4a6751fffe4902442e4e162e5166438f4f49252ce192025b64d5dd3e02` |
@@ -45,10 +45,10 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/key_schedule.hpp` | 26 | `6ccac4ba7770f187fea2126d0fe1ca27e1b927b7b5e7c02c92db27539d6ebfc0` |
 | `src/internal/nlm512.cpp` | 158 | `7640a265ee079bdd66ee1e510573e4a4093607e21aa6f7489ccc4ae8e8fc9eac` |
 | `src/internal/nlm512.hpp` | 24 | `aa961b32dcd37d7e944cb2c64396341f98e5319de9a7f976dfa517891c31f42d` |
-| `src/internal/node_fsm.cpp` | 944 | `5c0379a3fd7a35b918fbe6662179e93f562b753032aeb18b4c1e96790d2f325f` |
-| `src/internal/node_fsm.hpp` | 150 | `43d1d950278eb26dbaf5af1cf73ce0dcb7f42a081c63815d88a6fe4bf2192875` |
-| `src/internal/os_rng.cpp` | 55 | `b129af1e7ff959d05fa1500ac44fc88d340e386a552892f935b9843379b0545a` |
-| `src/internal/os_rng.hpp` | 8 | `297ad28f7aff61fd80dc58a56a52f4e682e82c98932680bd748ebd8cd62bc264` |
+| `src/internal/node_fsm.cpp` | 956 | `d6ce1012dd498860d687a25d711ba55f229f116537045810cac03049c6d1021a` |
+| `src/internal/node_fsm.hpp` | 151 | `69c26b46b3e10772f6f8d5c4405752a18e117fbdee9215812d198ee17f67545e` |
+| `src/internal/os_rng.cpp` | 64 | `5bb211b317f27a70f8022c3b9d5acc892154e2279cfd465acb3d8559c7ad958d` |
+| `src/internal/os_rng.hpp` | 15 | `2b852047d260ef18d6f84ac910c949ce962e7c99e0f0585672c77cf417138b12` |
 | `src/internal/pq_oqs.cpp` | 133 | `d264a8dd0e75f5accfb673ea08ffe9e0c67e4f6b6d54b0d8619829ce0d074878` |
 | `src/internal/pq_oqs.hpp` | 41 | `1d623cb5d3e0116ab751afe6bc10700abdb70b87e9aaae27b2fade9494fb40ec` |
 | `src/internal/secure_wipe.hpp` | 50 | `45a6f62c5ec5eb040964b32e9b06d2350500de67165e2dab070ab7c6814b9299` |

@@ -2,6 +2,7 @@
 #include "common.hpp"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -28,7 +29,7 @@ void os_random(std::span<std::uint8_t> output) {
         const auto status = BCryptGenRandom(nullptr, output.data() + offset, count, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
         if (status < 0) {
             secure_zero(output.data(), output.size());
-            throw std::runtime_error("BCryptGenRandom failed: " +
+            throw EntropyError("BCryptGenRandom failed: " +
                                      std::to_string(static_cast<unsigned long>(status)));
         }
         offset += count;
@@ -45,11 +46,19 @@ void os_random(std::span<std::uint8_t> output) {
         if (result <= 0) {
             const int error = errno;
             secure_zero(output.data(), output.size());
-            throw std::runtime_error(result == 0 ? "getrandom returned zero" :
-                                     std::string("getrandom failed: ") + std::strerror(error));
+            throw EntropyError(result == 0 ? "getrandom returned zero" :
+                               std::string("getrandom failed: ") + std::strerror(error));
         }
         offset += static_cast<std::size_t>(result);
     }
 #endif
+}
+void require_extra_entropy(ExtraEntropyFn extra, void* context) {
+    if (!extra) return;
+    std::array<std::uint8_t, 4096> bytes{};
+    pqfold_v2::detail::WipeGuard guard(bytes);
+    auto length = bytes.size();
+    if (!extra(context, bytes.data(), &length) || length == 0 || length > bytes.size())
+        throw EntropyError("extra entropy callback failed");
 }
 }

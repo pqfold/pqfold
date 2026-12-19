@@ -68,6 +68,16 @@ static int failed_entropy(void* raw, uint8_t* output, size_t* length) {
     (void)raw; (void)output; (void)length;
     return 0;
 }
+static int switched_entropy(void* raw, uint8_t* output, size_t* length) {
+    int mode = *(const int*)raw;
+    if (mode == 1) return 0;
+    if (mode == 2) { ++*length; return 1; }
+    if (mode == 3) { *length = 0; return 1; }
+    if (*length < 16) return 0;
+    memset(output, 0x5a, 16);
+    *length = 16;
+    return 1;
+}
 static pqfold_status_t routed_tx(pqfold_ctx* ctx, uint8_t cell[PQFOLD_CELL_SIZE], uint64_t now) {
     uint8_t destination[256];
     size_t length;
@@ -261,7 +271,7 @@ static int deep_overdue_status(void) {
     ac.node_id = aid; ac.node_id_len = sizeof(aid) - 1; ac.role = PQFOLD_ROLE_INITIATOR;
     bc.node_id = bid; bc.node_id_len = sizeof(bid) - 1; bc.role = PQFOLD_ROLE_RESPONDER;
     ac.fold_interval_c0 = bc.fold_interval_c0 = 1;
-    ac.deep_interval_epochs = bc.deep_interval_epochs = 100;
+    ac.deep_interval_epochs = bc.deep_interval_epochs = 1;
     ac.max_epochs_without_deep = bc.max_epochs_without_deep = 1;
     CHECK(pqfold_create(&ac, &a) == PQFOLD_OK && pqfold_create(&bc, &b) == PQFOLD_OK);
     CHECK(pqfold_get_identity(a, a_ed, a_m) == PQFOLD_OK && pqfold_get_identity(b, b_ed, b_m) == PQFOLD_OK);
@@ -274,7 +284,7 @@ static int deep_overdue_status(void) {
         CHECK(pqfold_get_info(a, &ai) == PQFOLD_OK && pqfold_get_info(b, &bi) == PQFOLD_OK);
     } while (now < stop && (ai.state != PQFOLD_STATE_ACTIVE || bi.state != PQFOLD_STATE_ACTIVE));
     CHECK(ai.state == PQFOLD_STATE_ACTIVE && bi.state == PQFOLD_STATE_ACTIVE);
-    for (generation = 0; generation < 2; ++generation) {
+    for (generation = 0; generation < 1; ++generation) {
         CHECK(pqfold_send(a, payload, 1, now) == PQFOLD_OK);
         stop = now + 9000;
         do {
@@ -510,8 +520,19 @@ static int exchange(void) {
           pqfold_get_identity(probe, probe_ed, probe_m) == PQFOLD_OK);
     pqfold_destroy(probe); probe = NULL;
     ac.extra_entropy_cb = failed_entropy;
+    CHECK(pqfold_create(&ac, &probe) == PQFOLD_STATUS_INTERNAL_ERROR && probe == NULL);
+    ac.extra_entropy_cb = switched_entropy;
+    ac.extra_entropy_ctx = &deny;
+    deny = 2;
+    CHECK(pqfold_create(&ac, &probe) == PQFOLD_STATUS_INTERNAL_ERROR && probe == NULL);
+    deny = 3;
+    CHECK(pqfold_create(&ac, &probe) == PQFOLD_STATUS_INTERNAL_ERROR && probe == NULL);
+    deny = 0;
     CHECK(pqfold_create(&ac, &probe) == PQFOLD_OK);
     CHECK(pqfold_trust_peer(probe, bid, sizeof(bid) - 1, b_ed, b_m) == PQFOLD_OK);
+    deny = 1;
+    CHECK(pqfold_connect(probe, addr_b, sizeof(addr_b) - 1, now) == PQFOLD_STATUS_INTERNAL_ERROR);
+    deny = 0;
     CHECK(pqfold_connect(probe, addr_b, sizeof(addr_b) - 1, now) == PQFOLD_STATUS_INTERNAL_ERROR);
     pqfold_destroy(probe);
     pqfold_destroy(a); pqfold_destroy(b);

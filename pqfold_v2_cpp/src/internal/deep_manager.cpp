@@ -44,15 +44,18 @@ DeepContribution::DeepContribution(std::uint32_t id, PqBytes pk, PqBytes ct, Byt
     std::copy(ss.begin(), ss.end(), ss_hqc.begin());
 }
 DeepContribution::~DeepContribution() { secure_zero(ss_hqc.data(), ss_hqc.size()); }
-DeepManager::DeepManager(PqBackend& backend, Role role, std::uint32_t interval, std::uint32_t max_epochs)
-    : backend_(backend), role_(role), interval_(interval), max_epochs_(max_epochs),
+DeepManager::DeepManager(PqBackend& backend, Role role, std::uint32_t interval, std::uint32_t max_epochs,
+                         ExtraEntropyFn extra, void* extra_ctx)
+    : backend_(backend), role_(role), extra_(extra), extra_ctx_(extra_ctx),
+      interval_(interval), max_epochs_(max_epochs),
       next_id_(role == Role::initiator ? 1 : 2) {
-    if ((role != Role::initiator && role != Role::responder) || !interval || !max_epochs)
+    if ((role != Role::initiator && role != Role::responder) || !interval || !max_epochs ||
+        interval > max_epochs)
         throw std::invalid_argument("invalid deep policy");
 }
 DeepManager::~DeepManager() = default;
 std::unique_ptr<DeepManager> DeepManager::clone_for_test() const {
-    auto result = std::make_unique<DeepManager>(backend_, role_, interval_, max_epochs_);
+    auto result = std::make_unique<DeepManager>(backend_, role_, interval_, max_epochs_, extra_, extra_ctx_);
     result->next_id_ = next_id_; result->epochs_without_deep_ = epochs_without_deep_;
     result->acks_ = acks_; result->deferred_ = deferred_;
     for (const auto& [id, record] : records_) result->records_.emplace(id, record->clone());
@@ -73,6 +76,7 @@ PqBuffer DeepManager::create_offer() {
     if (next_id_ >= NO_DEEP_BINDING) throw std::overflow_error("deep id exhausted");
     const auto id = static_cast<std::uint32_t>(next_id_);
     check_id(id, true);
+    require_extra_entropy(extra_, extra_ctx_);
     auto pair = backend_.hqc_keypair();
     pqfold_v2::detail::WipeGuard guard(pair.second);
     auto record = std::make_unique<Record>();
@@ -105,6 +109,7 @@ PqBuffer DeepManager::receive_offer(PqBytes payload) {
         queue_ack(id);
         return result;
     }
+    require_extra_entropy(extra_, extra_ctx_);
     auto pair = backend_.hqc_encaps(pk);
     pqfold_v2::detail::WipeGuard guard(pair.second);
     auto record = std::make_unique<Record>();

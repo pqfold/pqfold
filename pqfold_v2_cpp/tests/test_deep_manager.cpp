@@ -78,12 +78,32 @@ void run() {
     check(b.receive_offer(offer_a) == ct_a, "retired retransmission");
     b.release_retired(1);
     rejects<std::invalid_argument>([&] { b.receive_offer(offer_a); });
-    for (unsigned i = 0; i < 2; ++i) {
-        a.commit_consumed(NO_DEEP_BINDING, NO_DEEP_BINDING, {});
-        check(!a.deep_overdue(), "premature overdue");
-    }
     a.commit_consumed(NO_DEEP_BINDING, NO_DEEP_BINDING, {});
-    check(a.deep_overdue() && a.offer_due(), "missing overdue");
+    check(!a.deep_overdue(), "premature overdue");
+    a.commit_consumed(NO_DEEP_BINDING, NO_DEEP_BINDING, {});
+    check(a.deep_overdue() && a.offer_due(), "missing overdue at limit");
+    a.commit_consumed(NO_DEEP_BINDING, NO_DEEP_BINDING, {});
+    check(a.deep_overdue(), "overdue lost after limit");
+    auto recovery_offer = a.create_offer();
+    auto recovery_ct = b.receive_offer(recovery_offer);
+    a.receive_ct(recovery_ct);
+    a.ack_sent(3);
+    auto recovery_id = a.consume_selected(3, NO_DEEP_BINDING);
+    a.commit_consumed(3, NO_DEEP_BINDING, recovery_id);
+    check(!a.deep_overdue(), "DeepKEM did not clear overdue");
+    rejects<std::invalid_argument>([&] { DeepManager invalid(backend, Role::initiator, 0, 1); });
+    rejects<std::invalid_argument>([&] { DeepManager invalid(backend, Role::initiator, 1, 0); });
+    rejects<std::invalid_argument>([&] { DeepManager invalid(backend, Role::initiator, 2, 1); });
+    DeepManager minimum(backend, Role::initiator, 1, 1);
+    check(!minimum.deep_overdue(), "minimum policy initially overdue");
+    minimum.commit_consumed(NO_DEEP_BINDING, NO_DEEP_BINDING, {});
+    check(minimum.deep_overdue(), "minimum policy did not stop at one epoch");
+    DeepManager defaults(backend, Role::initiator);
+    for (unsigned epoch = 1; epoch <= 17; ++epoch) {
+        defaults.commit_consumed(NO_DEEP_BINDING, NO_DEEP_BINDING, {});
+        check(defaults.offer_due() == (epoch >= 4), "default offer interval boundary");
+        check(defaults.deep_overdue() == (epoch >= 16), "default overdue boundary");
+    }
 }
 class FailingBackend : public PqBackend {
 public:
@@ -111,8 +131,33 @@ void decapsulation_failure() {
     rejects<std::invalid_argument>([&] { a.receive_ct(ct); });
     check(!a.has_secret_key(1) && !a.has_shared_secret(1), "failed decapsulation retained secret");
 }
+void entropy_failure() {
+    struct Context { bool fail = false; } ctx;
+    auto callback = [](void* raw, std::uint8_t* out, std::size_t* size) {
+        if (static_cast<Context*>(raw)->fail) return false;
+        if (*size < 1) return false;
+        out[0] = 7; *size = 1;
+        return true;
+    };
+    PqBackend backend;
+    DeepManager a(backend, Role::initiator, 1, 2, callback, &ctx);
+    DeepManager b(backend, Role::responder, 1, 2, callback, &ctx);
+    ctx.fail = true;
+    rejects<EntropyError>([&] { (void)a.create_offer(); });
+    ctx.fail = false;
+    auto offer = a.create_offer();
+    check(offer[3] == 1, "failed HQC key generation consumed an ID");
+    const auto before = backend.hqc_encaps_count();
+    ctx.fail = true;
+    rejects<EntropyError>([&] { (void)b.receive_offer(offer); });
+    check(backend.hqc_encaps_count() == before, "HQC ran after entropy failure");
+    ctx.fail = false;
+    auto ct = b.receive_offer(offer);
+    check(ct.size() == 14425 && backend.hqc_encaps_count() == before + 1,
+          "HQC did not recover after entropy callback");
+}
 }
 int main() {
-    try { run(); decapsulation_failure(); }
+    try { run(); decapsulation_failure(); entropy_failure(); }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

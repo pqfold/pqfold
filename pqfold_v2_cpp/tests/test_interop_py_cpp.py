@@ -10,6 +10,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from pqfold_v2 import framing, handshake, primitives
+from pqfold_v2.deep_manager import DeepManager
 from pqfold_v2.oqs_backend import OqsBackend
 from pqfold_v2.session import DeepNotConfirmed, NodeConfig, PQFoldNode
 
@@ -262,6 +263,30 @@ class Interoperability(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.backend = OqsBackend()
+
+    def test_deep_policy_boundaries(self):
+        for interval, maximum in ((0, 1), (1, 0), (2, 1)):
+            with self.assertRaises(ValueError):
+                DeepManager(self.backend, "initiator", interval, maximum)
+        deep = DeepManager(self.backend, "initiator", 1, 2)
+        deep.commit_consumed(NO_BINDING, NO_BINDING, None)
+        self.assertFalse(deep.deep_overdue)
+        deep.commit_consumed(NO_BINDING, NO_BINDING, None)
+        self.assertTrue(deep.deep_overdue)
+        deep.commit_consumed(NO_BINDING, NO_BINDING, None)
+        self.assertTrue(deep.deep_overdue)
+        defaults = DeepManager(self.backend, "initiator", 4, 16)
+        for epoch in range(1, 18):
+            defaults.commit_consumed(NO_BINDING, NO_BINDING, None)
+            self.assertEqual(defaults.offer_due, epoch >= 4)
+            self.assertEqual(defaults.deep_overdue, epoch >= 16)
+
+    def test_deep_extra_entropy_failure(self):
+        for value in (b"", b"x" * 4097, None):
+            deep = DeepManager(self.backend, "initiator", 1, 2, lambda: value)
+            with self.assertRaises(primitives.EntropyError):
+                deep.create_offer()
+            self.assertEqual(deep.next_id, 1)
 
     @classmethod
     def tearDownClass(cls):

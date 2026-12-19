@@ -78,6 +78,7 @@ public:
     bool has_local_fold_for_test() const;
     std::size_t inbound_fec_count_for_test() const;
     bool has_candidate_for_test() const;
+    void set_epoch_nonce_for_test(std::uint64_t nonce);
     Bytes peer_addr_for_test() const;
     std::unique_ptr<NodeFsm> clone_for_test() const;
 private:

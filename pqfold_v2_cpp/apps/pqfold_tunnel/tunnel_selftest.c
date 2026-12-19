@@ -486,10 +486,17 @@ static int test_tcp(uint64_t started, selftest_metrics* metrics)
         CHECK(pair_info(&client, &server, &client_info, &server_info));
         if (!window_checked && client_info.state == PQFOLD_STATE_ACTIVE &&
             server_info.state == PQFOLD_STATE_ACTIVE && client_info.tx_window_free >= 10) {
+            size_t cell_size = PQFOLD_CELL_SIZE;
+            size_t frame_header_size = TUNNEL_FRAME_HEADER_SIZE;
             for (i = 1; i <= 64; ++i) {
                 CHECK(tunnel_frame_cells((uint16_t)i) == 1);
                 CHECK(tunnel_session_can_send_cells(&client, tunnel_frame_cells((uint16_t)i)));
             }
+            CHECK(cell_size == 576 && frame_header_size == 3);
+            CHECK(20 + 8 + cell_size == 604);
+            CHECK(40 + 8 + cell_size == 624);
+            CHECK(tunnel_frame_cells(449) == 1 && tunnel_frame_cells(450) == 2);
+            CHECK(tunnel_frame_cells(1280) == 3 && tunnel_frame_cells(1500) == 4);
             CHECK(tunnel_frame_cells(4096) == 10);
             CHECK(tunnel_session_can_send_cells(&client, tunnel_frame_cells(4096)));
             client.inflight_cells = TUNNEL_FLOW_WINDOW_CELLS - 1;

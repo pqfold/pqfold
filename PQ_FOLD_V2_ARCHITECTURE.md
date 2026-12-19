@@ -57,6 +57,26 @@ must still be measured, including IP, transport, and tunnel headers. A
 576-byte cell does not guarantee that the resulting packet avoids IP
 fragmentation on every path. It does not imply zero total protocol overhead.
 
+| Outer transport (no options or extension headers) | IP | UDP | Cell | IP packet | Headroom |
+|---|---:|---:|---:|---:|---|
+| IPv4 | 20 | 8 | 576 | 604 | Does not fit IPv4's 576-byte minimum; fits Ethernet 1500 and PPPoE 1492 |
+| IPv6 | 40 | 8 | 576 | 624 | 656 bytes below IPv6's 1280-byte minimum |
+
+These are calculated IP packet sizes, not measurements of a particular path.
+IP options, IPv6 extension headers, IPsec, or additional encapsulation reduce
+the available headroom. The current UDP tunnel is IPv4-only and does not
+perform path-MTU discovery; a path below 604 bytes may fragment or drop cells.
+
+Linux TUN uses `IFF_NO_PI`: an inner IP packet has a three-byte tunnel frame
+header and is split into C0 application chunks of at most 452 bytes. An inner
+MTU of 449 bytes fits one cell, but is not a suitable general IPv6 TUN MTU.
+An inner MTU of 1280 takes three cells; 1500 takes four. Each cell is a
+separate UDP packet, so inner packets need not fit one outer packet to avoid
+outer fragmentation. Choose the inner MTU for the carried network and keep it
+at most 4096 bytes; avoiding outer fragmentation additionally requires an
+actual outer path MTU of at least 604 bytes for IPv4, or 624 for IPv6 before
+extra encapsulation. The application does not currently enforce these MTUs.
+
 ### 3.1 Format A — initialization cell
 
 ```text
@@ -610,6 +630,15 @@ entropy or rollback-resistant storage.
 
 HQC-5 uses liboqs's native CSPRNG: the pinned backend has no deterministic
 seed interface, so these hedge formulas do not claim to hedge HQC randomness.
+With `OQS_USE_OPENSSL=OFF`, liboqs 0.17.0 defaults to its system entropy
+backend; its native RNG can terminate the process on an OS entropy failure
+rather than returning an error to the C ABI. An installed extra-entropy
+callback must succeed and return 1..4096 bytes before identity generation,
+HQC key generation/encapsulation, or roaming-token generation. For these
+operations its output is a failure gate only: it is not mixed into liboqs's
+RNG or the OS-generated token. INIT and fast-fold derivation do mix the
+callback output. A failed callback in a mutating C ABI operation terminates
+that session with `INTERNAL_ERROR`; it never falls back to partial entropy.
 The required HQC implementation is v5.1.0; check liboqs `alg_version`
 and key and ciphertext sizes at startup. Its KAT differs from previous
 revisions, despite matching public-key and ciphertext lengths.
@@ -655,10 +684,23 @@ deferred binding but erases the HQC secret key immediately. Retransmissions
 send the original DeepOffer or DeepCT bytes under fresh cells; never repeat
 encapsulation for the same deep ID.
 
-Initial policy targets are `deep_interval_epochs = 4` and
-`max_epochs_without_deep = 16`; these are provisional parameters and must be
-measured and reviewed before becoming defaults. Exceeding the maximum raises
-a visible `deep_overdue` policy state and may block further application sends.
+The default policy is `deep_interval_epochs = 4` and
+`max_epochs_without_deep = 16`. The interval must be positive and no greater
+than the maximum; zero fields in the C ABI select these defaults. At equality
+with the maximum, `deep_overdue` blocks new application sends while receive,
+control, and DeepKEM processing continue. Once an authenticated local DeepKEM
+binding is ready, an overdue node initiates a recovery fold without requiring
+another application send. FEC deadlines and drain limits still apply.
+
+At minimum, one DeepOffer and one DeepCT require 15 + 29 cells: 25,344 cell
+bytes (24.75 KiB), before IP/UDP, acknowledgements, parity and retransmissions.
+The 4/16 choices are engineering heuristics, not established PCS guarantees.
+The historical Iter 3 loss-free median wire/payload ratios were 2.3271 for
+f0 and 4.1860 for f20, but f20 also changes fast-fold frequency, so that
+comparison does not isolate DeepKEM cost. Epoch counts impose neither a
+wall-clock limit nor an aggregate byte limit between DeepKEM contributions:
+an idle epoch can persist indefinitely, and the per-epoch 2^32-cell bound
+is a different limit. These choices still require deployment measurements.
 
 ## 7. Experimental NLM-512
 

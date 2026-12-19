@@ -74,6 +74,7 @@ pqfold_status_t guard_mutation(pqfold_ctx* ctx, Fn&& fn) noexcept {
     catch (const WindowFull&) { return PQFOLD_STATUS_WOULD_BLOCK; }
     catch (const DrainDeliveryTimeout&) { return latch(PQFOLD_STATUS_TIMEOUT); }
     catch (const FecTimeout&) { return latch(PQFOLD_STATUS_TIMEOUT); }
+    catch (const EntropyError&) { return latch(PQFOLD_STATUS_INTERNAL_ERROR); }
     catch (const std::invalid_argument&) { return PQFOLD_STATUS_INVALID_ARG; }
     catch (...) { return PQFOLD_STATUS_INTERNAL_ERROR; }
 }
@@ -131,6 +132,8 @@ pqfold_status_t pqfold_create(const pqfold_config* cfg, pqfold_ctx** out_ctx) {
         ctx->config.enable_nlm512 = (cfg->flags & PQFOLD_FLAG_ENABLE_NLM512_EXPERIMENTAL) != 0;
         ctx->config.deep_interval_epochs = cfg->deep_interval_epochs ? cfg->deep_interval_epochs : 4;
         ctx->config.max_epochs_without_deep = cfg->max_epochs_without_deep ? cfg->max_epochs_without_deep : 16;
+        if (ctx->config.deep_interval_epochs > ctx->config.max_epochs_without_deep)
+            return PQFOLD_STATUS_INVALID_ARG;
         ctx->config.fold_interval_c0 = cfg->fold_interval_c0;
         ctx->config.ewma_alpha = cfg->ewma_alpha == 0.0 ? 0.25 : cfg->ewma_alpha;
         ctx->monotonic_cb = cfg->monotonic_cb; ctx->monotonic_ctx = cfg->monotonic_ctx;
@@ -138,9 +141,15 @@ pqfold_status_t pqfold_create(const pqfold_config* cfg, pqfold_ctx** out_ctx) {
         if (ctx->monotonic_cb) { ctx->config.monotonic_cb = monotonic_bridge; ctx->config.monotonic_ctx = ctx.get(); }
         if (ctx->extra_entropy_cb) { ctx->config.extra_entropy_cb = entropy_bridge; ctx->config.extra_entropy_ctx = ctx.get(); }
         if (cfg->cookie_key) std::copy_n(cfg->cookie_key, ctx->config.cookie_key.size(), ctx->config.cookie_key.begin());
-        else os_random(ctx->config.cookie_key);
+        else {
+            require_extra_entropy(ctx->config.extra_entropy_cb, ctx->config.extra_entropy_ctx);
+            os_random(ctx->config.cookie_key);
+        }
         if (cfg->ed25519_seed) std::copy_n(cfg->ed25519_seed, ctx->ed_seed.size(), ctx->ed_seed.begin());
-        else os_random(ctx->ed_seed);
+        else {
+            require_extra_entropy(ctx->config.extra_entropy_cb, ctx->config.extra_entropy_ctx);
+            os_random(ctx->ed_seed);
+        }
         ctx->ed_pk = ed25519_public_from_seed(ctx->ed_seed);
         if (cfg->mldsa_sk) {
             std::copy_n(cfg->mldsa_sk, ctx->mldsa_sk.size(), ctx->mldsa_sk.begin());
@@ -150,6 +159,7 @@ pqfold_status_t pqfold_create(const pqfold_config* cfg, pqfold_ctx** out_ctx) {
             if (!ctx->backend.mldsa_verify(challenge, signature, ctx->mldsa_pk))
                 return PQFOLD_STATUS_INVALID_ARG;
         } else {
+            require_extra_entropy(ctx->config.extra_entropy_cb, ctx->config.extra_entropy_ctx);
             auto keys = ctx->backend.mldsa_keypair();
             pqfold_v2::detail::WipeGuard wipe(keys.second);
             if (keys.first.size() != ctx->mldsa_pk.size() || keys.second.size() != ctx->mldsa_sk.size())
@@ -187,6 +197,7 @@ pqfold_status_t pqfold_export_identity(const pqfold_ctx* ctx, const std::uint8_t
         std::array<std::uint8_t, PQFOLD_ED25519_SEED_LEN + PQFOLD_MLDSA_PK_LEN + PQFOLD_MLDSA_SK_LEN> plain{};
         pqfold_v2::detail::WipeGuard wipe(plain);
         std::array<std::uint8_t, 12> nonce{};
+        require_extra_entropy(ctx->config.extra_entropy_cb, ctx->config.extra_entropy_ctx);
         os_random(nonce);
         const auto& seed = identity ? identity->ed_seed : ctx->ed_seed;
         const auto& secret = identity ? identity->mldsa_sk : ctx->mldsa_sk;

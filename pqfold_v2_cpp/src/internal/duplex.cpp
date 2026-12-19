@@ -95,8 +95,8 @@ void DuplexFold::random(std::string_view purpose, std::span<std::uint8_t> output
     std::optional<Bytes> additional;
     if (extra_) {
         std::size_t length = extra.size();
-        if (!extra_(extra_ctx_, extra.data(), &length) || length > extra.size())
-            throw std::runtime_error("extra entropy callback failed");
+        if (!extra_(extra_ctx_, extra.data(), &length) || length == 0 || length > extra.size())
+            throw EntropyError("extra entropy callback failed");
         additional = Bytes(extra).first(length);
     }
     active_hedge_derive(entropy, key, state_->chain, generation_, purpose, additional, output);

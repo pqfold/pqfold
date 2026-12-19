@@ -113,6 +113,10 @@ int main() {
                 need(3);
                 std::cout << (pqfold_v2::ed25519_verify(fixed<32>(args[0]), args[1], args[2])
                               ? "valid" : "invalid");
+            } else if (op == "EDORDER") {
+                need(1);
+                std::cout << (pqfold_v2::ed25519_has_small_order(fixed<32>(args[0]))
+                              ? "small" : "not-small");
             } else if (op == "MKKEY") {
                 need(1);
                 auto result = pq.mlkem_keypair_derand(args[0]);

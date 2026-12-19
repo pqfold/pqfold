@@ -61,7 +61,7 @@ class PQFoldNode:
         self.init = InitFSM(config.identity, backend, config.role, config.cookie_key,
                             config.extra_entropy_cb, config.ewma_alpha)
         self.deep = DeepManager(backend, config.role, config.deep_interval_epochs,
-                                config.max_epochs_without_deep)
+                                config.max_epochs_without_deep, config.extra_entropy_cb)
         self.epoch = None
         self.drains = {}
         self._app_unacked = {}
@@ -490,7 +490,14 @@ class PQFoldNode:
                                            now_ms - pending["started"] >= 250):
                         if now_ms > (1 << 64) - 1 - 5000:
                             raise OverflowError("path deadline overflow")
-                        self.pending_roam = dict(addr=addr, token=os.urandom(8),
+                        if self.config.extra_entropy_cb is not None:
+                            p._extra_entropy(self.config.extra_entropy_cb)
+                        try:
+                            token = os.urandom(8)
+                        except OSError:
+                            self._lock()
+                            raise
+                        self.pending_roam = dict(addr=addr, token=token,
                                                  started=now_ms, deadline=now_ms + 5000,
                                                  last_probe=0, credit=3, probe_pending=True)
                     elif addr == pending["addr"]:
@@ -502,6 +509,9 @@ class PQFoldNode:
                         if self.pending_roam is not None and self.pending_roam["addr"] == addr:
                             self.pending_roam["credit"] -= 1
             return result
+        except p.EntropyError:
+            self._lock()
+            raise
         except (ValueError, InvalidTag) as exc:
             if (cell[0] == 0x21 and self.epoch is None and
                     str(exc) == "InitConfirmA FEC validation attempts exhausted"):
@@ -538,6 +548,11 @@ class PQFoldNode:
             return cell, pending["addr"]
         if self.state == "INIT" and self.init.retry_cell is not None:
             return self.init.poll(now_ms, lambda: 1), self.init_retry_addr
+        if (self.state == "ACTIVE" and self.deep.deep_overdue and
+                self.deep.local_binding() != NO_DEEP_BINDING and self.epoch.fold is None and
+                self.epoch.candidate is None and len(self.drains) < 2 and
+                (not self.drains or self.epoch.generation - min(self.drains) < 2)):
+            self.trigger_fold(now_ms)
         cell = self._tx_regular(now_ms)
         return None if cell is None else (cell, self.peer_addr)
 

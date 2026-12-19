@@ -145,7 +145,10 @@ struct Live {
     }
     template<class Predicate> void until(Predicate condition) {
         while (!condition()) {
-            if (now >= 120000) throw Timeout("session deadline exceeded");
+            if (now >= 120000) throw Timeout("session deadline exceeded, generations " +
+                std::to_string(info(true).generation) + "/" + std::to_string(info(false).generation) +
+                ", deep overdue " + std::to_string(info(true).deep_overdue) + "/" +
+                std::to_string(info(false).deep_overdue));
             tick();
         }
     }
@@ -249,7 +252,7 @@ void fast_trigger(Live& live, std::uint8_t byte = 0xa5) {
     live.until([&] {
         live.receive(false, received);
         check(received.size() <= marker.size(), "duplicate rekey marker");
-        return live.info(true).generation == 1 && live.info(false).generation == 1 &&
+        return live.info(true).generation >= 1 && live.info(false).generation >= 1 &&
                received.size() == marker.size();
     });
     check(received == marker, "rekey marker mismatch");
@@ -270,12 +273,13 @@ void deep_fold(Live& live, std::span<const std::uint8_t> bytes) {
     live.until([&] {
         live.receive(false, received);
         check(received.size() <= bytes.size(), "duplicate deep trigger bytes");
-        return live.info(true).generation == 2 && live.info(false).generation == 2 &&
-               received.size() == bytes.size();
+        const auto a = live.info(true), b = live.info(false);
+        return a.generation >= 2 && b.generation >= 2 &&
+               !a.deep_overdue && !b.deep_overdue && received.size() == bytes.size();
     });
     check(std::equal(received.begin(), received.end(), bytes.begin()), "deep trigger bytes mismatch");
     check(!live.info(true).deep_overdue && !live.info(false).deep_overdue,
-          "generation 2 did not confirm a DeepKEM contribution");
+          "DeepKEM contribution is overdue");
 }
 void micro_fast(unsigned count) {
     std::vector<double> measurements;

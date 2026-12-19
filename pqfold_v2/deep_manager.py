@@ -2,7 +2,7 @@
 from collections import deque
 
 from .duplex import DeepContribution, NO_DEEP_BINDING
-from .primitives import _size, _u32
+from .primitives import _extra_entropy, _size, _u32
 
 
 class DeepNotConfirmed(ValueError):
@@ -10,13 +10,16 @@ class DeepNotConfirmed(ValueError):
 
 
 class DeepManager:
-    def __init__(self, backend, role, deep_interval_epochs=4, max_epochs_without_deep=16):
+    def __init__(self, backend, role, deep_interval_epochs=4, max_epochs_without_deep=16,
+                 extra_entropy_cb=None):
         if role not in ("initiator", "responder"):
             raise ValueError("invalid role")
         if (not isinstance(deep_interval_epochs, int) or deep_interval_epochs < 1 or
-                not isinstance(max_epochs_without_deep, int) or max_epochs_without_deep < 1):
+                not isinstance(max_epochs_without_deep, int) or max_epochs_without_deep < 1 or
+                deep_interval_epochs > max_epochs_without_deep):
             raise ValueError("invalid DeepKEM policy")
         self.backend, self.role = backend, role
+        self.extra_entropy_cb = extra_entropy_cb
         self.deep_interval_epochs = deep_interval_epochs
         self.max_epochs_without_deep = max_epochs_without_deep
         self.epochs_without_deep = 0
@@ -36,6 +39,8 @@ class DeepManager:
 
     def create_offer(self):
         deep_id = self._id(self.next_id, own=True)
+        if self.extra_entropy_cb is not None:
+            _extra_entropy(self.extra_entropy_cb)
         public_key, secret_key = self.backend.hqc_keypair()
         _size(public_key, 7237, "HQC public key")
         _size(secret_key, 32, "HQC secret key")
@@ -60,6 +65,8 @@ class DeepManager:
             if deep_id not in self._acks:
                 self._acks.append(deep_id)
             return _u32(deep_id) + record["ct"]
+        if self.extra_entropy_cb is not None:
+            _extra_entropy(self.extra_entropy_cb)
         ct, ss = self.backend.hqc_encaps(pk)
         _size(ct, 14421, "HQC ciphertext")
         _size(ss, 32, "HQC shared secret")
@@ -184,7 +191,7 @@ class DeepManager:
             self._retired[selected_id] = None if record["own"] else (record["pk"], record["ct"])
             self._acks = deque(i for i in self._acks if i != selected_id)
             self.epochs_without_deep = 0
-        self.deep_overdue = self.epochs_without_deep > self.max_epochs_without_deep
+        self.deep_overdue = self.epochs_without_deep >= self.max_epochs_without_deep
         return selected_id
 
     def release_retired(self, deep_id):

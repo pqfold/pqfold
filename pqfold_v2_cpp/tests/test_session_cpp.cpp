@@ -226,6 +226,10 @@ void corrupted_cell() {
     f.a->send(text("data"), f.now);
     for (unsigned i = 0; i < 100; ++i) {
         if (auto cell = f.a->tx_cell(f.now++)) {
+            auto bad_tag = *cell;
+            bad_tag.back() ^= 1;
+            check(f.b->rx_cell(bad_tag, text("A"), f.now) == RxStatus::rejected,
+                  "invalid authentication tag accepted");
             for (std::size_t offset = 0; offset < cell->size(); ++offset)
                 for (unsigned bit = 0; bit < 8; ++bit) {
                     auto corrupt = *cell;
@@ -240,7 +244,7 @@ void corrupted_cell() {
     throw std::runtime_error("no cell to corrupt");
 }
 void failed_authentication_does_not_expire_drain() {
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 1000, true);
+    Fixture f(SessionMode::strict_wait_ack, false, 1000, nullptr, nullptr, false, false, 0, 1000, true);
     f.ready();
     f.fold();
     check(f.a->has_drain_for_test(0), "missing drain for authentication test");
@@ -292,16 +296,92 @@ void deep_limit() {
     f.suppress_deep = true;
     f.fold();
     for (unsigned i = 0; i < 80; ++i) f.pump();
-    f.fold();
-    for (unsigned i = 0; i < 80; ++i) f.pump();
     check(f.dropped_deep > 0, "no DeepKEM cells suppressed");
-    check(!f.a->info().deep_overdue && !f.b->info().deep_overdue, "DeepKEM overdue at limit");
+    check(!f.a->info().deep_overdue && !f.b->info().deep_overdue, "DeepKEM overdue before limit");
     f.a->send(text("ok"), f.now);
     f.fold();
-    check(f.a->info().deep_overdue && f.b->info().deep_overdue, "DeepKEM overdue not raised");
+    check(f.a->info().deep_overdue && f.b->info().deep_overdue, "DeepKEM overdue not raised at limit");
     bool rejected = false;
     try { f.a->send(text("blocked"), f.now); } catch (const std::runtime_error&) { rejected = true; }
     check(rejected, "overdue send accepted");
+    f.fold();
+    check(f.a->info().deep_overdue && f.b->info().deep_overdue, "overdue lost above limit");
+}
+void deep_auto_recovery() {
+    Fixture f(SessionMode::strict_wait_ack, false, 1, nullptr, nullptr, false, false, 0, 1);
+    f.ready();
+    f.fold();
+    check(f.a->info().deep_overdue && f.b->info().deep_overdue, "missing overdue at one epoch");
+    const auto limit = f.now + 9000;
+    while (f.now < limit && (f.a->info().deep_overdue || f.b->info().deep_overdue))
+        f.pump();
+    check(!f.a->info().deep_overdue && !f.b->info().deep_overdue &&
+          f.a->info().generation >= 2 && f.b->info().generation >= 2,
+          "overdue DeepKEM did not recover without app sends");
+    f.a->send(text("recovered"), f.now);
+}
+void mixed_traffic_burst_progress() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 50; ++i) f.pump();
+    f.a->start_deep_offer(f.now);
+    bool offer_started = false;
+    for (unsigned i = 0; i < 1000 && !offer_started; ++i, ++f.now) {
+        if (auto cell = f.a->tx_cell(f.now)) {
+            const auto inner = f.a->inspect_outgoing_for_test(*cell);
+            offer_started = inner.kind == 2 && inner.stream_type() == 0x12;
+            f.b->rx_cell(*cell, text("A"), f.now);
+        }
+        if (auto cell = f.b->tx_cell(f.now)) f.a->rx_cell(*cell, text("B"), f.now);
+    }
+    check(offer_started, "burst test did not start DeepOffer");
+    f.a->trigger_fold(f.now);
+    f.b->trigger_fold(f.now);
+    std::array<unsigned, 2> attempts{}, dropped{}, sent_app{}, received{};
+    bool fast = false, deep_ct = false, deep_ack = false;
+    std::array<std::uint8_t, 4096> output{};
+    const auto started = f.now;
+    const auto deadline = f.now + 9000;
+    while (f.now < deadline &&
+           (!fast || !deep_ct || !deep_ack || received[0] < 64 || received[1] < 64)) {
+        for (unsigned side = 0; side < 2; ++side) {
+            auto& from = side == 0 ? f.a : f.b;
+            auto& to = side == 0 ? f.b : f.a;
+            if (from->info().tx_window_free > 2) {
+                const std::array<std::uint8_t, 1> payload{static_cast<std::uint8_t>(side + 1)};
+                from->send(payload, f.now);
+                ++sent_app[side];
+            }
+            if (auto cell = from->tx_cell(f.now)) {
+                const auto inner = from->inspect_outgoing_for_test(*cell);
+                if (inner.kind == 2) {
+                    fast |= inner.stream_type() == 0x11;
+                    deep_ct |= inner.stream_type() == 0x13;
+                }
+                if (attempts[side]++ % 53 < 5) ++dropped[side];
+                else {
+                    const auto status = to->rx_cell(*cell, side == 0 ? text("A") : text("B"), f.now);
+                    check(status != RxStatus::fork_locked, "burst test forked");
+                    if (side == 0 && inner.kind == 1 && inner.deep_ack_id == 1 &&
+                        status == RxStatus::new_accept) deep_ack = true;
+                }
+            }
+        }
+        for (unsigned side = 0; side < 2; ++side) {
+            const auto count = (side == 0 ? f.a : f.b)->recv(output);
+            check(std::all_of(output.begin(), output.begin() + count, [side](auto byte) {
+                return byte == (side == 0 ? 2 : 1);
+            }), "burst test corrupted application data");
+            received[side] += static_cast<unsigned>(count);
+        }
+        ++f.now;
+    }
+    check(fast && deep_ct && deep_ack && received[0] >= 64 && received[1] >= 64 &&
+          dropped[0] >= 5 && dropped[1] >= 5 && sent_app[0] >= 64 && sent_app[1] >= 64,
+          "mixed C0/FEC traffic starved under burst loss");
+    std::cout << "mixed traffic: " << f.now - started << "ms, delivered "
+              << received[0] << "/" << received[1] << ", dropped "
+              << dropped[0] << "/" << dropped[1] << "\n";
 }
 void simultaneous_deep() {
     Fixture f(SessionMode::strict_wait_ack);
@@ -370,6 +450,45 @@ bool fail_entropy_for_test(void* context, std::uint8_t* output, std::size_t* siz
     *size = 16;
     return true;
 }
+bool switch_entropy_for_test(void* context, std::uint8_t* output, std::size_t* size) {
+    if (*static_cast<bool*>(context)) return false;
+    if (*size < 16) return false;
+    std::fill_n(output, 16, std::uint8_t{0x5a});
+    *size = 16;
+    return true;
+}
+void roaming_entropy_failure() {
+    bool fail = false;
+    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false,
+              0, 4, true, 0, switch_entropy_for_test, &fail);
+    f.ready();
+    for (unsigned i = 0; i < 20; ++i) f.pump();
+    f.a->send(text("not delivered"), f.now);
+    auto cell = f.a->tx_cell(f.now);
+    check(cell && f.a->inspect_outgoing_for_test(*cell).app().size() == text("not delivered").size(),
+          "missing roaming entropy test data");
+    fail = true;
+    bool rejected = false;
+    try { (void)f.b->rx_cell(*cell, text("new-A"), f.now); }
+    catch (const EntropyError&) { rejected = true; }
+    std::array<std::uint8_t, 32> output{};
+    check(rejected && f.b->info().state == NodeState::fork_locked && f.b->recv(output) == 0,
+          "roaming entropy failure did not clear the session");
+}
+void fold_entropy_failure() {
+    bool fail = false;
+    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false,
+              0, 4, false, 0, switch_entropy_for_test, &fail);
+    f.ready();
+    fail = true;
+    bool rejected = false;
+    try { f.b->trigger_fold(f.now); }
+    catch (const EntropyError&) { rejected = true; }
+    check(rejected && !f.b->has_local_fold_for_test(), "fold accepted failed entropy");
+    fail = false;
+    f.b->trigger_fold(f.now);
+    check(f.b->has_local_fold_for_test(), "fold did not recover after entropy callback");
+}
 void rx_propagates_non_auth_exception() {
     bool fail = false;
     Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false,
@@ -410,7 +529,7 @@ void cloned_drain_tracks_application_ack() {
           "clone did not distinguish application acknowledgements");
 }
 void drain_delivery_timeout_at_deadline() {
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 1, 1000);
+    Fixture f(SessionMode::strict_wait_ack, false, 1000, nullptr, nullptr, false, false, 1, 1000);
     f.ready();
     f.fold();
     for (unsigned i = 0; i < 100; ++i) f.pump();
@@ -515,7 +634,7 @@ void fast_fec_inbound_limit() {
           "FEC flood did not reach memory limit");
 }
 void oldest_pending_app_precedes_newer_c0() {
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 1, 1000);
+    Fixture f(SessionMode::strict_wait_ack, false, 1000, nullptr, nullptr, false, false, 1, 1000);
     f.ready();
     f.fold();
     for (unsigned i = 0; i < 100; ++i) f.pump();
@@ -590,7 +709,7 @@ void oldest_pending_app_precedes_newer_c0() {
                      text("oldmiddlenew").end()), "application data mismatch");
 }
 void auto_fold_preserves_in_flight_app_data(bool lossy) {
-    Fixture f(SessionMode::fast_start_1rtt, false, 1, nullptr, nullptr, false, false, 20, 1);
+    Fixture f(SessionMode::fast_start_1rtt, false, 2, nullptr, nullptr, false, false, 20, 1);
     std::mt19937 random(0x731a42u);
     std::bernoulli_distribution drop(0.25);
     std::size_t dropped = 0;
@@ -916,7 +1035,7 @@ void pending_commit_non_fifo_and_store_span() {
     auto callback = [](void* raw, std::uint32_t generation, std::uint64_t seq) {
         return static_cast<MonotonicWindow*>(raw)->update(generation, seq);
     };
-    Fixture f(SessionMode::strict_wait_ack, false, 16, callback, &window,
+    Fixture f(SessionMode::strict_wait_ack, false, 64, callback, &window,
               false, false, 0, 64);
     f.ready();
     for (unsigned i = 0; i < 30; ++i) f.pump();
@@ -963,6 +1082,15 @@ void pending_commit_non_fifo_and_store_span() {
     while (f.now < limit && (f.b->info().generation != 4 || !f.a->has_candidate_for_test())) pump();
     check(f.b->info().generation == 4 && f.a->info().generation == 3 && f.a->has_candidate_for_test(),
           "asymmetric pending commit setup failed");
+    auto exhausted = f.a->clone_for_test();
+    exhausted->set_epoch_nonce_for_test(kMaxEpochCells);
+    const auto sequence = exhausted->info().c0_tx_seq;
+    const auto store_calls = window.calls[3];
+    bool limit_rejected = false;
+    try { exhausted->send(text("exhausted"), f.now); }
+    catch (const std::overflow_error&) { limit_rejected = true; }
+    check(limit_rejected && exhausted->info().c0_tx_seq == sequence && window.calls[3] == store_calls &&
+          exhausted->has_candidate_for_test(), "pending commit bypassed epoch cell limit");
     f.a->send(text("before-"), f.now);
     std::array<std::uint8_t, 32> output{};
     std::size_t received = 0;
@@ -1019,6 +1147,7 @@ void pending_commit_rollback_c_abi() {
     cfg.node_id = text("A").data(); cfg.node_id_len = text("A").size();
     cfg.role = PQFOLD_ROLE_INITIATOR;
     cfg.deep_interval_epochs = 64;
+    cfg.max_epochs_without_deep = 64;
     cfg.monotonic_ctx = &window;
     cfg.monotonic_cb = [](void* raw, std::uint32_t generation, std::uint64_t seq) -> int {
         return static_cast<MonotonicWindow*>(raw)->update(generation, seq) ? 1 : 0;
@@ -1033,7 +1162,7 @@ void pending_commit_rollback_c_abi() {
                             b_keys.first.data()) == PQFOLD_OK, "C ABI trust failed");
     Identity b_id(text("B"), text("A"), b_seed, b_keys.second, a_ed, a_m);
     NodeConfig bc{Role::responder, SessionMode::strict_wait_ack};
-    bc.cookie_key[0] = 1; bc.deep_interval_epochs = 64;
+    bc.cookie_key[0] = 1; bc.deep_interval_epochs = 64; bc.max_epochs_without_deep = 64;
     NodeFsm b(b_id, backend, bc);
     std::uint64_t now = 60000;
     check(pqfold_connect(a.get(), text("B").data(), text("B").size(), now) == PQFOLD_OK,
@@ -1633,7 +1762,7 @@ void duplicate_ack_storm_recovers() {
     const auto initial_calls = calls;
     f.now += 20;
     check(f.a->tx_cell(f.now).has_value(), "initial ACK missing");
-    for (unsigned i = 0; i < 50; ++i) {
+    for (unsigned i = 0; i < 1000; ++i) {
         check(f.a->rx_cell(*app, text("B"), f.now) == RxStatus::duplicate,
               "storm duplicate was not recognized");
         f.now += 20;
@@ -1796,11 +1925,12 @@ int main() {
         corrupted_cell();
         failed_authentication_does_not_expire_drain();
         fast_early();
-        deep_limit();
+        deep_limit(); deep_auto_recovery(); mixed_traffic_burst_progress();
         simultaneous_deep();
         poisoned_init(false);
         poisoned_init(true);
         rx_propagates_non_auth_exception();
+        roaming_entropy_failure(); fold_entropy_failure();
         automatic_fold();
         cloned_drain_tracks_application_ack();
         drain_delivery_timeout_at_deadline();

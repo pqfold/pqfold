@@ -117,6 +117,8 @@ def wycheproof(driver):
 
     ed = load_json("wycheproof/ed25519_test.json")
     counts = collections.Counter()
+    small_keys = set()
+    mixed_counts = collections.Counter()
     for group in ed["testGroups"]:
         for case in group["tests"]:
             label = f"Ed25519 tcId={case['tcId']} flags={case['flags']}"
@@ -129,16 +131,28 @@ def wycheproof(driver):
                 require(result in (["valid"], ["invalid"]), label + " unexpected response")
                 if "SmallOrderPublicKey" in case["flags"]:
                     require(result == ["invalid"], label + " small-order key accepted")
+                    small_keys.add(group["publicKey"]["pk"])
             else:
                 raise RuntimeError(label + " unexpected result")
+            if "MixedOrderPublicKey" in case["flags"]:
+                mixed_counts[(case["result"], result[0])] += 1
             counts[(case["result"], result[0])] += 1
     require(sum(counts.values()) == 210, "unexpected Ed25519 case count")
+    require(len(small_keys) == 8, "expected eight rejected small-order public keys")
+    require(mixed_counts == {("acceptable", "valid"): 21, ("invalid", "invalid"): 1},
+            "mixed-order behavior changed")
     print("Wycheproof Ed25519:", dict(counts))
+    print("Ed25519 small-order public keys:", len(small_keys), "mixed-order:", dict(mixed_counts))
 
     seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
     public = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
     signature = ("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
                  "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b")
+    require(driver.run("EDORDER", public) == ["not-small"], "valid public key classified as small-order")
+    for point in sorted(small_keys):
+        require(driver.run("EDORDER", point) == ["small"], "small-order point not recognized")
+        require(driver.run("EDV", public, "", point + signature[64:]) == ["invalid"],
+                "signature with small-order R accepted")
     require(driver.run("EDKEY", seed, "") == ["ok", public, signature],
             "RFC 8032 Ed25519 test 1 key/signature")
     require(driver.run("XPUB", "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")

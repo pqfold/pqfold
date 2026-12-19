@@ -27,14 +27,14 @@ bool canonical_edwards_encoding(std::span<const std::uint8_t, 32> point) {
     --minus_one[0];
     return !sign || (y != one && y != minus_one);
 }
-bool has_small_order(std::span<const std::uint8_t, 32> point) {
+}
+bool ed25519_has_small_order(std::span<const std::uint8_t, 32> point) {
     EccKey montgomery{}, output{};
     constexpr EccKey scalar{};
     crypto_eddsa_to_x25519(montgomery.data(), point.data());
     const bool low_order = !x25519_dh(scalar, montgomery, output);
     secure_zero(output.data(), output.size());
     return low_order;
-}
 }
 EccKey x25519_public_from_private(std::span<const std::uint8_t, 32> secret) {
     EccKey output{};
@@ -80,7 +80,8 @@ bool ed25519_verify(std::span<const std::uint8_t, 32> public_key,
     return signature.size() == 64 &&
         canonical_edwards_encoding(public_key) &&
         canonical_edwards_encoding(std::span<const std::uint8_t, 32>(signature.data(), 32)) &&
-        !has_small_order(public_key) &&
+        !ed25519_has_small_order(public_key) &&
+        !ed25519_has_small_order(std::span<const std::uint8_t, 32>(signature.data(), 32)) &&
         crypto_ed25519_check(signature.data(), public_key.data(),
                              message.data(), message.size()) == 0;
 }

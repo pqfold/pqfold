@@ -149,12 +149,26 @@ def _entropy(entropy):
     return _size(entropy, 64, "entropy")
 
 
+class EntropyError(RuntimeError):
+    """The configured additional entropy source failed."""
+
+
+def _extra_entropy(callback):
+    try:
+        value = callback()
+    except Exception as exc:
+        raise EntropyError("extra entropy callback failed") from exc
+    if not isinstance(value, bytes) or not 1 <= len(value) <= 4096:
+        raise EntropyError("invalid extra entropy length or type")
+    return value
+
+
 def init_rng(purpose, extra_entropy_cb=None, entropy=None):
     if purpose not in _PURPOSES | {b"INIT_NONCE"}:
         raise ValueError("invalid purpose")
     entropy = _entropy(entropy)
     if extra_entropy_cb is not None:
-        entropy = sha3_512(frame(b"PQFOLD_V2_INIT_RNG", entropy, extra_entropy_cb(), purpose))
+        entropy = sha3_512(frame(b"PQFOLD_V2_INIT_RNG", entropy, _extra_entropy(extra_entropy_cb), purpose))
     return entropy if purpose == b"MLKEM_KEYGEN" else entropy[:32]
 
 
@@ -165,6 +179,6 @@ def active_hedge(key, chain, generation, purpose, extra_entropy_cb=None, entropy
     fields = [b"PQFOLD_V2_HEDGE", entropy, _size(key, 32, "K_hedge"),
               _size(chain, 32, "chain"), _u32(generation), purpose]
     if extra_entropy_cb is not None:
-        fields.append(extra_entropy_cb())
+        fields.append(_extra_entropy(extra_entropy_cb))
     entropy = sha3_512(frame(*fields))
     return entropy if purpose == b"MLKEM_KEYGEN" else entropy[:32]

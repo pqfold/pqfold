@@ -6,7 +6,6 @@
 #include <memory>
 
 namespace pqfold_v2 {
-using ExtraEntropyFn = bool (*)(void*, std::uint8_t*, std::size_t*);
 struct FoldCandidate {
     Key32 rk_next{};
     std::optional<NlmState> next_nlm_state;

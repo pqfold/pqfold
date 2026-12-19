@@ -61,7 +61,8 @@ NodeFsm::NodeFsm(const Identity& id, PqBackend& backend, NodeConfig config)
       init_(std::make_unique<InitFSM>(*identity_, backend, config.role, config.cookie_key,
                                       config.extra_entropy_cb, config.extra_entropy_ctx, config.ewma_alpha)),
       deep_(std::make_unique<DeepManager>(backend, config.role, config.deep_interval_epochs,
-                                          config.max_epochs_without_deep)),
+                                          config.max_epochs_without_deep,
+                                          config.extra_entropy_cb, config.extra_entropy_ctx)),
       rx_scratch_(std::make_unique<std::array<std::uint8_t, 256 * 452>>()) {
     if (config.mode != SessionMode::fast_start_1rtt && config.mode != SessionMode::strict_wait_ack)
         throw std::invalid_argument("invalid session mode");
@@ -669,6 +670,7 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
                         throw std::overflow_error("path deadline overflow");
                     PendingRoam candidate;
                     candidate.addr.assign(addr.begin(), addr.end());
+                    require_extra_entropy(config_.extra_entropy_cb, config_.extra_entropy_ctx);
                     os_random(candidate.token);
                     candidate.started = now; candidate.deadline = now + kPathDeadlineMs;
                     candidate.credit = 3;
@@ -693,6 +695,9 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
             }
         }
         return status;
+    } catch (const EntropyError&) {
+        lock();
+        throw;
     } catch (const std::invalid_argument&) {
         if (cell[0] == 0x21 && !epoch_ && init_->last_attempts() >= 8) early_.clear();
         return RxStatus::rejected;
@@ -761,6 +766,9 @@ std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
         if (auto cell = init_->poll(now, nullptr, nullptr))
             return emit_to(std::move(*cell), init_retry_addr_);
     }
+    if (state_ == NodeState::active && deep_->deep_overdue() &&
+        deep_->local_binding() != NO_DEEP_BINDING)
+        ensure_fold_contribution(now, false);
     std::optional<std::uint32_t> blocking_gen;
     for (const auto& [g, value] : drains_) {
         if (value->has_unacked_app()) {
@@ -937,6 +945,10 @@ bool NodeFsm::has_remote_fold_for_test() const {
 }
 bool NodeFsm::has_local_fold_for_test() const {
     return epoch_ && epoch_->fold && epoch_->fold->has_local();
+}
+void NodeFsm::set_epoch_nonce_for_test(std::uint64_t nonce) {
+    if (!epoch_) throw std::logic_error("no active epoch");
+    epoch_->nonce = nonce;
 }
 std::size_t NodeFsm::inbound_fec_count_for_test() const { return inbound_.size(); }
 bool NodeFsm::has_candidate_for_test() const { return epoch_ && epoch_->candidate; }

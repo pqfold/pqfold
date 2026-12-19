@@ -149,8 +149,8 @@ void InitFSM::random(std::string_view purpose, std::span<std::uint8_t> out) {
     std::optional<Bytes> extra;
     if (extra_) {
         auto n = additional.size();
-        if (!extra_(extra_ctx_, additional.data(), &n) || n > additional.size())
-            throw std::runtime_error("extra entropy callback failed");
+        if (!extra_(extra_ctx_, additional.data(), &n) || n == 0 || n > additional.size())
+            throw EntropyError("extra entropy callback failed");
         extra = Bytes(additional).first(n);
     }
     init_rng_derive(entropy, purpose, extra, out);
