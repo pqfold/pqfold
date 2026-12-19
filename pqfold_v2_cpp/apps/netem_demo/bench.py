@@ -14,6 +14,7 @@ import re
 import selectors
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -186,6 +187,7 @@ def tunnel_command(config, role):
         "--peer-ed", peer["ed_pk"], "--peer-mldsa", peer["mldsa_pk"],
         "--key-file", str(STORE / "identity.key"), "--store", str(counter),
         "--store-key", os.urandom(32).hex(), "--allow-roaming",
+        "--store-lease", str(config.get("store_lease", 64)),
         "--fold-interval", str(config["fold"]), "--stats-ms", "50",
     ]
     if role == "server":
@@ -196,6 +198,36 @@ def tunnel_command(config, role):
                    str(config.get("relay_port", UDP_PORT)), *common]
         mode = ["--tcp-listen", f"127.0.0.1:{TCP_PORT}"]
     return command + (["--tun", "tun0"] if config.get("scenario") == "tun" else mode)
+
+
+def watch_store_directory(path):
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "inotify_init1")
+    if libc.inotify_add_watch(fd, os.fsencode(path), 0xc0) < 0:
+        error = ctypes.get_errno()
+        os.close(fd)
+        raise OSError(error, "inotify_add_watch")
+    return fd
+
+
+def count_store_renames(fd, name):
+    count = 0
+    while True:
+        try:
+            data = os.read(fd, 65536)
+        except BlockingIOError:
+            return count
+        offset = 0
+        while offset < len(data):
+            _, mask, _, length = struct.unpack_from("=iIII", data, offset)
+            if mask & 0x4000:
+                raise RuntimeError("inotify queue overflow; commit count is unreliable")
+            event_name = data[offset + 16:offset + 16 + length].split(b"\0", 1)[0]
+            if mask & 0x80 and event_name == os.fsencode(name):
+                count += 1
+            offset += 16 + length
 
 
 def stats_samples(text):
@@ -418,8 +450,12 @@ def trial(config):
     listener = None
     conn = None
     relay = None
+    watch_fd = None
     with tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as out:
         try:
+            if config.get("trace_store") and not is_tls:
+                store_dir = Path("/tmp") if config["store_fs"] == "overlayfs" else STORE
+                watch_fd = watch_store_directory(store_dir)
             if scenario == "roaming" and role == "client":
                 relay = RoamingRelay()
                 config = {**config, "relay_host": "127.0.0.1",
@@ -544,6 +580,12 @@ def trial(config):
             if listener is not None:
                 listener.close()
             terminate(proc)
+            if watch_fd is not None:
+                try:
+                    result["store_renames"] = count_store_renames(
+                        watch_fd, config["token"] + ".counter")
+                finally:
+                    os.close(watch_fd)
             result["stderr"] = read_log(err)
             if is_tls and role == "client":
                 result.update(tls_details(result["stderr"]))
@@ -641,6 +683,9 @@ class Bench:
         self.resilience = []
         self.qdiscs = {}
         self.image_id = None
+        self.store_fs = "tmpfs"
+        self.store_lease = 64
+        self.trace_store = False
 
     def run(self, *args, timeout=120, input_text=None):
         try:
@@ -733,7 +778,8 @@ class Bench:
         is_tls = kind == "openssl_pqtls"
         config = {
             "token": token, "kind": kind, "fold": 20 if kind == "pqfold_f20" else 0,
-            "store_fs": "overlayfs" if kind == "pqfold_f0_overlayfs" else "tmpfs",
+            "store_fs": "overlayfs" if kind == "pqfold_f0_overlayfs" else self.store_fs,
+            "store_lease": self.store_lease, "trace_store": self.trace_store,
             "scenario": scenario,
         }
         server_config = {**config, "role": "server", "peer": self.client}
@@ -819,6 +865,11 @@ class Bench:
             "sha256_ok": bool(client_result.get("sha256_ok") and
                               server_result.get("sha256_ok")),
             "store_fs": None if is_tls else config["store_fs"],
+            "store_lease": None if is_tls else self.store_lease,
+            "store_renames": None if is_tls or not self.trace_store else {
+                "client": client_result.get("store_renames"),
+                "server": server_result.get("store_renames"),
+            },
             "scenario": scenario, "roamed": client_result.get("roamed", False),
             "max_gen": max((n for n in (client_result.get("max_gen"),
                                         server_result.get("max_gen")) if n is not None),
@@ -892,7 +943,7 @@ def print_table(records):
                 f"p50/p95/p99={median(times):.2f}/{percentile(times, .95):.2f}/"
                 f"{percentile(times, .99):.2f} ms; overhead={overhead:.4f}")
 
-    print("| profile | PQ-Fold f0 tmpfs | PQ-Fold f20 tmpfs | OpenSSL PQ-TLS |")
+    print("| profile | PQ-Fold f0 | PQ-Fold f20 | OpenSSL PQ-TLS |")
     print("|---|---|---|---|", flush=True)
     for profile in PROFILES:
         row = [[r for r in records if r["profile"] == profile
@@ -909,6 +960,9 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--profiles", nargs="+", choices=PROFILES)
     parser.add_argument("--systems", nargs="+", choices=SYSTEMS)
+    parser.add_argument("--store-fs", choices=["tmpfs", "overlayfs"], default="tmpfs")
+    parser.add_argument("--store-lease", type=int, default=64)
+    parser.add_argument("--trace-store", action="store_true")
     args = parser.parse_args()
     if args.worker:
         try:
@@ -919,6 +973,8 @@ def main():
         return 0
     if args.runs < 1:
         parser.error("--runs must be positive")
+    if not 1 <= args.store_lease <= 1024:
+        parser.error("--store-lease must be between 1 and 1024")
     filtered = args.profiles is not None or args.systems is not None
     if args.smoke and filtered:
         parser.error("--smoke cannot be combined with --profiles or --systems")
@@ -941,15 +997,22 @@ def main():
         json.dump({"git_commit": commit, "status": "in_progress"}, file)
     with output.open("x", encoding="utf-8", newline="\n") as log:
         bench = Bench(log, commit, args.seed)
+        bench.store_fs = args.store_fs
+        bench.store_lease = args.store_lease
+        bench.trace_store = args.trace_store
         summary = {
             "git_commit": commit, "status": "in_progress",
             "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "runs": 1 if args.smoke else args.runs, "seed": args.seed,
             "profiles": ["0%"] if args.smoke else profiles, "systems": systems,
+            "store_fs": args.store_fs, "store_lease": args.store_lease,
+            "trace_store": args.trace_store,
             "benchmark_source_sha256": {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
                                         for name in ("bench.py", "Dockerfile", "docker-compose.yml", "fork_check.cpp")},
             "comparison": "PQ-Fold (UDP + IR-RS FEC + X25519/ML-KEM-1024/ML-DSA-87 [+ HQC-5]) vs OpenSSL (TLS 1.3 / TCP)",
-            "counter_note": "tmpfs is not rollback- or restart-resistant",
+            "counter_note": ("tmpfs is not rollback- or restart-resistant"
+                             if args.store_fs == "tmpfs"
+                             else "overlayfs does not protect against full storage or VM rollback"),
             "wire_measurement": "sum of endpoint eth0 tx_bytes deltas from before worker launch through worker shutdown",
             "quantiles": "p50 median; p95 and p99 nearest-rank; successful trials only",
             "confidence": "one-sided 95% exact Clopper-Pearson upper bound on failure fraction",

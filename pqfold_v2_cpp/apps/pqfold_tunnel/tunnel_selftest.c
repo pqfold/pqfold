@@ -98,8 +98,8 @@ static int remove_if_present(const char* path)
 static int remove_test_directory(const char* dir)
 {
     char path[1100];
-    static const char* names[] = {"key.bin", "a.counter", "a.counter.tmp",
-                                  "b.counter", "b.counter.tmp"};
+    static const char* names[] = {"key.bin", "a.counter", "a.counter.tmp", "a.counter.lock",
+                                  "b.counter", "b.counter.tmp", "b.counter.lock"};
     size_t i;
     int ok = 1;
     for (i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {

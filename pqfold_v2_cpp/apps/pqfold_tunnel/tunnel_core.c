@@ -119,7 +119,9 @@ int tunnel_session_open(tunnel_session* s, const tunnel_options* opt)
         goto failed;
     }
     if (opt->has_store) {
-        if (!opt->store_path || !pqfold_mstore_open(&s->store, opt->store_path, opt->store_key)) {
+        if (!opt->store_path ||
+            !pqfold_mstore_open_ex(&s->store, opt->store_path, opt->store_key,
+                                   opt->store_lease ? opt->store_lease : 64u)) {
             fail("cannot open monotonic store");
             goto failed;
         }

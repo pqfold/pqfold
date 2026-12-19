@@ -17,12 +17,20 @@
 #else
 #include <fcntl.h>
 #include <stdatomic.h>
+#include <sys/file.h>
 #include <unistd.h>
 #endif
 
 #define STORE_RECORD_SIZE 84u
 #define STORE_BODY_SIZE 52u
 #define STORE_WINDOW_MASK 0x0fu
+
+#ifdef PQFOLD_MSTORE_TESTING
+int (*pqfold_mstore_test_hook)(enum pqfold_mstore_phase phase) = NULL;
+#define STORE_PHASE(phase) (!pqfold_mstore_test_hook || pqfold_mstore_test_hook(phase))
+#else
+#define STORE_PHASE(phase) 1
+#endif
 
 typedef struct sha256_state {
     uint32_t words[8];
@@ -43,15 +51,85 @@ static void secure_wipe_bytes(void* ptr, size_t len)
 #endif
 }
 
+#ifdef _WIN32
+static wchar_t* wide_path(const char* path)
+{
+    int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    wchar_t* wide;
+    if (!size) return NULL;
+    wide = (wchar_t*)malloc((size_t)size * sizeof(*wide));
+    if (!wide) return NULL;
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, size)) {
+        free(wide);
+        return NULL;
+    }
+    return wide;
+}
+#endif
+
 static FILE* open_store_file(const char* path, const char* mode)
 {
 #ifdef _WIN32
     FILE* file = NULL;
-    if (fopen_s(&file, path, mode) != 0) return NULL;
+    wchar_t* wide = wide_path(path);
+    (void)mode;
+    if (!wide) { errno = EINVAL; return NULL; }
+    if (_wfopen_s(&file, wide, L"rb") != 0) file = NULL;
+    free(wide);
     return file;
 #else
     return fopen(path, mode);
 #endif
+}
+
+static int lock_store(pqfold_monotonic_store* store)
+{
+    size_t length = strlen(store->path);
+    char* path = (char*)malloc(length + 6);
+    int ok = 0;
+    if (!path) return 0;
+    memcpy(path, store->path, length);
+    memcpy(path + length, ".lock", 6);
+#ifdef _WIN32
+    {
+        wchar_t* wide = wide_path(path);
+        if (wide) {
+            HANDLE lock = CreateFileW(wide, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+                                      OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (lock != INVALID_HANDLE_VALUE) {
+                store->lock_handle = (intptr_t)lock;
+                ok = 1;
+            }
+            free(wide);
+        }
+    }
+#else
+    {
+        int fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW, 0600);
+        if (fd >= 0) {
+            if (fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 && flock(fd, LOCK_EX | LOCK_NB) == 0) {
+                store->lock_handle = (intptr_t)fd;
+                ok = 1;
+            } else {
+                (void)close(fd);
+            }
+        }
+    }
+#endif
+    free(path);
+    store->lock_held = ok;
+    return ok;
+}
+
+static void unlock_store(pqfold_monotonic_store* store)
+{
+    if (!store->lock_held) return;
+#ifdef _WIN32
+    (void)CloseHandle((HANDLE)store->lock_handle);
+#else
+    (void)close((int)store->lock_handle);
+#endif
+    store->lock_held = 0;
 }
 
 static const uint32_t sha256_k[64] = {
@@ -325,6 +403,10 @@ static int write_record(const pqfold_monotonic_store* store,
     if (temp_path == NULL) return 0;
     memcpy(temp_path, store->path, path_len);
     memcpy(temp_path + path_len, ".tmp", 5);
+    if (!STORE_PHASE(PQFOLD_MSTORE_BEFORE_WRITE)) {
+        free(temp_path);
+        return 0;
+    }
     memset(record, 0, sizeof(record));
     memcpy(record, magic, sizeof(magic));
     store_u32_be(record + 8, 2u);
@@ -334,23 +416,31 @@ static int write_record(const pqfold_monotonic_store* store,
     hmac_sha256(store->key, record, STORE_BODY_SIZE, record + STORE_BODY_SIZE);
 #ifdef _WIN32
     {
-        HANDLE file = CreateFileA(temp_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
-                                  FILE_ATTRIBUTE_NORMAL, NULL);
+        wchar_t* wide_temp = wide_path(temp_path);
+        wchar_t* wide_store = wide_path(store->path);
+        HANDLE file = wide_temp && wide_store ?
+            CreateFileW(wide_temp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                        FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
         DWORD written = 0;
         int closed = 0;
         int created = 0;
         if (file != INVALID_HANDLE_VALUE) {
             created = 1;
             ok = WriteFile(file, record, (DWORD)sizeof(record), &written, NULL) &&
-                 written == (DWORD)sizeof(record) && FlushFileBuffers(file);
+                 written == (DWORD)sizeof(record) &&
+                 STORE_PHASE(PQFOLD_MSTORE_AFTER_WRITE) && FlushFileBuffers(file) &&
+                 STORE_PHASE(PQFOLD_MSTORE_AFTER_FILE_SYNC);
             closed = CloseHandle(file) != 0;
             if (!closed) ok = 0;
             if (ok) {
-                ok = MoveFileExA(temp_path, store->path,
+                ok = MoveFileExW(wide_temp, wide_store,
                                  MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+                if (ok) ok = STORE_PHASE(PQFOLD_MSTORE_AFTER_RENAME);
             }
         }
-        if (!ok && created) DeleteFileA(temp_path);
+        if (!ok && created) DeleteFileW(wide_temp);
+        free(wide_temp);
+        free(wide_store);
     }
 #else
     {
@@ -364,9 +454,11 @@ static int write_record(const pqfold_monotonic_store* store,
                 if (count <= 0) break;
                 offset += (size_t)count;
             }
-            ok = offset == sizeof(record) && fsync(fd) == 0;
+            ok = offset == sizeof(record) && STORE_PHASE(PQFOLD_MSTORE_AFTER_WRITE) &&
+                 fsync(fd) == 0 && STORE_PHASE(PQFOLD_MSTORE_AFTER_FILE_SYNC);
             if (close(fd) != 0) ok = 0;
             if (ok) ok = rename(temp_path, store->path) == 0;
+            if (ok) ok = STORE_PHASE(PQFOLD_MSTORE_AFTER_RENAME);
             if (ok) ok = sync_parent_directory(store->path);
         }
         if (!ok && created) (void)unlink(temp_path);
@@ -381,13 +473,20 @@ static int write_record(const pqfold_monotonic_store* store,
 int pqfold_mstore_open(pqfold_monotonic_store* store, const char* path,
                        const uint8_t seal_key[PQFOLD_MONOTONIC_STORE_KEY_SIZE])
 {
+    return pqfold_mstore_open_ex(store, path, seal_key, 1);
+}
+
+int pqfold_mstore_open_ex(pqfold_monotonic_store* store, const char* path,
+                          const uint8_t seal_key[PQFOLD_MONOTONIC_STORE_KEY_SIZE],
+                          uint64_t lease_size)
+{
     size_t length;
     int present = 0;
     uint32_t max_gen = 0, valid_mask = 0;
     uint64_t seqs[4] = {0, 0, 0, 0};
     if (store == NULL) return 0;
     memset(store, 0, sizeof(*store));
-    if (path == NULL || seal_key == NULL) {
+    if (path == NULL || seal_key == NULL || lease_size == 0) {
         store->failed = 1;
         return 0;
     }
@@ -398,8 +497,10 @@ int pqfold_mstore_open(pqfold_monotonic_store* store, const char* path,
     }
     memcpy(store->path, path, length + 1);
     memcpy(store->key, seal_key, sizeof(store->key));
-    if (!read_record(store, &present, &max_gen, &valid_mask, seqs)) {
+    store->lease_size = lease_size;
+    if (!lock_store(store) || !read_record(store, &present, &max_gen, &valid_mask, seqs)) {
         store->failed = 1;
+        unlock_store(store);
         secure_wipe_bytes(seqs, sizeof(seqs));
         return 0;
     }
@@ -407,6 +508,7 @@ int pqfold_mstore_open(pqfold_monotonic_store* store, const char* path,
     store->max_gen = max_gen;
     store->valid_mask = valid_mask;
     memcpy(store->seqs, seqs, sizeof(seqs));
+    memcpy(store->persisted_limits, seqs, sizeof(seqs));
     secure_wipe_bytes(seqs, sizeof(seqs));
     return 1;
 }
@@ -414,39 +516,62 @@ int pqfold_mstore_open(pqfold_monotonic_store* store, const char* path,
 void pqfold_mstore_close(pqfold_monotonic_store* store)
 {
     if (store == NULL) return;
+    unlock_store(store);
     secure_wipe_bytes(store, sizeof(*store));
+}
+
+static int disk_matches_store(const pqfold_monotonic_store* store)
+{
+    int present = 0;
+    uint32_t max_gen = 0, valid_mask = 0;
+    uint64_t seqs[4] = {0, 0, 0, 0};
+    int ok = read_record(store, &present, &max_gen, &valid_mask, seqs) &&
+        present == store->has_state &&
+        (!present || (max_gen == store->max_gen && valid_mask == store->valid_mask &&
+                      memcmp(seqs, store->persisted_limits, sizeof(seqs)) == 0));
+    secure_wipe_bytes(seqs, sizeof(seqs));
+    return ok;
 }
 
 int pqfold_mstore_callback(void* ctx, uint32_t generation, uint64_t seq)
 {
     pqfold_monotonic_store* store = (pqfold_monotonic_store*)ctx;
     uint32_t max_gen, valid_mask;
-    uint64_t seqs[4];
+    uint64_t seqs[4], limits[4], limit;
     unsigned idx, i;
     if (store == NULL || store->failed || store->path[0] == '\0') return 0;
     if (seq == 0) return 0;
     max_gen = store->max_gen;
     valid_mask = store->valid_mask;
     memcpy(seqs, store->seqs, sizeof(seqs));
+    memcpy(limits, store->persisted_limits, sizeof(limits));
+    limit = seq > UINT64_MAX - (store->lease_size - 1) ?
+        UINT64_MAX : seq + store->lease_size - 1;
     if (!store->has_state) {
         max_gen = generation;
         valid_mask = 1u;
         memset(seqs, 0, sizeof(seqs));
+        memset(limits, 0, sizeof(limits));
         seqs[0] = seq;
+        limits[0] = limit;
     } else if (generation > max_gen) {
         uint32_t diff = generation - max_gen;
         if (diff >= 4u) {
             memset(seqs, 0, sizeof(seqs));
+            memset(limits, 0, sizeof(limits));
             valid_mask = 0;
         } else {
             for (i = 4; i-- > 0;) {
                 if (i >= diff) seqs[i] = seqs[i - diff];
                 else seqs[i] = 0;
+                if (i >= diff) limits[i] = limits[i - diff];
+                else limits[i] = 0;
             }
             valid_mask = (valid_mask << diff) & STORE_WINDOW_MASK;
         }
         max_gen = generation;
         seqs[0] = seq;
+        limits[0] = limit;
         valid_mask |= 1u;
     } else {
         uint32_t distance = max_gen - generation;
@@ -459,11 +584,19 @@ int pqfold_mstore_callback(void* ctx, uint32_t generation, uint64_t seq)
             secure_wipe_bytes(seqs, sizeof(seqs));
             return 0;
         }
+        if ((valid_mask & (1u << idx)) != 0 && seq <= limits[idx]) {
+            store->seqs[idx] = seq;
+            secure_wipe_bytes(seqs, sizeof(seqs));
+            secure_wipe_bytes(limits, sizeof(limits));
+            return 1;
+        }
         seqs[idx] = seq;
+        limits[idx] = limit;
         valid_mask |= 1u << idx;
     }
-    if (!write_record(store, max_gen, valid_mask, seqs)) {
+    if (!disk_matches_store(store) || !write_record(store, max_gen, valid_mask, limits)) {
         secure_wipe_bytes(seqs, sizeof(seqs));
+        secure_wipe_bytes(limits, sizeof(limits));
         store->failed = 1;
         return 0;
     }
@@ -471,6 +604,8 @@ int pqfold_mstore_callback(void* ctx, uint32_t generation, uint64_t seq)
     store->max_gen = max_gen;
     store->valid_mask = valid_mask;
     memcpy(store->seqs, seqs, sizeof(seqs));
+    memcpy(store->persisted_limits, limits, sizeof(limits));
     secure_wipe_bytes(seqs, sizeof(seqs));
+    secure_wipe_bytes(limits, sizeof(limits));
     return 1;
 }

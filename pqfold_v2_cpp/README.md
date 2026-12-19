@@ -74,6 +74,20 @@ The S2B netem demo includes the tunnel and FEC/NACK regression; its live
 `p521_mlkem1024` and ECDSA `secp384r1`. These results do not establish
 equivalent security or Internet performance.
 
+The tunnel's optional `--store FILE --store-key HEX` uses a persistent
+`FILE.lock` for exclusive access and defaults to `--store-lease 64`.
+Use `--store-lease 1` for per-sequence persistence; valid sizes are 1–1024.
+Keep the store and lock file in a trusted directory and do not remove the
+lock file while a process may hold it. Locks are advisory on POSIX. The
+existing authenticated `PQFMST02` format is retained; unused lease entries
+are burned on reopen. A fresh tunnel session restarts its sequence at one,
+so reopening an existing store may reject it rather than resume automatically.
+Within a lease, a RAM-only rollback can replay up to `lease_size - 1`
+previously issued sequence positions; anti-clobber checks occur on renewal,
+not on the in-memory fast path. Full VM/storage rollback requires an external
+monotonic anchor. After rename but before directory sync, power loss may leave
+either version; the new lease is not issued until the disk cycle succeeds.
+
 The root `LICENSES/` directory contains SPDX texts and three LicenseRef
 notices. REUSE lint is a metadata check, not legal clearance: the NIST
 upstream notice and applicable IETF and HQC terms still require legal review.

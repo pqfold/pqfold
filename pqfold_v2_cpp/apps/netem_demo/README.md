@@ -55,6 +55,12 @@ Clopper-Pearson upper bound use all trials. With 30/30 passes the upper
 failure bound is approximately 9.5%, not zero.
 
 The network matrix uses a fresh monotonic store on tmpfs for each trial.
+For an overlayfs comparison use `--store-fs overlayfs --store-lease 1` or
+`--store-lease 64`. With `--trace-store`, `store_renames` records successful
+atomic replacements separately for client and server using inotify. Each
+replacement follows the file fsync; it is not an independent measurement of
+successful directory fsync or physical-media durability. Monitoring adds
+overhead.
 **tmpfs does not protect against rollback or restart.** A separate control
 performs a file write, file `fsync`, rename and directory `fsync` on `/tmp`
 overlayfs and records every sample and the number of calls. This measures

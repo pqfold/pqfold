@@ -4,6 +4,8 @@
 import tempfile
 import time
 import unittest
+import os
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -11,6 +13,28 @@ import bench
 
 
 class BenchStatisticsTests(unittest.TestCase):
+    def test_tunnel_command_passes_selected_lease(self):
+        config = {"peer": {"ed_pk": "ed", "mldsa_pk": "mldsa"}, "token": "trial",
+                  "store_fs": "tmpfs", "fold": 0}
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(bench, "STORE", Path(directory)):
+                for lease in (1, 64):
+                    command = bench.tunnel_command({**config, "store_lease": lease}, "client")
+                    self.assertEqual(command[command.index("--store-lease") + 1], str(lease))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux inotify")
+    def test_store_rename_count_does_not_coalesce(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            fd = bench.watch_store_directory(path)
+            try:
+                for number in range(10):
+                    (path / "counter.tmp").write_text(str(number))
+                    os.replace(path / "counter.tmp", path / "counter")
+                self.assertEqual(bench.count_store_renames(fd, "counter"), 10)
+            finally:
+                os.close(fd)
+
     def test_exact_failure_bound(self):
         self.assertAlmostEqual(bench.failure_upper_bound(0, 30), 1 - 0.05 ** (1 / 30), places=12)
         upper = bench.failure_upper_bound(1, 30)

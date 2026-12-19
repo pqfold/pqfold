@@ -28,6 +28,7 @@ typedef struct tunnel_options {
     uint8_t peer_mldsa_pk[PQFOLD_MLDSA_PK_LEN];
     const char* store_path;
     uint8_t store_key[PQFOLD_MONOTONIC_STORE_KEY_SIZE];
+    uint32_t store_lease;
     int has_store;
     int allow_roaming;
     int fast_start;

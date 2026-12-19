@@ -103,10 +103,11 @@ int main(int argc, char** argv)
     tunnel_options opt;
     tunnel_session session;
     int identity = 0, role_set = 0, mode_set = 0, ed_set = 0, mldsa_set = 0;
-    int store_key_set = 0, network_ready = 0, session_open = 0, result = 1;
+    int store_key_set = 0, store_lease_set = 0, network_ready = 0, session_open = 0, result = 1;
     const char* error = "invalid or incomplete arguments";
     int i;
     memset(&opt, 0, sizeof(opt));
+    opt.store_lease = 64;
     memset(&session, 0, sizeof(session));
     if (argc == 2 && strcmp(argv[1], "--self-test") == 0) {
         if (!tunnel_network_init()) {
@@ -157,6 +158,9 @@ int main(int argc, char** argv)
         } else if (strcmp(arg, "--store-key") == 0 && !store_key_set && i + 1 < argc) {
             if (!parse_hex(argv[++i], opt.store_key, sizeof(opt.store_key))) goto done;
             store_key_set = 1;
+        } else if (strcmp(arg, "--store-lease") == 0 && !store_lease_set && i + 1 < argc) {
+            if (!parse_number(argv[++i], 1024, &opt.store_lease) || !opt.store_lease) goto done;
+            store_lease_set = 1;
         } else if (strcmp(arg, "--pacing-ms") == 0 && i + 1 < argc) {
             if (!parse_number(argv[++i], 10000, &opt.pacing_ms)) goto done;
         } else if (strcmp(arg, "--fold-interval") == 0 && i + 1 < argc) {
@@ -191,7 +195,7 @@ int main(int argc, char** argv)
     }
     if (identity) {
         if (role_set || mode_set || ed_set || mldsa_set || opt.node_id || opt.peer_id ||
-            opt.store_path || store_key_set || opt.allow_roaming || opt.fast_start ||
+            opt.store_path || store_key_set || store_lease_set || opt.allow_roaming || opt.fast_start ||
             opt.chaff || opt.pacing_ms || opt.fold_interval_c0 || opt.stats_ms) goto done;
         result = print_identity(opt.key_file);
         error = NULL;
