@@ -49,7 +49,7 @@ On Windows, run the same CMake commands with
 liboqs DLL must be available to the tests. The default CMake liboqs path
 points outside the standalone tree; supply this option explicitly.
 
-## Verification snapshot
+## Historical verification snapshot
 
 | Check | Recorded result and boundary |
 |---|---|
@@ -62,9 +62,9 @@ points outside the standalone tree; supply this option explicitly.
 
 ## Current status & caveats
 
-No independent external audit has been completed. HQC-5 uses pre-final
-revision `161cd4f`; migration in `pq_oqs.cpp` to the v5.0.0 profile and new
-domain separation is planned, not verified. NLM-512 is experimental and
+No independent external audit has been completed. The v2.1 development profile
+uses liboqs 0.17.0 and HQC-5 v5.1.0 with a new, incompatible suite label.
+NLM-512 is experimental and
 disabled by default. Roaming does not use a `PATH_CHALLENGE`: an on-path
 interceptor of a first undelivered packet may act as a NAT proxy. Hardware
 monotonic storage is needed for full-state rollback protection.

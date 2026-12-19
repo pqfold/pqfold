@@ -41,7 +41,7 @@ Key32 compute_h_init2(const InitFields& f) {
     validate(f);
     pqfold_v2::Sha3_256 hash;
     for (auto label : {"PQFOLD_V2_HINIT2", "PQFOLD_V2", "X25519", "ML-KEM-1024",
-                       "HQC-5-161cd4f", "Ed25519", "ML-DSA-87", "AES-256-GCM-SIV",
+                       "HQC-5-v5.1", "Ed25519", "ML-DSA-87", "AES-256-GCM-SIV",
                        "IR-RS-CAUCHY-64"})
         wire::hash_field(hash, text(label));
     fields(f, [&](Bytes v) { wire::hash_field(hash, v); });

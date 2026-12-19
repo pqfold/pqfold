@@ -95,6 +95,12 @@ void decapsulation_failure() {
     FailingBackend backend;
     auto pair = backend.hqc_keypair();
     pqfold_v2::detail::WipeGuard guard(pair.second);
+    check(pair.first.size() == 7237 && pair.second.size() == 32, "HQC v5.1 key lengths");
+    rejects<std::invalid_argument>([&] { backend.hqc_encaps(PqBuffer(7236)); });
+    PqBuffer legacy_sk(7333, 1);
+    rejects<std::invalid_argument>([&] { backend.hqc_decaps_and_zero(PqBuffer(14421), legacy_sk); });
+    check(std::all_of(legacy_sk.begin(), legacy_sk.end(), [](auto byte) { return byte == 0; }),
+          "backend did not wipe rejected legacy secret");
     rejects<std::invalid_argument>([&] { backend.hqc_decaps_and_zero({}, pair.second); });
     check(std::all_of(pair.second.begin(), pair.second.end(), [](auto byte) { return byte == 0; }),
           "backend did not wipe secret on failure");

@@ -1,12 +1,11 @@
-# PQ-Fold v2.0 — Architecture Blueprint (Gate 0)
+# PQ-Fold v2.1-dev — Architecture Blueprint (Gate 0)
 
-**Status: Gate 2 Ready (Wire & Key Schedule Frozen).** This status freezes
-the wire and key-schedule profile below; it does **not** close Gate 1,
+**Status: v2.1 development profile.** This profile does **not** close Gate 1,
 authorize protocol implementation before Gate 1 acceptance, or claim a
 security proof or production readiness. The remaining engineering and
 independent-review items are listed in Section 11.
-The HQC profile was explicitly amended to revision `161cd4f` during Gate 1B;
-this changes the transcript and is incompatible with the earlier profile.
+R08 changes the HQC profile to v5.1.0 and the suite transcript label; it is
+incompatible with the historical `161cd4f` profile.
 
 ## 1. Scope and invariants
 
@@ -390,8 +389,8 @@ The primitive profile is RFC 8032 Ed25519 cofactored verification, rejecting
 noncanonical point encodings, noncanonical `S` and low-order public keys;
 mixed-order public keys are not rejected solely for being mixed-order.
 ML-DSA-87 uses only FIPS 204 pure external mode with empty context, not
-preHash or internal interfaces. HQC-5 is specifically `161cd4f`, not
-HQC v5.0.0. These policies do not imply an independent audit or a proof of
+preHash or internal interfaces. HQC-5 is specifically v5.1.0.
+These policies do not imply an independent audit or a proof of
 constant-time behavior.
 
 Production ML-DSA signing uses the hedged FIPS 204 variant with a fresh
@@ -406,7 +405,7 @@ verification of a future backend.
 ```text
 H_init2 = SHA3-256(frame(
   "PQFOLD_V2_HINIT2", "PQFOLD_V2", "X25519", "ML-KEM-1024",
-  "HQC-5-161cd4f", "Ed25519", "ML-DSA-87", "AES-256-GCM-SIV",
+  "HQC-5-v5.1", "Ed25519", "ML-DSA-87", "AES-256-GCM-SIV",
   "IR-RS-CAUCHY-64", initiator_id, responder_id, nonce_a, nonce_b,
   epk_x0_a, epk_m0_a, ct_x0_b, ct_m0_b,
   epk_x1_a, epk_m1_a, epk_x1_b, epk_m1_b))
@@ -586,10 +585,9 @@ entropy or rollback-resistant storage.
 
 HQC-5 uses liboqs's native CSPRNG: the pinned backend has no deterministic
 seed interface, so these hedge formulas do not claim to hedge HQC randomness.
-The required HQC implementation is revision
-`161cd4fdf6b4a5198cf40b3a1243f9f27f13e03d`; check its liboqs `alg_version`
-at startup. It is not the HQC v5.0.0 release: its KAT differs from that
-release, despite matching key and ciphertext lengths.
+The required HQC implementation is v5.1.0; check liboqs `alg_version`
+and key and ciphertext sizes at startup. Its KAT differs from previous
+revisions, despite matching public-key and ciphertext lengths.
 
 Commit `g -> g+1` only after:
 
@@ -795,9 +793,8 @@ an extension point, not a dependency or protocol integration.
 - X25519 and Ed25519: Wycheproof low-order, noncanonical, and malleability
   cases; key-erasure inspection.
 - ML-KEM-1024 and ML-DSA-87: official NIST ACVP vectors and negative tests.
-- HQC-5: externally sourced vectors for revision `161cd4f` with provenance
-  recorded; a local encapsulate/decapsulate round trip alone is insufficient.
-  Do not represent these vectors as validation against HQC v5.0.0.
+- HQC-5: official v5.1.0 vectors with provenance recorded; a local
+  encapsulate/decapsulate round trip alone is insufficient.
 - IR-RS: verify the Cauchy construction and representative `k`-of-64 subsets
   for all supported k, with zero singular decode matrices.
 - NLM-512: all filters in Section 7 and an independent audit; keep disabled
@@ -836,7 +833,7 @@ Gate 1 remains **unaccepted**. Its open engineering and review items include
 the unexplained historical AES timing signal and further independent timing
 analysis; review of Ed25519 mixed-order policy and Monocypher provenance;
 the untested ML-DSA preHash/internal interfaces (excluded from this profile);
-independent review of liboqs and HQC revision `161cd4f`; and independent
+independent review of liboqs and HQC v5.1.0; and independent
 cryptanalysis and audit of NLM-512. NLM remains experimental and disabled by
 default until its filters and independent audit pass. Record external vector
 sources and exact dependency versions in the Gate 1 report. Empirical timing

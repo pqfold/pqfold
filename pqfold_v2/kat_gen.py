@@ -222,8 +222,8 @@ def build(inputs, backend, signing_keys=None):
     rkn2 = p.epoch_key(rkn1, h0, 1, ss1, squeeze1)
     state_bytes = lambda state: b"".join(word.to_bytes(8, "big") for word in state)
     return _hex(dict(
-        meta=dict(protocol="PQFOLD_V2", liboqs="0.15.0",
-                  hqc_revision="161cd4fdf6b4a5198cf40b3a1243f9f27f13e03d",
+        meta=dict(protocol="PQFOLD_V2", liboqs="0.17.0",
+                  hqc_revision="v5.1.0",
                   ed25519_policy="RFC8032_COFACTORED_NO_LOW_ORDER",
                   mldsa_mode="FIPS204_PURE_EXTERNAL_EMPTY_CTX", nlm512_default_enabled=False),
         test_inputs=inputs, identities={**inputs["identities"],

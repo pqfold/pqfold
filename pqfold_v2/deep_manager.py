@@ -38,7 +38,7 @@ class DeepManager:
         deep_id = self._id(self.next_id, own=True)
         public_key, secret_key = self.backend.hqc_keypair()
         _size(public_key, 7237, "HQC public key")
-        _size(secret_key, 7333, "HQC secret key")
+        _size(secret_key, 32, "HQC secret key")
         self._records[deep_id] = dict(own=True, pk=public_key, sk=bytearray(secret_key),
                                       ct=None, ss=None, ack_sent=False)
         self.next_id += 2

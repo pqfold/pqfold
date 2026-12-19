@@ -17,7 +17,7 @@ HASHES = {
     "acvp/ML-KEM-encapDecap-FIPS203/expectedResults.json": "47709884b4d8b462f5fa7de8b5f88a06b9a774e223c55f32c004351c65fcf122",
     "acvp/ML-DSA-sigVer-FIPS204/prompt.json": "c079f98addbde09bb8a577fa37683fa592a32e82ea116f1de21c91eda8c8c9bb",
     "acvp/ML-DSA-sigVer-FIPS204/expectedResults.json": "09404115e6ae01df4d7da39d26923f5e7d0f4f4aa8337968e06151ec322e4013",
-    "hqc5_backend_161cd4f.rsp": "68d45adf1528f09554c452a5cde29929f73369b1d5374835252118c55541af5a",
+    "hqc5_v5_1_kat.rsp": "e5066df4ec3dbe012d60a4a66ce5e0c2f1996d11af8a8eb66333f15b51095edb",
 }
 
 
@@ -239,7 +239,7 @@ def acvp(driver):
 
 def hqc(driver):
     entries, current = [], {}
-    for line in load_bytes("hqc5_backend_161cd4f.rsp").decode("ascii").splitlines():
+    for line in load_bytes("hqc5_v5_1_kat.rsp").decode("ascii").splitlines():
         if " = " not in line:
             continue
         key, value = line.split(" = ", 1)
@@ -261,7 +261,9 @@ def hqc(driver):
                 and bad[2] == "wiped", f"HQC rejection count={entry['count']}")
     require(driver.run("HQFAIL", entries[0]["sk"], "00") == ["ok"],
             "HQC invalid ciphertext length must wipe secret key")
-    print("HQC-5 161cd4f: 100 external KATs, 100 implicit rejections, 201 wipes")
+    require(driver.run("HQFAIL", "01" * 7333, entries[0]["ct"]) == ["ok"],
+            "HQC legacy secret key length must be rejected and wiped")
+    print("HQC-5 v5.1: 100 external KATs, 100 implicit rejections, 202 wipes")
 
 
 driver = Driver()

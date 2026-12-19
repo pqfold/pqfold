@@ -9,11 +9,10 @@ HQC-5 KEM contribution, and AES-256-GCM-SIV cells. In particular,
 `PQFOLD_FLAG_ENABLE_NLM512_EXPERIMENTAL` is off by default; enabling NLM-512
 is not recommended for production before independent cryptanalysis.
 
-The current PQ backend uses the liboqs 0.15.0 integration. Its HQC-5
-implementation is recorded as revision `161cd4f`; this provenance is not a
-claim of validation against the final NIST HQC v5.0.0 specification. Recheck
-the exact backend revision and its official known-answer vectors before
-production adoption or a release that changes the HQC implementation.
+The v2.1 development backend uses liboqs 0.17.0 and HQC-5 v5.1.0, with a
+suite label incompatible with the historical `161cd4f` profile. Official
+known-answer vectors do not replace an independent audit. Recheck the exact
+backend revision and vectors before production adoption.
 
 The built-in drain timeout is 10,000 ms. Applications requiring rollback
 protection must supply a fail-closed monotonic-counter backend backed by a

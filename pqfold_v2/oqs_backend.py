@@ -35,8 +35,8 @@ class OqsBackend:
         self.lib = C.CDLL(str(path or os.environ.get("PQFOLD_OQS_LIBRARY") or default))
         lib = self.lib
         lib.OQS_version.restype = C.c_char_p
-        if lib.OQS_version() != b"0.15.0":
-            raise RuntimeError("unsupported liboqs version; expected 0.15.0")
+        if lib.OQS_version() != b"0.17.0":
+            raise RuntimeError("unsupported liboqs version; expected 0.17.0")
         lib.OQS_init.argtypes, lib.OQS_init.restype = [], None
         lib.OQS_init()
         for kind in ("KEM", "SIG"):
@@ -71,7 +71,7 @@ class OqsBackend:
             if (ml.pk, ml.sk, ml.ct, ml.ss, ml.keyseed, ml.encseed) != (1568, 3168, 1568, 32, 64, 32):
                 raise RuntimeError("incompatible ML-KEM-1024 parameters")
             if (hqc.version, hqc.pk, hqc.sk, hqc.ct, hqc.ss) != (
-                b"https://gitlab.com/pqc-hqc/hqc@161cd4f", 7237, 7333, 14421, 32
+                b"v5.1.0", 7237, 32, 14421, 32
             ):
                 raise RuntimeError("incompatible HQC-5 revision or parameters")
             if (sig.pk, sig.sk, sig.sig) != (2592, 4896, 4627):
@@ -164,20 +164,20 @@ class OqsBackend:
         return self._decaps("_ml", ct, sk, 1568, 3168)
 
     def hqc_keypair(self):
-        return self._keypair("_hqc", 7237, 7333)
+        return self._keypair("_hqc", 7237, 32)
 
     def hqc_encaps(self, pk):
         return self._encaps("_hqc", pk, 7237, 14421)
 
     def hqc_decaps(self, ct, sk):
         if isinstance(sk, bytearray):
-            if len(sk) != 7333:
+            if len(sk) != 32:
                 raise ValueError("invalid HQC secret key length")
             shared = _out(32)
             secret = (C.c_ubyte * len(sk)).from_buffer(sk)
             self._check(self.lib.OQS_KEM_decaps(self._pointer("_hqc"), shared, _input(ct, 14421), secret))
             return shared.raw
-        return self._decaps("_hqc", ct, sk, 14421, 7333)
+        return self._decaps("_hqc", ct, sk, 14421, 32)
 
     def mldsa_keypair(self):
         pk, sk = _out(2592), _out(4896)

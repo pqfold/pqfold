@@ -29,7 +29,7 @@ def _sig_fields(hinit, initiator, responder, a, b):
 
 def _hinit(initiator, responder, a, b):
     return p.sha3_256(p.frame(b"PQFOLD_V2_HINIT2", b"PQFOLD_V2", b"X25519", b"ML-KEM-1024",
-                               b"HQC-5-161cd4f", b"Ed25519", b"ML-DSA-87", b"AES-256-GCM-SIV",
+                               b"HQC-5-v5.1", b"Ed25519", b"ML-DSA-87", b"AES-256-GCM-SIV",
                                b"IR-RS-CAUCHY-64", initiator, responder, a["nonce"], b["nonce"],
                                a["x0"], a["m0"], b["cx0"], b["cm0"],
                                a["x1"], a["m1"], b["x1"], b["m1"]))

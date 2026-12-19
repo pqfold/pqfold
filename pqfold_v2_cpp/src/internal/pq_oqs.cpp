@@ -50,7 +50,7 @@ PqBuffer decaps(const OQS_KEM* kem, PqBytes ct, PqBytes sk) {
 
 PqBackend::PqBackend() {
     OQS_init();
-    if (std::strcmp(OQS_version(), "0.15.0") != 0)
+    if (std::strcmp(OQS_version(), "0.17.0") != 0)
         throw std::runtime_error("unsupported liboqs version");
     mlkem_.reset(OQS_KEM_new("ML-KEM-1024"));
     hqc_.reset(OQS_KEM_new("HQC-5"));
@@ -61,8 +61,8 @@ PqBackend::PqBackend() {
         mlkem_->length_ciphertext != 1568 || mlkem_->length_shared_secret != 32 ||
         mlkem_->length_keypair_seed != 64 || mlkem_->length_encaps_seed != 32)
         throw std::runtime_error("incompatible ML-KEM-1024 parameters");
-    if (std::strcmp(hqc_->alg_version, "https://gitlab.com/pqc-hqc/hqc@161cd4f") != 0 ||
-        hqc_->length_public_key != 7237 || hqc_->length_secret_key != 7333 ||
+    if (std::strcmp(hqc_->alg_version, "v5.1.0") != 0 ||
+        hqc_->length_public_key != 7237 || hqc_->length_secret_key != 32 ||
         hqc_->length_ciphertext != 14421 || hqc_->length_shared_secret != 32)
         throw std::runtime_error("incompatible HQC-5 revision or parameters");
     if (mldsa_->length_public_key != 2592 || mldsa_->length_secret_key != 4896 ||

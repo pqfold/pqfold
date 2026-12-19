@@ -4,6 +4,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -110,6 +111,7 @@ class Link:
         self.sent = 0
         self.dropped = 0
         self.reordered = 0
+        self.rejections = 0
         self.last_delivered = {"cpp": 0, "python": 0}
         self.delays = []
         self.hello_retries = 0
@@ -181,10 +183,12 @@ class Link:
             self.last_delivered[target] = max(serial, self.last_delivered[target])
             if target == "cpp":
                 status = self.driver.rx(cell, self.now)
+                self.rejections += status == REJECTED
                 if status == FORK_LOCKED:
                     raise AssertionError("C++ falsely fork locked")
             else:
                 status = self.py.rx_cell(cell, CPP_ADDR, self.now)
+                self.rejections += status == "REJECTED"
                 if status == "FORK_LOCKED":
                     raise AssertionError("Python falsely fork locked")
 
@@ -251,6 +255,33 @@ class Interoperability(unittest.TestCase):
         driver = Driver()
         self.addCleanup(driver.close)
         return Link(self.backend, *args, driver=driver, **kwargs)
+
+    def test_legacy_suite_rejected(self):
+        hinit = handshake._hinit
+        frame = primitives.frame
+        legacy_calls = []
+
+        def legacy_hinit(*args):
+            legacy_calls.append(True)
+            def legacy_frame(*fields):
+                return frame(*(b"HQC-5-161cd4f" if value == b"HQC-5-v5.1" else value
+                               for value in fields))
+            with patch.object(primitives, "frame", side_effect=legacy_frame):
+                return hinit(*args)
+
+        with patch.object(handshake, "_hinit", side_effect=legacy_hinit):
+            link = self.make_link(True, "STRICT_WAIT_ACK")
+            rejected_after_hinit = False
+            for _ in range(3000):
+                before = link.rejections
+                link.step()
+                if legacy_calls and link.rejections > before:
+                    rejected_after_hinit = True
+                    break
+            self.assertTrue(legacy_calls)
+            self.assertTrue(rejected_after_hinit)
+            self.assertNotEqual(link.py.state, "ACTIVE")
+            self.assertNotEqual(link.driver.info()[0], 1)
 
     def test_python_initiator_fast_early_and_deep(self):
         link = self.make_link(True, "FAST_START_1RTT")

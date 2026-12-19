@@ -1,6 +1,8 @@
 *.sh text eol=lf
 *.json text eol=lf
 *.rsp text eol=lf
+# Preserve the official HQC v5.1 KAT byte-for-byte, including its final blank line.
+pqfold_v2_cpp/tests/vectors/hqc5_v5_1_kat.rsp whitespace=-blank-at-eof
 Dockerfile* text eol=lf
 *.md text eol=lf
 *.txt text eol=lf

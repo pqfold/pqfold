@@ -194,8 +194,8 @@ std::array<std::uint8_t, N> init_seed(const J& entropy, const char* field, const
 }
 void run(const J& root) {
     const auto& meta = root["meta"];
-    eqstr(meta["protocol"], "PQFOLD_V2"); eqstr(meta["liboqs"], "0.15.0");
-    eqstr(meta["hqc_revision"], "161cd4fdf6b4a5198cf40b3a1243f9f27f13e03d");
+    eqstr(meta["protocol"], "PQFOLD_V2"); eqstr(meta["liboqs"], "0.17.0");
+    eqstr(meta["hqc_revision"], "v5.1.0");
     eqstr(meta["ed25519_policy"], "RFC8032_COFACTORED_NO_LOW_ORDER");
     eqstr(meta["mldsa_mode"], "FIPS204_PURE_EXTERNAL_EMPTY_CTX");
     check(meta["nlm512_default_enabled"].type == J::Type::boolean &&
@@ -436,7 +436,7 @@ int main(int argc, char** argv) {
         constexpr char hex[] = "0123456789abcdef";
         std::string digest_hex;
         for (auto v : digest) { digest_hex += hex[v >> 4]; digest_hex += hex[v & 15]; }
-        check(digest_hex == "02c270bad67ae4eb99a25787567a5d0a3b9a126e66a07aa22abc45f3de570746",
+        check(digest_hex == "2f189ded9e18c453570be81abfa6fa9ad151cfd1c5cdab9a51c44da0ee2e7b8e",
               "KAT SHA-256 mismatch");
         const auto root = mini_json::Parser(raw).parse();
         run(root);

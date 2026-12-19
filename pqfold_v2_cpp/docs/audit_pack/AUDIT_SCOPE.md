@@ -2,14 +2,14 @@
 
 ## Snapshot boundary
 
-This inventory fingerprints the post-v2.0.2-rc2 licensing snapshot of 43
+This inventory fingerprints the v2.1.0-dev R08 / HQC v5.1.0 snapshot of 43
 critical source/header files: all `src/internal/*.cpp`,
 `src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,352 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
 Windows checkout with CRLF conversion. They identify the source snapshot
 independently of changes outside the listed paths.
-The executable code in all 43 files is identical to `28800bf`; the only
-differences are three SPDX comment lines.
+The R08 backend and suite transcript differ from the historical `28800bf`
+snapshot. The historical release tag remains a separate audit boundary.
 
 ## Critical source inventory
 
@@ -49,12 +49,12 @@ differences are three SPDX comment lines.
 | `src/internal/node_fsm.hpp` | 124 | `72c775651949fb5b6d067924aaa6997d930af10c9c80e04d9ae7eb9690b63283` |
 | `src/internal/os_rng.cpp` | 55 | `b129af1e7ff959d05fa1500ac44fc88d340e386a552892f935b9843379b0545a` |
 | `src/internal/os_rng.hpp` | 8 | `297ad28f7aff61fd80dc58a56a52f4e682e82c98932680bd748ebd8cd62bc264` |
-| `src/internal/pq_oqs.cpp` | 133 | `7708b7dba0f5ccabee53ec55fb0c59acbc1b8fdf146fa802f45e80df6ed197bc` |
+| `src/internal/pq_oqs.cpp` | 133 | `d264a8dd0e75f5accfb673ea08ffe9e0c67e4f6b6d54b0d8619829ce0d074878` |
 | `src/internal/pq_oqs.hpp` | 41 | `1d623cb5d3e0116ab751afe6bc10700abdb70b87e9aaae27b2fade9494fb40ec` |
 | `src/internal/secure_wipe.hpp` | 50 | `45a6f62c5ec5eb040964b32e9b06d2350500de67165e2dab070ab7c6814b9299` |
 | `src/internal/sha256.cpp` | 198 | `2b885e2dcec0005cc25a7030758e094b4d37b8590025d2df7e5618ee0fc133be` |
 | `src/internal/sha3.cpp` | 222 | `e9548fd0664a88e35928210581077783a9a969e35622f61823ac4b9a2251e254` |
-| `src/internal/transcript.cpp` | 118 | `7c5d4918826e40f29ed50f07f60291d70c2bc3676e5746c84dd26c9ebbe6b43c` |
+| `src/internal/transcript.cpp` | 118 | `705366a17768160f94042ea2c72d8e16ff82aa21625afdfbf6ed6dd98be17307` |
 | `src/internal/transcript.hpp` | 30 | `14f7a3ada5f78ba72473b2cc933d162328c5e748e7b0019a5d1d3b070b5d75c1` |
 | `src/internal/wire_util.hpp` | 59 | `e9e88fd4523dfb6d25c48308f293aa1a2aaa7f751513d9dad60a3d862881d3f2` |
 | `include/pqfold_v2.h` | 137 | `883308637d0f645f66d879cdd99d0836ba9529f7def177b6ee3ec6e72c8f6a46` |
@@ -64,14 +64,12 @@ differences are three SPDX comment lines.
 | Component | Recorded identity | Audit boundary |
 |---|---|---|
 | Monocypher | Vendored, commit `55158d37` (as recorded in `GATE3_REPORT.md`) | X25519 and Ed25519 implementation; validate the exact vendored tree and its license/provenance at release cut. |
-| liboqs | `0.15.0`, source commit `b6689666b934f56773d43dfdcb14e42d898d7dec` | PQ KEM/signature provider; the Dockerfile downloads this exact source archive and verifies SHA-256 `b8c808dd771c1252d841eac21eff7e14f047d49d5b9763fe05720c9b39335790`; `OQS_USE_OPENSSL=OFF`. |
-| HQC-5 | Revision `161cd4f` (as recorded in `GATE3_REPORT.md`) | Current integrated backend is not represented here as an independently audited HQC v5.1 implementation. A planned single-file replacement in `src/internal/pq_oqs.cpp` and new domain separator remain future work, not a verified property of this snapshot. |
+| liboqs | `0.17.0`, source commit `53cad902c0e2b9104de2497c0cf2c86d1f6a2b83` | PQ KEM/signature provider; the Dockerfile verifies source archive SHA-256 `9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200`; `OQS_USE_OPENSSL=OFF`. |
+| HQC-5 | v5.1.0, KAT commit `06567ccbad10580d78dd7863b15d23f41076d57f` | The suite label is `HQC-5-v5.1`; independent external audit R10 remains open. |
 | OS RNG | Optional system-provided source | Platform entropy-source quality and initialization remain operating-system responsibilities. |
 
-The local liboqs source directory did not retain independent Git metadata.
-The Docker verification build therefore pins and checks the source archive
-from the project FetchContent declaration rather than trusting that local
-directory. The Monocypher identity remains the provenance recorded in
+The Docker verification build pins and checks the liboqs source archive.
+The Monocypher identity remains the provenance recorded in
 `GATE3_REPORT.md`; confirm its exact vendored tree hash before release.
 
 The public ABI surface is intended to contain exactly these ten C functions:

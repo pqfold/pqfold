@@ -1,6 +1,6 @@
 # Обязательный чек-лист выпуска PQ-Fold v2.1.0
 
-v2.0.2-rc2 — Pre-Grant Hardening Candidate, не production-релиз и не
+v2.0.2-rc2 — Hardening Candidate, не production-релиз и не
 исключение из обязательных гейтов v2.1.0. Его приёмка определяется отдельно.
 
 ## Правило приёмки
@@ -150,11 +150,14 @@ v2.0.2-rc2 — Pre-Grant Hardening Candidate, не production-релиз и не
 
 ## Криптопрофиль, анализ и аудит
 
-- [ ] **R08.** Мигрировать HQC-5 `161cd4f` на HQC v5.1; на этапе миграции
-  подтвердить поддержку в liboqs >= 0.17.0, закрепить tag, commit и SHA-256
-  архива, проверить происхождение и официальные KAT, версионировать домены и wire/KAT,
-  проверить совместимость и негативные случаи. Источник:
-  [AUDIT_SCOPE.md:71](audit_pack/AUDIT_SCOPE.md#L71).
+- [x] **R08.** HQC-5 v5.1.0, suite `HQC-5-v5.1`, liboqs `0.17.0`,
+  commit `53cad902c0e2b9104de2497c0cf2c86d1f6a2b83`, SHA-256 архива
+  `9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200`.
+  Официальный KAT SHA-256
+  `e5066df4ec3dbe012d60a4a66ce5e0c2f1996d11af8a8eb66333f15b51095edb`:
+  100 векторов; Windows и Linux x86_64 — по 36/36 CTest, ARM64/QEMU — 7/7.
+  Старый профиль несовместим; независимый аудит R10 остаётся открытым.
+  Источник: [AUDIT_SCOPE.md:67](audit_pack/AUDIT_SCOPE.md#L67).
 - [ ] **R09.** Довести ML-DSA ACVP SigVer от 15/60 до полного покрытия
   применимых случаев и явно проверить остальные 45 как отдельные режимы
   бэкенда; preHash/internal не входят в текущий профиль и их нельзя включать

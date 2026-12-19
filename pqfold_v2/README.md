@@ -25,7 +25,7 @@ test keys and must never be used for real sessions. The independent KAT test
 recalculates the wire encoding and key schedule but uses the same underlying
 cryptographic backends.
 
-`OqsBackend` loads liboqs 0.15.0 from `PQFOLD_OQS_LIBRARY` or the read-only
+`OqsBackend` loads liboqs 0.17.0 from `PQFOLD_OQS_LIBRARY` or the read-only
 default build path, rejects the wrong HQC revision and uses liboqs randomness
 without overriding its global RNG. Use it as a context manager or call `close`.
 Ed25519 verification implements the frozen cofactored policy on public inputs:

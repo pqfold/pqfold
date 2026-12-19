@@ -73,8 +73,11 @@ the original deadline and the remaining retransmission budget.
 
 ## Frozen test vector
 
-File: `pqfold_v2_kat.json`; size **399701 bytes**; SHA-256:
+The Gate 2 snapshot of `pqfold_v2_kat.json` had size **399701 bytes** and SHA-256:
 `02c270bad67ae4eb99a25787567a5d0a3b9a126e66a07aa22abc45f3de570746`.
+R08 regenerated the file for the incompatible HQC v5.1 profile; the current
+vector has size **370463 bytes** and SHA-256:
+`2f189ded9e18c453570be81abfa6fa9ad151cfd1c5cdab9a51c44da0ee2e7b8e`.
 
 The JSON stores binary values as hex, while sequence numbers, indices and
 timestamps are JSON integers. `test_inputs` contains identities, 64-byte INIT

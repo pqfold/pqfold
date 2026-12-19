@@ -3,13 +3,13 @@ File: hqc5_v5_0_0.rsp
 URL: https://gitlab.com/pqc-hqc/hqc/-/raw/f46e54222ffb76706678a9ec8a43cd2188a12ab1/kats/ref/hqc-5/PQCkemKAT_7333.rsp
 SHA-256: 43dd50d6f91d9d85085558e66e2ec0168b403ded47c6dad43cd2acfddca2f618
 
-HQC-5 backend revision 161cd4fdf6b4a5198cf40b3a1243f9f27f13e03d
-File: hqc5_backend_161cd4f.rsp
-URL: https://gitlab.com/pqc-hqc/hqc/-/raw/161cd4fdf6b4a5198cf40b3a1243f9f27f13e03d/kats/ref/hqc-5/PQCkemKAT_7333.rsp
-SHA-256: 68d45adf1528f09554c452a5cde29929f73369b1d5374835252118c55541af5a
+HQC-5 official release v5.1.0, commit 06567ccbad10580d78dd7863b15d23f41076d57f
+File: hqc5_v5_1_kat.rsp
+URL: https://gitlab.com/pqc-hqc/hqc/-/raw/06567ccbad10580d78dd7863b15d23f41076d57f/kats/ref/hqc-5/PQCkemKAT_32.rsp
+SHA-256: e5066df4ec3dbe012d60a4a66ce5e0c2f1996d11af8a8eb66333f15b51095edb
 
-The selected v2 profile uses revision 161cd4f. Its KATs do not validate
-v5.0.0; the existing backend did not match the v5.0.0 decapsulation corpus.
+The selected v2 profile uses v5.1.0. The v5.0.0 corpus is retained only
+as a historical reference and is not used to validate the current backend.
 
 Wycheproof commit cb2308fa39a7451e03405ef4796d62dc9924d82d
 URL prefix: https://raw.githubusercontent.com/C2SP/wycheproof/cb2308fa39a7451e03405ef4796d62dc9924d82d/testvectors_v1/
