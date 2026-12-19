@@ -97,20 +97,6 @@ static int parse_number(const char* text, uint32_t max, uint32_t* out)
     return 1;
 }
 
-static int parse_address(const char* text, struct sockaddr_in* out)
-{
-    const char* colon = strrchr(text, ':');
-    char ip[64];
-    size_t length;
-    uint32_t port;
-    if (!colon || colon == text) return 0;
-    length = (size_t)(colon - text);
-    if (length >= sizeof(ip) || !parse_number(colon + 1, 65535, &port) || !port) return 0;
-    memcpy(ip, text, length);
-    ip[length] = '\0';
-    return tunnel_parse_ipv4(ip, (uint16_t)port, out);
-}
-
 static int parse_hex(const char* text, uint8_t* out, size_t length)
 {
     size_t i;
@@ -157,7 +143,7 @@ int main(int argc, char** argv)
         return 1;
     }
     network_ready = 1;
-    if (!tunnel_parse_ipv4("0.0.0.0", 0, &opt.bind_addr)) goto done;
+    if (!tunnel_addr_wildcard(AF_INET, &opt.bind_addr)) goto done;
     for (i = 1; i < argc; ++i) {
         const char* arg = argv[i];
         if (strcmp(arg, "--print-identity") == 0 && !identity) {
@@ -173,10 +159,12 @@ int main(int argc, char** argv)
             if (!parse_number(argv[++i], 65535, &port) || !port) goto done;
             if (strcmp(arg, "--server") == 0) {
                 opt.role = PQFOLD_ROLE_RESPONDER;
-                if (!tunnel_parse_ipv4(ip, (uint16_t)port, &opt.bind_addr)) goto done;
+                if (!tunnel_parse_host(ip, (uint16_t)port, &opt.bind_addr)) goto done;
             } else {
                 opt.role = PQFOLD_ROLE_INITIATOR;
-                if (!tunnel_parse_ipv4(ip, (uint16_t)port, &opt.peer_addr)) goto done;
+                if (!tunnel_parse_host(ip, (uint16_t)port, &opt.peer_addr) ||
+                    !tunnel_addr_wildcard(opt.peer_addr.storage.ss_family, &opt.bind_addr))
+                    goto done;
             }
             role_set = 1;
         } else if (strcmp(arg, "--peer-ed") == 0 && !ed_set && i + 1 < argc) {
@@ -209,6 +197,8 @@ int main(int argc, char** argv)
             if (!parse_number(argv[++i], UINT32_MAX, &opt.stats_ms)) goto done;
         } else if (strcmp(arg, "--allow-roaming") == 0 && !opt.allow_roaming) {
             opt.allow_roaming = 1;
+        } else if (strcmp(arg, "--pmtu-df") == 0 && !opt.pmtu_df) {
+            opt.pmtu_df = 1;
         } else if (strcmp(arg, "--fast-start") == 0 && !opt.fast_start) {
             opt.fast_start = 1;
         } else if (strcmp(arg, "--chaff") == 0 && !opt.chaff) {
@@ -222,7 +212,7 @@ int main(int argc, char** argv)
                 opt.mode = TUNNEL_MODE_TUN;
                 opt.tun_ifname = value;
             } else {
-                if (!parse_address(value, &opt.local_addr)) goto done;
+                if (!tunnel_parse_endpoint(value, &opt.local_addr)) goto done;
                 if (strcmp(arg, "--tcp-listen") == 0) opt.mode = TUNNEL_MODE_TCP_LISTEN;
                 else if (strcmp(arg, "--tcp-connect") == 0) opt.mode = TUNNEL_MODE_TCP_CONNECT;
                 else if (strcmp(arg, "--udp-listen") == 0) opt.mode = TUNNEL_MODE_UDP_LISTEN;
@@ -236,7 +226,7 @@ int main(int argc, char** argv)
     if (identity || generate_identity || migrate_identity) {
         if ((identity + generate_identity + (migrate_identity != NULL)) != 1) goto done;
         if (role_set || mode_set || ed_set || mldsa_set || opt.node_id || opt.peer_id ||
-            opt.store_path || store_key_set || store_lease_set || opt.allow_roaming || opt.fast_start ||
+            opt.store_path || store_key_set || store_lease_set || opt.allow_roaming || opt.pmtu_df || opt.fast_start ||
             opt.chaff || opt.pacing_ms || opt.fold_interval_c0 || opt.stats_ms) goto done;
         if (!!opt.key_file != !!opt.wrap_key_file) goto done;
         if (identity) result = print_identity(opt.key_file, opt.wrap_key_file);

@@ -19,8 +19,8 @@ typedef enum tunnel_mode {
 
 typedef struct tunnel_options {
     pqfold_role_t role;
-    struct sockaddr_in bind_addr;
-    struct sockaddr_in peer_addr;
+    tunnel_addr_t bind_addr;
+    tunnel_addr_t peer_addr;
     const char* node_id;
     const char* peer_id;
     const char* key_file;
@@ -32,6 +32,7 @@ typedef struct tunnel_options {
     uint32_t store_lease;
     int has_store;
     int allow_roaming;
+    int pmtu_df;
     int fast_start;
     int defer_peer_trust;
     int quiet_identity;
@@ -40,7 +41,7 @@ typedef struct tunnel_options {
     uint32_t fold_interval_c0;
     uint32_t stats_ms;
     tunnel_mode mode;
-    struct sockaddr_in local_addr;
+    tunnel_addr_t local_addr;
     const char* tun_ifname;
 } tunnel_options;
 
@@ -55,8 +56,8 @@ typedef struct tunnel_session {
     int tun_fd;
     int peer_set;
     int local_peer_set;
-    struct sockaddr_in peer;
-    struct sockaddr_in local_peer;
+    tunnel_addr_t peer;
+    tunnel_addr_t local_peer;
     int connecting;
     int local_eof;
     int remote_eof;
@@ -73,7 +74,7 @@ typedef struct tunnel_session {
     uint8_t tx_type;
     int tx_pending;
     uint8_t pending_cell[PQFOLD_CELL_SIZE];
-    struct sockaddr_in pending_cell_dst;
+    tunnel_addr_t pending_cell_dst;
     int has_pending_cell;
     uint32_t inflight_cells;
     uint32_t ack_credit_cells;
@@ -92,7 +93,7 @@ void tunnel_session_close(tunnel_session* s);
 int tunnel_session_trust_and_connect(tunnel_session* s,
     const uint8_t ed_pk[PQFOLD_ED25519_PK_LEN],
     const uint8_t mldsa_pk[PQFOLD_MLDSA_PK_LEN],
-    const struct sockaddr_in* peer_addr);
+    const tunnel_addr_t* peer_addr);
 int tunnel_run_selftest(void);
 int tunnel_print_identity(pqfold_ctx* ctx);
 int tunnel_create_identity(const pqfold_config* config, const char* identity_file,
@@ -102,7 +103,7 @@ int tunnel_session_send_frame(tunnel_session* s, uint8_t type,
 int tunnel_session_can_send_cells(const tunnel_session* s, size_t cells);
 int tunnel_session_pump_tx_udp(tunnel_session* s, uint64_t now_ms);
 int tunnel_session_feed_rx_udp(tunnel_session* s, const uint8_t cell[PQFOLD_CELL_SIZE],
-                                const struct sockaddr_in* from, uint64_t now_ms);
+                                const tunnel_addr_t* from, uint64_t now_ms);
 int tunnel_session_step(tunnel_session* s, int poll_timeout_ms);
 int tunnel_session_run(tunnel_session* s);
 

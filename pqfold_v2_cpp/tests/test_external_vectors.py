@@ -1,11 +1,12 @@
 import collections
+import ctypes
 import hashlib
 import json
 import subprocess
 import sys
 from pathlib import Path
 
-suite, executable, root = sys.argv[1:]
+suite, executable, root, oqs_library = sys.argv[1:]
 root = Path(root)
 HASHES = {
     "wycheproof/aes_gcm_siv_test.json": "d96e4f8c0db1a5e3b395907120f9d417d599507e7a08a1f60babff09ae276a8d",
@@ -198,6 +199,46 @@ def cases(folder):
             yield group, case, answers[group["tgId"]][case["tcId"]]
 
 
+def mldsa_external_mu_verifier():
+    lib = ctypes.CDLL(oqs_library)
+    verify = lib.OQS_SIG_ml_dsa_87_extmu_verify
+    verify.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+                       ctypes.c_size_t, ctypes.c_char_p]
+    verify.restype = ctypes.c_int
+    return verify
+
+
+def mldsa_mu(group, case):
+    if group["signatureInterface"] == "internal" and group["externalMu"]:
+        mu = bytes.fromhex(case["mu"])
+        require(len(mu) == 64, "invalid external mu length")
+        return mu
+    message = bytes.fromhex(case["message"])
+    if group["signatureInterface"] == "external":
+        name, oid, digest_length = {
+            "SHA2-224": ("sha224", 4, None),
+            "SHA2-256": ("sha256", 1, None),
+            "SHA2-384": ("sha384", 2, None),
+            "SHA2-512": ("sha512", 3, None),
+            "SHA2-512/224": ("sha512_224", 5, None),
+            "SHA2-512/256": ("sha512_256", 6, None),
+            "SHA3-224": ("sha3_224", 7, None),
+            "SHA3-256": ("sha3_256", 8, None),
+            "SHA3-384": ("sha3_384", 9, None),
+            "SHA3-512": ("sha3_512", 10, None),
+            "SHAKE-128": ("shake_128", 11, 32),
+            "SHAKE-256": ("shake_256", 12, 64),
+        }[case["hashAlg"]]
+        context = bytes.fromhex(case["context"])
+        digest = hashlib.new(name, message)
+        digest = digest.digest(digest_length) if digest_length else digest.digest()
+        message = b"\x01" + bytes([len(context)]) + context + \
+            bytes.fromhex("06096086480165030402") + bytes([oid]) + digest
+    public_key = bytes.fromhex(case["pk"])
+    tr = hashlib.shake_256(public_key).digest(64)
+    return hashlib.shake_256(tr + message).digest(64)
+
+
 def acvp(driver):
     counts = collections.Counter()
     for group, case, answer in cases("ML-KEM-keyGen-FIPS203"):
@@ -233,20 +274,74 @@ def acvp(driver):
     print("ACVP ML-KEM-1024:", dict(counts))
 
     counts = collections.Counter()
+    mode_rejections = collections.Counter()
+    backend_counts = collections.Counter()
+    seen = set()
+    verify_mu = mldsa_external_mu_verifier()
     for group, case, answer in cases("ML-DSA-sigVer-FIPS204"):
         if group["parameterSet"] != "ML-DSA-87":
             continue
-        if group["signatureInterface"] != "external" or group["preHash"] != "pure":
-            counts["unsupported_interface"] += 1
-            continue
-        result = driver.run("DSAV", case["pk"], case["message"],
-                            case["context"], case["signature"])
-        expected = "valid" if answer["testPassed"] else "invalid"
-        require(result == [expected], f"ML-DSA SigVer tcId={case['tcId']}")
-        counts[expected] += 1
-    require(counts == {"valid": 3, "invalid": 12, "unsupported_interface": 45},
+        tcid = case["tcId"]
+        require(tcid not in seen, f"duplicate ML-DSA SigVer tcId={tcid}")
+        seen.add(tcid)
+        interface = group["signatureInterface"]
+        passed = answer["testPassed"]
+        require(isinstance(passed, bool), f"invalid testPassed tcId={tcid}")
+        if interface == "external":
+            mode = group["preHash"]
+            require(mode in ("pure", "preHash"), f"unexpected preHash tcId={tcid}")
+            context = case["context"]
+            require(len(context) % 2 == 0 and len(context) <= 510,
+                    f"invalid context tcId={tcid}")
+            hash_alg = case.get("hashAlg")
+            require((mode == "pure" and hash_alg is None) or
+                    (mode == "preHash" and isinstance(hash_alg, str) and hash_alg),
+                    f"invalid hashAlg tcId={tcid}")
+            label = f"external-{mode}"
+            message = case["message"]
+        elif interface == "internal":
+            external_mu = group["externalMu"]
+            require(isinstance(external_mu, bool), f"invalid externalMu tcId={tcid}")
+            label = "internal-externalMu" if external_mu else "internal-message"
+            message = case["mu" if external_mu else "message"]
+            context, hash_alg = "", None
+            require("preHash" not in group and "context" not in case,
+                    f"unexpected internal fields tcId={tcid}")
+        else:
+            raise RuntimeError(f"unrecognized ML-DSA interface tcId={tcid}")
+        counts[(label, passed)] += 1
+        print(f"ML-DSA SigVer tcId={tcid} interface={interface} mode={label} "
+              f"hashAlg={hash_alg or '-'} context={context or '-'} "
+              f"testPassed={passed}")
+        if label == "external-pure":
+            result = driver.run("DSAV", case["pk"], message, context, case["signature"])
+            expected = "valid" if passed else "invalid"
+            require(result == [expected], f"ML-DSA SigVer tcId={tcid}")
+        else:
+            mu = mldsa_mu(group, case)
+            signature, public_key = bytes.fromhex(case["signature"]), bytes.fromhex(case["pk"])
+            require(len(signature) == 4627 and len(public_key) == 2592,
+                    f"invalid ML-DSA lengths tcId={tcid}")
+            valid = verify_mu(mu, len(mu), signature, len(signature), public_key) == 0
+            require(valid == passed, f"backend ML-DSA SigVer mismatch tcId={tcid}")
+            backend_counts[label] += 1
+            if passed:
+                result = driver.run("DSAV", case["pk"], message, context, case["signature"])
+                require(result == ["invalid"], f"unsupported mode accepted as pure tcId={tcid}")
+                mode_rejections[label] += 1
+    require(len(seen) == 60 and counts == {
+                (label, passed): count
+                for label in ("external-pure", "external-preHash",
+                              "internal-externalMu", "internal-message")
+                for passed, count in ((True, 3), (False, 12))},
             "unexpected ML-DSA ACVP coverage")
-    print("ACVP ML-DSA-87 SigVer:", dict(counts))
+    require(mode_rejections == {"external-preHash": 3, "internal-externalMu": 3,
+                                "internal-message": 3},
+            "unexpected ML-DSA mode rejection coverage")
+    require(backend_counts == {"external-preHash": 15, "internal-externalMu": 15,
+                               "internal-message": 15}, "unexpected backend coverage")
+    print("ACVP ML-DSA-87 SigVer: 15/15 pure checked; 45/45 backend checked; "
+          "9/9 valid out-of-profile signatures rejected as pure")
     require(driver.run("PQSMOKE") == ["ok"], "PQ wrapper operational smoke tests")
     print("PQ keypair/encapsulation/sign smoke checks passed (not external validation)")
 

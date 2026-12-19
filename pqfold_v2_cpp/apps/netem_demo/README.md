@@ -69,6 +69,27 @@ Separate loss-free functional checks cover live UDP IP and port roaming, TUN wit
 ICMP and an 8 KiB TCP stream, and the deterministic `FORK_LOCKED` session
 regression. TUN requires `/dev/net/tun` and `CAP_NET_ADMIN`.
 
+### Isolated PMTU check
+
+Build the image from the repository root and run the test in an isolated
+container. It creates network namespaces and veth devices only inside that
+container; `/dev/net/tun`, `CAP_NET_ADMIN`, `CAP_SYS_ADMIN`, and packet
+capture capability are required. The source mount is read-only.
+
+```sh
+docker build -f pqfold_v2_cpp/apps/netem_demo/Dockerfile -t pqfold-pmtu .
+docker run --rm --network none --cap-add NET_ADMIN --cap-add SYS_ADMIN \
+  --device /dev/net/tun:/dev/net/tun \
+  --mount "type=bind,source=$(pwd)/pqfold_v2_cpp/apps/netem_demo/pmtu_check.py,target=/pmtu_check.py,readonly" \
+  pqfold-pmtu python3 /pmtu_check.py
+```
+
+The IPv4 DF probe retransmits an actual captured initialization cell. The
+IPv6 TCP and TUN tests use `--pmtu-df`, check delivered payloads, capture
+outer packet sizes and check kernel fragmentation counters. TUN tests carry
+IPv4 inner packets over both IPv4 and IPv6 outer paths. This local lab is
+not a guarantee for other path MTUs or extra encapsulations.
+
 The base image tag and Ubuntu packages are not pinned, so image builds are
 not bit-reproducible. The core commit, benchmark-source hashes, kernel,
 qdiscs, OpenSSL version and raw results must be considered together when

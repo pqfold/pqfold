@@ -4,6 +4,7 @@
 
 #include "pqfold_v2.h"
 #include "pqfold_monotonic_store.h"
+#include "tunnel_os.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -34,7 +35,7 @@ typedef socklen_t udp_socklen_t;
 #define INVALID_UDP_SOCKET (-1)
 #endif
 
-#define ADDRESS_TOKEN_SIZE 6u
+#define ADDRESS_TOKEN_SIZE TUNNEL_ADDR_TOKEN_MAX
 #define SELFTEST_MESSAGE_SIZE 48u
 
 static uint64_t monotonic_milliseconds(void)
@@ -60,17 +61,6 @@ static void sleep_one_millisecond(void)
 #endif
 }
 
-static int socket_set_nonblocking(udp_socket socket_fd)
-{
-#ifdef _WIN32
-    u_long enabled = 1;
-    return ioctlsocket(socket_fd, FIONBIO, &enabled) == 0;
-#else
-    int flags = fcntl(socket_fd, F_GETFL, 0);
-    return flags >= 0 && fcntl(socket_fd, F_SETFL, flags | O_NONBLOCK) == 0;
-#endif
-}
-
 static void close_socket(udp_socket socket_fd)
 {
     if (socket_fd == INVALID_UDP_SOCKET) return;
@@ -93,35 +83,26 @@ static int would_block(void)
 #endif
 }
 
-static int address_token(const struct sockaddr_in* address,
-                         uint8_t token[ADDRESS_TOKEN_SIZE])
+static size_t address_token(const tunnel_addr_t* address, uint8_t token[ADDRESS_TOKEN_SIZE])
 {
-    if (address == NULL || token == NULL) return 0;
-    memcpy(token, &address->sin_addr.s_addr, 4);
-    memcpy(token + 4, &address->sin_port, 2);
-    return 1;
+    return tunnel_addr_encode(address, token);
 }
 
-static int same_endpoint(const struct sockaddr_in* a, const struct sockaddr_in* b)
+static int same_endpoint(const tunnel_addr_t* a, const tunnel_addr_t* b)
 {
-    return a->sin_family == b->sin_family &&
-           a->sin_addr.s_addr == b->sin_addr.s_addr &&
-           a->sin_port == b->sin_port;
+    return tunnel_addr_equal(a, b);
 }
 
-static int bind_loopback_socket(udp_socket* out_socket, struct sockaddr_in* out_addr)
+static int bind_loopback_socket(udp_socket* out_socket, tunnel_addr_t* out_addr, const char* host)
 {
     udp_socket socket_fd;
-    udp_socklen_t length = (udp_socklen_t)sizeof(*out_addr);
-    memset(out_addr, 0, sizeof(*out_addr));
-    socket_fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (!tunnel_parse_host(host, 0, out_addr)) return 0;
+    socket_fd = tunnel_udp_bind(out_addr);
     if (socket_fd == INVALID_UDP_SOCKET) return 0;
-    out_addr->sin_family = AF_INET;
-    out_addr->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    out_addr->sin_port = 0;
-    if (bind(socket_fd, (const struct sockaddr*)out_addr, sizeof(*out_addr)) != 0 ||
-        getsockname(socket_fd, (struct sockaddr*)out_addr, &length) != 0 ||
-        !socket_set_nonblocking(socket_fd)) {
+    memset(out_addr, 0, sizeof(*out_addr));
+    out_addr->length = (udp_socklen_t)sizeof(out_addr->storage);
+    if (getsockname(socket_fd, (struct sockaddr*)&out_addr->storage, &out_addr->length) != 0 ||
+        !tunnel_addr_valid(out_addr)) {
         close_socket(socket_fd);
         return 0;
     }
@@ -130,13 +111,14 @@ static int bind_loopback_socket(udp_socket* out_socket, struct sockaddr_in* out_
 }
 
 static int bind_new_loopback_socket(udp_socket* out_socket,
-                                    struct sockaddr_in* out_addr,
-                                    uint16_t old_port)
+                                    tunnel_addr_t* out_addr,
+                                    const tunnel_addr_t* old_addr,
+                                    const char* host)
 {
     unsigned attempt;
     for (attempt = 0; attempt < 16; ++attempt) {
-        if (!bind_loopback_socket(out_socket, out_addr)) return 0;
-        if (out_addr->sin_port != old_port) return 1;
+        if (!bind_loopback_socket(out_socket, out_addr, host)) return 0;
+        if (!same_endpoint(out_addr, old_addr)) return 1;
         close_socket(*out_socket);
         *out_socket = INVALID_UDP_SOCKET;
     }
@@ -144,25 +126,21 @@ static int bind_new_loopback_socket(udp_socket* out_socket,
 }
 
 static int send_udp(udp_socket socket_fd, const uint8_t* data, size_t length,
-                    const struct sockaddr_in* target)
+                    const tunnel_addr_t* target)
 {
     int sent = (int)sendto(socket_fd, (const char*)data, (int)length, 0,
-                           (const struct sockaddr*)target, (int)sizeof(*target));
+                           (const struct sockaddr*)&target->storage, target->length);
     return sent == (int)length;
 }
 
 static pqfold_status_t tx_udp_cell(pqfold_ctx* ctx, uint8_t cell[PQFOLD_CELL_SIZE],
-                                   struct sockaddr_in* target, uint64_t now)
+                                   tunnel_addr_t* target, uint64_t now)
 {
     uint8_t token[ADDRESS_TOKEN_SIZE];
     size_t token_len = 0;
     pqfold_status_t status = pqfold_tx_cell_to(ctx, cell, token, sizeof(token), &token_len, now);
     if (status != PQFOLD_OK) return status;
-    if (token_len != sizeof(token)) return PQFOLD_STATUS_INVALID_ARG;
-    memset(target, 0, sizeof(*target));
-    target->sin_family = AF_INET;
-    memcpy(&target->sin_addr.s_addr, token, 4);
-    memcpy(&target->sin_port, token + 4, 2);
+    if (!tunnel_addr_decode(token, token_len, target)) return PQFOLD_STATUS_INVALID_ARG;
     return PQFOLD_OK;
 }
 
@@ -266,13 +244,13 @@ done:
 static int udp_echo_over_roamed_socket(pqfold_ctx* client, pqfold_ctx* server,
                                        udp_socket client_socket,
                                        udp_socket server_socket,
-                                       const struct sockaddr_in* server_addr,
-                                       struct sockaddr_in* server_peer,
-                                       const struct sockaddr_in* client_addr,
+                                       const tunnel_addr_t* server_addr,
+                                       tunnel_addr_t* server_peer,
+                                       const tunnel_addr_t* client_addr,
                                        const uint8_t* message, size_t message_len,
                                        uint64_t* now, uint8_t* captured_cell);
 
-static int run_loss_live_scenario(void)
+static int run_loss_live_scenario(const char* host)
 {
     static const char client_path[] = "pqfold_udp_loss_client.counter";
     static const char server_path[] = "pqfold_udp_loss_server.counter";
@@ -287,12 +265,12 @@ static int run_loss_live_scenario(void)
     pqfold_config client_config, server_config;
     pqfold_ctx *client = NULL, *server = NULL;
     pqfold_info client_info, server_info;
-    struct sockaddr_in client_addr, client_addr2, server_addr, server_peer, source;
+    tunnel_addr_t client_addr, client_addr2, server_addr, server_peer, source;
     udp_socket client_socket = INVALID_UDP_SOCKET;
     udp_socket client_socket2 = INVALID_UDP_SOCKET;
     udp_socket server_socket = INVALID_UDP_SOCKET;
     uint64_t started = monotonic_milliseconds(), now = 150000;
-    size_t echo_len = 0, amount;
+    size_t echo_len = 0, amount, server_token_len;
     unsigned tx_count = 0, drops = 0, i;
     int result = 0;
     memset(&client_store, 0, sizeof(client_store));
@@ -318,11 +296,11 @@ static int run_loss_live_scenario(void)
 } while (0)
     LOSS_CHECK(pqfold_mstore_open(&client_store, client_path, client_key));
     LOSS_CHECK(pqfold_mstore_open(&server_store, server_path, server_key));
-    LOSS_CHECK(bind_loopback_socket(&client_socket, &client_addr));
-    LOSS_CHECK(bind_loopback_socket(&server_socket, &server_addr));
+    LOSS_CHECK(bind_loopback_socket(&client_socket, &client_addr, host));
+    LOSS_CHECK(bind_loopback_socket(&server_socket, &server_addr, host));
     server_peer = client_addr;
-    LOSS_CHECK(address_token(&client_addr, client_token) &&
-               address_token(&server_addr, server_token));
+    server_token_len = address_token(&server_addr, server_token);
+    LOSS_CHECK(address_token(&client_addr, client_token) && server_token_len);
     client_config.struct_size = (uint32_t)sizeof(client_config);
     client_config.abi_version = PQFOLD_ABI_VERSION;
     client_config.node_id = client_id;
@@ -349,10 +327,10 @@ static int run_loss_live_scenario(void)
                                  server_ed, server_mldsa) == PQFOLD_OK);
     LOSS_CHECK(pqfold_trust_peer(server, client_id, sizeof(client_id) - 1,
                                  client_ed, client_mldsa) == PQFOLD_OK);
-    LOSS_CHECK(pqfold_connect(client, server_token, sizeof(server_token), now) == PQFOLD_OK);
+    LOSS_CHECK(pqfold_connect(client, server_token, server_token_len, now) == PQFOLD_OK);
     while (monotonic_milliseconds() - started < 1800u) {
         pqfold_status_t status;
-        struct sockaddr_in target;
+        tunnel_addr_t target;
         uint64_t elapsed = monotonic_milliseconds() - started;
         now = 150000u + elapsed;
         status = tx_udp_cell(client, cell, &target, now);
@@ -370,18 +348,20 @@ static int run_loss_live_scenario(void)
             for (which = 0; which < 2; ++which) {
                 for (;;) {
                     uint8_t source_token[ADDRESS_TOKEN_SIZE];
-                    udp_socklen_t source_len = (udp_socklen_t)sizeof(source);
+                    size_t token_len;
+                    udp_socklen_t source_len = (udp_socklen_t)sizeof(source.storage);
                     int count = (int)recvfrom(sockets[which], (char*)cell,
                                               sizeof(cell), 0,
-                                              (struct sockaddr*)&source, &source_len);
+                                              (struct sockaddr*)&source.storage, &source_len);
+                    source.length = source_len;
                     if (count < 0) {
                         LOSS_CHECK(would_block());
                         break;
                     }
-                    LOSS_CHECK(count == PQFOLD_CELL_SIZE &&
-                               address_token(&source, source_token));
+                    token_len = address_token(&source, source_token);
+                    LOSS_CHECK(count == PQFOLD_CELL_SIZE && token_len);
                     status = pqfold_rx_cell(contexts[which], cell, source_token,
-                                            sizeof(source_token), now);
+                                            token_len, now);
                     LOSS_CHECK(status_is_nonfatal(status));
                     if (which == 1 && status == PQFOLD_OK && cell[0] == 0x22 &&
                         same_endpoint(&source, &client_addr2))
@@ -402,10 +382,10 @@ static int run_loss_live_scenario(void)
     tx_count = 0;
     drops = 0;
     {
-        const uint16_t old_port = client_addr.sin_port;
+        const tunnel_addr_t old_addr = client_addr;
         close_socket(client_socket);
         client_socket = INVALID_UDP_SOCKET;
-        LOSS_CHECK(bind_new_loopback_socket(&client_socket2, &client_addr2, old_port));
+        LOSS_CHECK(bind_new_loopback_socket(&client_socket2, &client_addr2, &old_addr, host));
         client_socket = client_socket2;
         client_socket2 = INVALID_UDP_SOCKET;
         client_addr = client_addr2;
@@ -415,7 +395,7 @@ static int run_loss_live_scenario(void)
             client_info.generation < 1u || server_info.generation < 1u) &&
            monotonic_milliseconds() - started < 2950u) {
         pqfold_status_t status;
-        struct sockaddr_in target;
+        tunnel_addr_t target;
         uint64_t elapsed = monotonic_milliseconds() - started;
         now = 150000u + elapsed;
         status = tx_udp_cell(client, cell, &target, now);
@@ -437,18 +417,20 @@ static int run_loss_live_scenario(void)
             for (which = 0; which < 2; ++which) {
                 for (;;) {
                     uint8_t source_token[ADDRESS_TOKEN_SIZE];
-                    udp_socklen_t source_len = (udp_socklen_t)sizeof(source);
+                    size_t token_len;
+                    udp_socklen_t source_len = (udp_socklen_t)sizeof(source.storage);
                     int count = (int)recvfrom(sockets[which], (char*)cell,
                                               sizeof(cell), 0,
-                                              (struct sockaddr*)&source, &source_len);
+                                              (struct sockaddr*)&source.storage, &source_len);
+                    source.length = source_len;
                     if (count < 0) {
                         LOSS_CHECK(would_block());
                         break;
                     }
-                    LOSS_CHECK(count == PQFOLD_CELL_SIZE &&
-                               address_token(&source, source_token));
+                    token_len = address_token(&source, source_token);
+                    LOSS_CHECK(count == PQFOLD_CELL_SIZE && token_len);
                     status = pqfold_rx_cell(contexts[which], cell, source_token,
-                                            sizeof(source_token), now);
+                                            token_len, now);
                     LOSS_CHECK(status_is_nonfatal(status));
                     if (which == 1 && status == PQFOLD_OK && cell[0] == 0x22 &&
                         same_endpoint(&source, &client_addr))
@@ -502,9 +484,9 @@ cleanup:
 static int udp_echo_over_roamed_socket(pqfold_ctx* client, pqfold_ctx* server,
                                        udp_socket client_socket,
                                        udp_socket server_socket,
-                                       const struct sockaddr_in* server_addr,
-                                       struct sockaddr_in* server_peer,
-                                       const struct sockaddr_in* client_addr,
+                                       const tunnel_addr_t* server_addr,
+                                       tunnel_addr_t* server_peer,
+                                       const tunnel_addr_t* client_addr,
                                        const uint8_t* message, size_t message_len,
                                        uint64_t* now, uint8_t* captured_cell)
 {
@@ -519,7 +501,7 @@ static int udp_echo_over_roamed_socket(pqfold_ctx* client, pqfold_ctx* server,
     if (pqfold_send(client, message, message_len, *now) != PQFOLD_OK) ECHO_FAIL();
     while (monotonic_milliseconds() - started < 900u) {
         pqfold_status_t status;
-        struct sockaddr_in target;
+        tunnel_addr_t target;
         uint64_t current = base + (monotonic_milliseconds() - started);
         status = tx_udp_cell(client, cell, &target, current);
         if (status == PQFOLD_OK) {
@@ -534,19 +516,21 @@ static int udp_echo_over_roamed_socket(pqfold_ctx* client, pqfold_ctx* server,
             if (!send_udp(server_socket, cell, sizeof(cell), &target)) ECHO_FAIL();
         } else if (status != PQFOLD_STATUS_NO_DATA) ECHO_FAIL();
         for (;;) {
-            struct sockaddr_in source;
+            tunnel_addr_t source;
             uint8_t source_token[ADDRESS_TOKEN_SIZE];
-            udp_socklen_t source_len = (udp_socklen_t)sizeof(source);
+            size_t token_len;
+            udp_socklen_t source_len = (udp_socklen_t)sizeof(source.storage);
             int count = (int)recvfrom(server_socket, (char*)cell, sizeof(cell), 0,
-                                      (struct sockaddr*)&source, &source_len);
+                                      (struct sockaddr*)&source.storage, &source_len);
+            source.length = source_len;
             if (count < 0) {
                 if (!would_block()) ECHO_FAIL();
                 break;
             }
-            if (count != PQFOLD_CELL_SIZE ||
-                !address_token(&source, source_token)) ECHO_FAIL();
+            token_len = address_token(&source, source_token);
+            if (count != PQFOLD_CELL_SIZE || !token_len) ECHO_FAIL();
             status = pqfold_rx_cell(server, cell, source_token,
-                                    sizeof(source_token), current);
+                                    token_len, current);
             if (!status_is_nonfatal(status)) ECHO_FAIL();
             if (status == PQFOLD_OK && cell[0] == 0x22 &&
                 same_endpoint(&source, client_addr)) {
@@ -565,19 +549,21 @@ static int udp_echo_over_roamed_socket(pqfold_ctx* client, pqfold_ctx* server,
                 pqfold_send(server, buffer, amount, current) != PQFOLD_OK) ECHO_FAIL();
         }
         for (;;) {
-            struct sockaddr_in source;
+            tunnel_addr_t source;
             uint8_t source_token[ADDRESS_TOKEN_SIZE];
-            udp_socklen_t source_len = (udp_socklen_t)sizeof(source);
+            size_t token_len;
+            udp_socklen_t source_len = (udp_socklen_t)sizeof(source.storage);
             int count = (int)recvfrom(client_socket, (char*)cell, sizeof(cell), 0,
-                                      (struct sockaddr*)&source, &source_len);
+                                      (struct sockaddr*)&source.storage, &source_len);
+            source.length = source_len;
             if (count < 0) {
                 if (!would_block()) ECHO_FAIL();
                 break;
             }
-            if (count != PQFOLD_CELL_SIZE ||
-                !address_token(&source, source_token)) ECHO_FAIL();
+            token_len = address_token(&source, source_token);
+            if (count != PQFOLD_CELL_SIZE || !token_len) ECHO_FAIL();
             status = pqfold_rx_cell(client, cell, source_token,
-                                    sizeof(source_token), current);
+                                    token_len, current);
             if (!status_is_nonfatal(status)) ECHO_FAIL();
         }
         if (received_len < sizeof(received)) {
@@ -607,7 +593,7 @@ static int udp_echo_over_roamed_socket(pqfold_ctx* client, pqfold_ctx* server,
 #undef ECHO_FAIL
 }
 
-static int run_live_self_test(void)
+static int run_live_self_test(const char* host)
 {
     static const char store_a_path[] = "pqfold_udp_selftest_a.counter";
     static const char store_b_path[] = "pqfold_udp_selftest_b.counter";
@@ -623,13 +609,13 @@ static int run_live_self_test(void)
     uint8_t expected[SELFTEST_MESSAGE_SIZE];
     uint8_t received[SELFTEST_MESSAGE_SIZE * 16u];
     size_t received_len = 0;
-    size_t expected_len = 0;
+    size_t expected_len = 0, token_b_len, token_attacker_len;
     pqfold_monotonic_store store_a, store_b;
     pqfold_config config_a, config_b;
     pqfold_ctx* a = NULL;
     pqfold_ctx* b = NULL;
     pqfold_info info_a, info_b;
-    struct sockaddr_in addr_a, addr_b, addr_a2, addr_attacker;
+    tunnel_addr_t addr_a, addr_b, addr_a2, addr_attacker;
     udp_socket socket_a = INVALID_UDP_SOCKET;
     udp_socket socket_b = INVALID_UDP_SOCKET;
     udp_socket socket_a2 = INVALID_UDP_SOCKET;
@@ -682,11 +668,12 @@ static int run_live_self_test(void)
     SELF_CHECK(store_fail_closed_test(store_test_path));
     SELF_CHECK(pqfold_mstore_open(&store_a, store_a_path, key_a));
     SELF_CHECK(pqfold_mstore_open(&store_b, store_b_path, key_b));
-    SELF_CHECK(bind_loopback_socket(&socket_a, &addr_a));
-    SELF_CHECK(bind_loopback_socket(&socket_b, &addr_b));
-    SELF_CHECK(bind_loopback_socket(&socket_attacker, &addr_attacker));
-    SELF_CHECK(address_token(&addr_b, token_b) &&
-               address_token(&addr_attacker, token_attacker));
+    SELF_CHECK(bind_loopback_socket(&socket_a, &addr_a, host));
+    SELF_CHECK(bind_loopback_socket(&socket_b, &addr_b, host));
+    SELF_CHECK(bind_loopback_socket(&socket_attacker, &addr_attacker, host));
+    token_b_len = address_token(&addr_b, token_b);
+    token_attacker_len = address_token(&addr_attacker, token_attacker);
+    SELF_CHECK(token_b_len && token_attacker_len);
     config_a.struct_size = (uint32_t)sizeof(config_a);
     config_a.abi_version = PQFOLD_ABI_VERSION;
     config_a.node_id = node_a;
@@ -711,11 +698,11 @@ static int run_live_self_test(void)
     SELF_CHECK(pqfold_get_identity(b, b_ed, b_m) == PQFOLD_OK);
     SELF_CHECK(pqfold_trust_peer(a, node_b, sizeof(node_b) - 1, b_ed, b_m) == PQFOLD_OK);
     SELF_CHECK(pqfold_trust_peer(b, node_a, sizeof(node_a) - 1, a_ed, a_m) == PQFOLD_OK);
-    SELF_CHECK(pqfold_connect(a, token_b, sizeof(token_b), now) == PQFOLD_OK);
+    SELF_CHECK(pqfold_connect(a, token_b, token_b_len, now) == PQFOLD_OK);
 
     while (monotonic_milliseconds() - started < 2500u) {
         pqfold_status_t status;
-        struct sockaddr_in target;
+        tunnel_addr_t target;
         uint64_t elapsed = monotonic_milliseconds() - started;
         now = 100000u + elapsed;
         status = tx_udp_cell(a, cell, &target, now);
@@ -730,24 +717,27 @@ static int run_live_self_test(void)
         {
             udp_socket sockets[2] = {socket_a, socket_b};
             pqfold_ctx* contexts[2] = {a, b};
-            struct sockaddr_in* local_sources[2] = {&addr_b, &addr_a};
+            tunnel_addr_t* local_sources[2] = {&addr_b, &addr_a};
             unsigned which;
             for (which = 0; which < 2; ++which) {
                 for (;;) {
-                    struct sockaddr_in source;
-                    udp_socklen_t source_len = (udp_socklen_t)sizeof(source);
+                    tunnel_addr_t source;
+                    udp_socklen_t source_len = (udp_socklen_t)sizeof(source.storage);
                     int count = (int)recvfrom(sockets[which], (char*)cell,
                                               sizeof(cell), 0,
-                                              (struct sockaddr*)&source, &source_len);
+                                              (struct sockaddr*)&source.storage, &source_len);
                     uint8_t source_token[ADDRESS_TOKEN_SIZE];
+                    size_t token_len;
+                    source.length = source_len;
                     if (count < 0) {
                         SELF_CHECK(would_block());
                         break;
                     }
                     SELF_CHECK(count == PQFOLD_CELL_SIZE);
-                    SELF_CHECK(address_token(&source, source_token));
+                    token_len = address_token(&source, source_token);
+                    SELF_CHECK(token_len);
                     status = pqfold_rx_cell(contexts[which], cell, source_token,
-                                            sizeof(source_token), now);
+                                            token_len, now);
                     SELF_CHECK(status_is_nonfatal(status));
                     if (same_endpoint(&source, local_sources[which]))
                         SELF_CHECK(!same_endpoint(&source, &addr_attacker));
@@ -765,10 +755,10 @@ static int run_live_self_test(void)
     SELF_CHECK(info_a.state == PQFOLD_STATE_ACTIVE && info_b.state == PQFOLD_STATE_ACTIVE);
 
     {
-        const uint16_t old_port = addr_a.sin_port;
+        const tunnel_addr_t old_addr = addr_a;
         close_socket(socket_a);
         socket_a = INVALID_UDP_SOCKET;
-        SELF_CHECK(bind_new_loopback_socket(&socket_a2, &addr_a2, old_port));
+        SELF_CHECK(bind_new_loopback_socket(&socket_a2, &addr_a2, &old_addr, host));
         SELF_CHECK(udp_echo_over_roamed_socket(
             a, b, socket_a2, socket_b, &addr_b, &addr_a, &addr_a2,
             (const uint8_t*)"roam", 4, &now, saved_cell));
@@ -781,21 +771,24 @@ static int run_live_self_test(void)
     printf("udp_live_self_test: authenticated client port roaming passed\n");
     SELF_CHECK(send_udp(socket_attacker, saved_cell, sizeof(saved_cell), &addr_b));
     while (!replay_seen && monotonic_milliseconds() - started < 2900u) {
-        struct sockaddr_in source;
+        tunnel_addr_t source;
         uint8_t source_token[ADDRESS_TOKEN_SIZE];
-        udp_socklen_t source_len = (udp_socklen_t)sizeof(source);
+        size_t token_len;
+        udp_socklen_t source_len = (udp_socklen_t)sizeof(source.storage);
         int count = (int)recvfrom(socket_b, (char*)cell, sizeof(cell), 0,
-                                  (struct sockaddr*)&source, &source_len);
+                                  (struct sockaddr*)&source.storage, &source_len);
+        source.length = source_len;
         if (count < 0) {
             SELF_CHECK(would_block());
             sleep_one_millisecond();
             continue;
         }
         SELF_CHECK(count == PQFOLD_CELL_SIZE);
-        SELF_CHECK(address_token(&source, source_token));
+        token_len = address_token(&source, source_token);
+        SELF_CHECK(token_len);
         if (same_endpoint(&source, &addr_attacker)) {
             pqfold_status_t status = pqfold_rx_cell(b, cell, token_attacker,
-                                                    sizeof(source_token), now++);
+                                                    token_attacker_len, now++);
             SELF_CHECK(status == PQFOLD_STATUS_DUPLICATE ||
                        status == PQFOLD_STATUS_REPLAY ||
                        status == PQFOLD_STATUS_TOO_OLD ||
@@ -803,7 +796,7 @@ static int run_live_self_test(void)
             replay_seen = 1;
         } else {
             pqfold_status_t status = pqfold_rx_cell(b, cell, source_token,
-                                                    sizeof(source_token), now);
+                                                    token_len, now);
             SELF_CHECK(status_is_nonfatal(status));
         }
     }
@@ -824,7 +817,7 @@ static int run_live_self_test(void)
             info_a.generation < 1u || info_b.generation < 1u) &&
            monotonic_milliseconds() - started < 2750u) {
         pqfold_status_t status;
-        struct sockaddr_in target;
+        tunnel_addr_t target;
         uint64_t elapsed = monotonic_milliseconds() - started;
         now = 100000u + elapsed;
         status = tx_udp_cell(a, cell, &target, now);
@@ -839,20 +832,23 @@ static int run_live_self_test(void)
             unsigned which;
             for (which = 0; which < 2; ++which) {
                 for (;;) {
-                    struct sockaddr_in source;
-                    udp_socklen_t source_len = (udp_socklen_t)sizeof(source);
+                    tunnel_addr_t source;
+                    udp_socklen_t source_len = (udp_socklen_t)sizeof(source.storage);
                     int count = (int)recvfrom(sockets[which], (char*)cell,
                                               sizeof(cell), 0,
-                                              (struct sockaddr*)&source, &source_len);
+                                              (struct sockaddr*)&source.storage, &source_len);
                     uint8_t source_token[ADDRESS_TOKEN_SIZE];
+                    size_t token_len;
+                    source.length = source_len;
                     if (count < 0) {
                         SELF_CHECK(would_block());
                         break;
                     }
                     SELF_CHECK(count == PQFOLD_CELL_SIZE);
-                    SELF_CHECK(address_token(&source, source_token));
+                    token_len = address_token(&source, source_token);
+                    SELF_CHECK(token_len);
                     status = pqfold_rx_cell(contexts[which], cell, source_token,
-                                            sizeof(source_token), now);
+                                            token_len, now);
                     SELF_CHECK(status_is_nonfatal(status));
                 }
             }
@@ -901,7 +897,7 @@ static int run_live_self_test(void)
         SELF_CHECK(!pqfold_mstore_callback(&store_a, saved_generation, saved_seq - 1));
     }
     printf("udp_live_self_test: persistent rollback checks passed\n");
-    SELF_CHECK(run_loss_live_scenario());
+    SELF_CHECK(run_loss_live_scenario(host));
     printf("udp_live_self_test: 15%% loss delivery and epoch fold passed\n");
     SELF_CHECK(pqfold_get_info(a, &info_a) == PQFOLD_OK);
     SELF_CHECK(pqfold_get_info(b, &info_b) == PQFOLD_OK);
@@ -935,7 +931,7 @@ cleanup:
     (void)network_started;
 #endif
     if (result == 0)
-        printf("udp_live_self_test: PASS (live UDP, folds, roaming, replay, loss, monotonic stores)\n");
+        printf("udp_live_self_test: PASS host=%s (live UDP, folds, roaming, replay, loss, monotonic stores)\n", host);
 #undef SELF_CHECK
     return result;
 }
@@ -954,10 +950,13 @@ static int parse_u32(const char* text, uint32_t* output)
 static int parse_port(const char* text, uint16_t* output)
 {
     char* end = NULL;
+    const char* p;
     unsigned long value;
     if (text == NULL || *text == '\0') return 0;
+    for (p = text; *p; ++p) if (*p < '0' || *p > '9') return 0;
+    errno = 0;
     value = strtoul(text, &end, 10);
-    if (end == text || *end != '\0' || value == 0 || value > 65535ul) return 0;
+    if (errno || end == text || *end != '\0' || value == 0 || value > 65535ul) return 0;
     *output = (uint16_t)value;
     return 1;
 }
@@ -1008,7 +1007,7 @@ static int run_endpoint(int server, const char* host, uint16_t port,
     const size_t peer_id_len = server ? sizeof(client_id) - 1 : sizeof(server_id) - 1;
     uint8_t packet[PQFOLD_CELL_SIZE], app[4096];
     uint8_t peer_token[ADDRESS_TOKEN_SIZE];
-    struct sockaddr_in peer_addr, local_addr;
+    tunnel_addr_t peer_addr, local_addr;
     udp_socket socket_fd = INVALID_UDP_SOCKET;
     pqfold_monotonic_store store;
     pqfold_config config;
@@ -1016,7 +1015,7 @@ static int run_endpoint(int server, const char* host, uint16_t port,
     uint64_t started;
     int peer_known = 0, active = 0, sent_message = 0, got_message = 0;
     int result = 1, network_started = 0;
-    size_t message_len = message == NULL ? 0 : strlen(message);
+    size_t message_len = message == NULL ? 0 : strlen(message), peer_token_len = 0;
     memset(&store, 0, sizeof(store));
     memset(&peer_addr, 0, sizeof(peer_addr));
     memset(&local_addr, 0, sizeof(local_addr));
@@ -1028,41 +1027,21 @@ static int run_endpoint(int server, const char* host, uint16_t port,
         network_started = 1;
     }
 #endif
-    socket_fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (socket_fd == INVALID_UDP_SOCKET || !socket_set_nonblocking(socket_fd)) {
-        fprintf(stderr, "Unable to create nonblocking UDP socket\n");
-        goto done;
-    }
-    local_addr.sin_family = AF_INET;
-    local_addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    local_addr.sin_port = htons(server ? port : 0);
-    if (server) {
-        struct in_addr bind_addr;
-        if (inet_pton(AF_INET, host, &bind_addr) != 1) {
-            fprintf(stderr, "Invalid bind IPv4 address: %s\n", host);
-            goto done;
-        }
-        local_addr.sin_addr = bind_addr;
-    }
-    if (bind(socket_fd, (const struct sockaddr*)&local_addr, sizeof(local_addr)) != 0) {
-        fprintf(stderr, "Unable to bind UDP socket\n");
+    if (!tunnel_parse_host(host, port, server ? &local_addr : &peer_addr)) {
+        fprintf(stderr, "Invalid or unresolvable address: %s\n", host);
         goto done;
     }
     if (!server) {
-        struct addrinfo hints, *resolved = NULL;
-        char port_text[16];
-        memset(&hints, 0, sizeof(hints));
-        hints.ai_family = AF_INET;
-        hints.ai_socktype = SOCK_DGRAM;
-        (void)snprintf(port_text, sizeof(port_text), "%u", (unsigned)port);
-        if (getaddrinfo(host, port_text, &hints, &resolved) != 0 || resolved == NULL) {
-            fprintf(stderr, "Unable to resolve peer address\n");
-            if (resolved != NULL) freeaddrinfo(resolved);
+        peer_token_len = address_token(&peer_addr, peer_token);
+        if (!peer_token_len || !tunnel_addr_wildcard(peer_addr.storage.ss_family, &local_addr)) {
+            fprintf(stderr, "Invalid peer address\n");
             goto done;
         }
-        memcpy(&peer_addr, resolved->ai_addr, sizeof(peer_addr));
-        freeaddrinfo(resolved);
-        if (!address_token(&peer_addr, peer_token)) goto done;
+    }
+    socket_fd = tunnel_udp_bind(&local_addr);
+    if (socket_fd == INVALID_UDP_SOCKET) {
+        fprintf(stderr, "Unable to bind UDP socket\n");
+        goto done;
     }
     if (store_path != NULL &&
         !pqfold_mstore_open(&store, store_path, store_key)) {
@@ -1088,7 +1067,7 @@ static int run_endpoint(int server, const char* host, uint16_t port,
         goto done;
     }
     if (!server &&
-        pqfold_connect(ctx, peer_token, sizeof(peer_token), monotonic_milliseconds()) != PQFOLD_OK) {
+        pqfold_connect(ctx, peer_token, peer_token_len, monotonic_milliseconds()) != PQFOLD_OK) {
         fprintf(stderr, "Unable to start PQFold connection\n");
         goto done;
     }
@@ -1097,10 +1076,11 @@ static int run_endpoint(int server, const char* host, uint16_t port,
     while (server || monotonic_milliseconds() - started < 60000u) {
         uint64_t now = monotonic_milliseconds();
         for (;;) {
-            struct sockaddr_in source;
-            udp_socklen_t source_len = (udp_socklen_t)sizeof(source);
+            tunnel_addr_t source;
+            udp_socklen_t source_len = (udp_socklen_t)sizeof(source.storage);
             int count = (int)recvfrom(socket_fd, (char*)packet, sizeof(packet), 0,
-                                      (struct sockaddr*)&source, &source_len);
+                                      (struct sockaddr*)&source.storage, &source_len);
+            source.length = source_len;
             if (count < 0) {
                 if (!would_block()) {
                     fprintf(stderr, "UDP receive failed\n");
@@ -1111,10 +1091,15 @@ static int run_endpoint(int server, const char* host, uint16_t port,
             if (count != PQFOLD_CELL_SIZE) continue;
             {
                 uint8_t source_token[ADDRESS_TOKEN_SIZE];
+                size_t token_len;
                 pqfold_status_t status;
-                if (!address_token(&source, source_token)) goto done;
+                token_len = address_token(&source, source_token);
+                if (!token_len) {
+                    fprintf(stderr, "Invalid UDP source address\n");
+                    goto done;
+                }
                 status = pqfold_rx_cell(ctx, packet, source_token,
-                                        sizeof(source_token), now);
+                                        token_len, now);
                 if (server && !active &&
                     (packet[0] == 0x20 || packet[0] == 0x21) &&
                     status == PQFOLD_OK) {
@@ -1128,10 +1113,14 @@ static int run_endpoint(int server, const char* host, uint16_t port,
             }
         }
         if (peer_known) {
-            struct sockaddr_in target;
+            tunnel_addr_t target;
             pqfold_status_t status = tx_udp_cell(ctx, packet, &target, now);
-            if (status == PQFOLD_OK)
-                (void)send_udp(socket_fd, packet, PQFOLD_CELL_SIZE, &target);
+            if (status == PQFOLD_OK) {
+                if (!send_udp(socket_fd, packet, PQFOLD_CELL_SIZE, &target)) {
+                    fprintf(stderr, "UDP send failed\n");
+                    goto done;
+                }
+            }
             else if (status != PQFOLD_STATUS_NO_DATA) {
                 fprintf(stderr, "PQFold transmit failed (status %d)\n", (int)status);
                 goto done;
@@ -1218,8 +1207,10 @@ int main(int argc, char** argv)
     uint8_t peer_mldsa[PQFOLD_MLDSA_PK_LEN];
     int have_store_key = 0;
     memset(store_key, 0, sizeof(store_key));
-    if (argc == 2 && strcmp(argv[1], "--self-test") == 0)
-        return run_live_self_test();
+    if (argc == 2 && strcmp(argv[1], "--self-test") == 0) {
+        if (run_live_self_test("127.0.0.1") != 0) return 1;
+        return run_live_self_test("[::1]");
+    }
     if (argc < 6) {
         print_usage(argv[0]);
         return 2;

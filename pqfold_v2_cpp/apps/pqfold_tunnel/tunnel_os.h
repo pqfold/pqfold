@@ -29,6 +29,13 @@ typedef socklen_t tunnel_socklen_t;
 #define TUNNEL_KEY_MLDSA_PK_OFFSET 40u
 #define TUNNEL_KEY_MLDSA_SK_OFFSET 2632u
 
+typedef struct tunnel_addr {
+    struct sockaddr_storage storage;
+    tunnel_socklen_t length;
+} tunnel_addr_t;
+
+#define TUNNEL_ADDR_TOKEN_MAX 23u
+
 typedef enum tunnel_key_result {
     TUNNEL_KEY_OK = 0,
     TUNNEL_KEY_IO_ERROR,
@@ -51,11 +58,18 @@ int tunnel_set_nonblocking(tunnel_sock_t sock);
 void tunnel_close_socket(tunnel_sock_t sock);
 int tunnel_would_block(void);
 int tunnel_poll(tunnel_pollfd* fds, size_t count, int timeout_ms);
-int tunnel_parse_ipv4(const char* ip, uint16_t port, struct sockaddr_in* address);
-tunnel_sock_t tunnel_udp_bind(const struct sockaddr_in* address);
-tunnel_sock_t tunnel_tcp_listen(const struct sockaddr_in* address);
+int tunnel_set_pmtu_df(tunnel_sock_t sock, int family);
+int tunnel_parse_host(const char* host, uint16_t port, tunnel_addr_t* address);
+int tunnel_parse_endpoint(const char* text, tunnel_addr_t* address);
+int tunnel_addr_wildcard(int family, tunnel_addr_t* address);
+int tunnel_addr_valid(const tunnel_addr_t* address);
+int tunnel_addr_equal(const tunnel_addr_t* a, const tunnel_addr_t* b);
+size_t tunnel_addr_encode(const tunnel_addr_t* address, uint8_t token[TUNNEL_ADDR_TOKEN_MAX]);
+int tunnel_addr_decode(const uint8_t* token, size_t length, tunnel_addr_t* address);
+tunnel_sock_t tunnel_udp_bind(const tunnel_addr_t* address);
+tunnel_sock_t tunnel_tcp_listen(const tunnel_addr_t* address);
 tunnel_sock_t tunnel_tcp_accept(tunnel_sock_t listener);
-tunnel_sock_t tunnel_tcp_connect(const struct sockaddr_in* address);
+tunnel_sock_t tunnel_tcp_connect(const tunnel_addr_t* address);
 int tunnel_open_tun(const char* ifname, char actual_name[16]);
 
 #endif

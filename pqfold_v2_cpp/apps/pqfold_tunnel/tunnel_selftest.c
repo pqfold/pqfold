@@ -222,17 +222,38 @@ static int test_empty_poll(void)
     return after != UINT64_MAX && after >= before && after - before < 50;
 }
 
-static int socket_address(tunnel_sock_t sock, struct sockaddr_in* address)
+static int socket_address(tunnel_sock_t sock, tunnel_addr_t* address)
 {
-    tunnel_socklen_t length = (tunnel_socklen_t)sizeof(*address);
-    return getsockname(sock, (struct sockaddr*)address, &length) == 0 &&
-           length == sizeof(*address) && address->sin_family == AF_INET;
+    memset(address, 0, sizeof(*address));
+    address->length = (tunnel_socklen_t)sizeof(address->storage);
+    return getsockname(sock, (struct sockaddr*)&address->storage, &address->length) == 0 &&
+           tunnel_addr_valid(address);
 }
 
-static int same_address(const struct sockaddr_in* a, const struct sockaddr_in* b)
+static int test_addresses(void)
 {
-    return a->sin_family == b->sin_family && a->sin_port == b->sin_port &&
-           a->sin_addr.s_addr == b->sin_addr.s_addr;
+    tunnel_addr_t a, b;
+    uint8_t token[TUNNEL_ADDR_TOKEN_MAX], expected6[TUNNEL_ADDR_TOKEN_MAX] = {0};
+    struct sockaddr_in6* v6;
+    if (!tunnel_parse_endpoint("127.0.0.1:1234", &a) ||
+        tunnel_addr_encode(&a, token) != 7 ||
+        memcmp(token, "\x04\x7f\x00\x00\x01\x04\xd2", 7) != 0 ||
+        !tunnel_addr_decode(token, 7, &b) || !tunnel_addr_equal(&a, &b)) return 0;
+    if (!tunnel_parse_endpoint("[::1]:1234", &a)) return 0;
+    v6 = (struct sockaddr_in6*)&a.storage;
+    v6->sin6_scope_id = 0x01020304u;
+    v6->sin6_flowinfo = 99;
+    expected6[0] = 6; expected6[16] = 1;
+    expected6[17] = 4; expected6[18] = 210;
+    expected6[19] = 1; expected6[20] = 2; expected6[21] = 3; expected6[22] = 4;
+    if (tunnel_addr_encode(&a, token) != 23 || memcmp(token, expected6, 23) != 0 ||
+        !tunnel_addr_decode(token, 23, &b) || !tunnel_addr_equal(&a, &b) ||
+        ((struct sockaddr_in6*)&b.storage)->sin6_flowinfo != 0 ||
+        tunnel_addr_decode(token, 22, &b) || tunnel_addr_decode(token, 0, &b) ||
+        tunnel_parse_endpoint("::1:1234", &b) || tunnel_parse_endpoint("[::1]:", &b) ||
+        tunnel_parse_endpoint("[::1]:65536", &b)) return 0;
+    token[0] = 5;
+    return !tunnel_addr_decode(token, 23, &b);
 }
 
 static int wait_all_sockets(const tunnel_sock_t* socks, size_t count,
@@ -295,12 +316,12 @@ static int test_local_events(void)
 
 static int open_pair(tunnel_session* client, tunnel_session* server,
                      tunnel_options* client_opt, tunnel_options* server_opt,
-                     const struct sockaddr_in* client_peer,
+                     const tunnel_addr_t* client_peer,
                      int* client_open, int* server_open)
 {
     uint8_t client_ed[PQFOLD_ED25519_PK_LEN], server_ed[PQFOLD_ED25519_PK_LEN];
     uint8_t client_m[PQFOLD_MLDSA_PK_LEN], server_m[PQFOLD_MLDSA_PK_LEN];
-    struct sockaddr_in server_address;
+    tunnel_addr_t server_address;
     int ok = 0;
     CHECK(tunnel_session_open(server, server_opt));
     *server_open = 1;
@@ -329,7 +350,7 @@ static int pair_info(tunnel_session* client, tunnel_session* server,
            a->state != PQFOLD_STATE_FORK_LOCKED && b->state != PQFOLD_STATE_FORK_LOCKED;
 }
 
-static int init_options(tunnel_options* client, tunnel_options* server)
+static int init_options(tunnel_options* client, tunnel_options* server, const char* host)
 {
     memset(client, 0, sizeof(*client));
     memset(server, 0, sizeof(*server));
@@ -341,9 +362,12 @@ static int init_options(tunnel_options* client, tunnel_options* server)
     server->peer_id = client->node_id;
     client->defer_peer_trust = server->defer_peer_trust = 1;
     client->quiet_identity = server->quiet_identity = 1;
-    return tunnel_parse_ipv4("127.0.0.1", 0, &client->bind_addr) &&
-           tunnel_parse_ipv4("127.0.0.1", 0, &server->bind_addr) &&
-           tunnel_parse_ipv4("127.0.0.1", 0, &client->local_addr);
+#if defined(__linux__) || defined(_WIN32)
+    client->pmtu_df = server->pmtu_df = 1;
+#endif
+    return tunnel_parse_host(host, 0, &client->bind_addr) &&
+           tunnel_parse_host(host, 0, &server->bind_addr) &&
+           tunnel_parse_host(host, 0, &client->local_addr);
 }
 
 typedef struct tcp_echo {
@@ -405,12 +429,12 @@ static int tcp_connect_ready(tunnel_sock_t sock, int* ready)
 
 static int test_listen_backlog(uint64_t started)
 {
-    struct sockaddr_in address;
+    tunnel_addr_t address;
     tunnel_sock_t listener = TUNNEL_INVALID_SOCKET, a = TUNNEL_INVALID_SOCKET;
     tunnel_sock_t b = TUNNEL_INVALID_SOCKET, first = TUNNEL_INVALID_SOCKET;
     tunnel_sock_t second = TUNNEL_INVALID_SOCKET;
     int a_ready = 0, b_ready = 0, ok = 0;
-    CHECK(tunnel_parse_ipv4("127.0.0.1", 0, &address));
+    CHECK(tunnel_parse_host("127.0.0.1", 0, &address));
     listener = tunnel_tcp_listen(&address);
     CHECK(listener != TUNNEL_INVALID_SOCKET && socket_address(listener, &address));
     a = tunnel_tcp_connect(&address); b = tunnel_tcp_connect(&address);
@@ -449,11 +473,11 @@ static int shutdown_send(tunnel_sock_t sock)
 #endif
 }
 
-static int test_tcp(uint64_t started, selftest_metrics* metrics)
+static int test_tcp(uint64_t started, selftest_metrics* metrics, const char* host)
 {
     tunnel_session client, server;
     tunnel_options client_opt, server_opt;
-    struct sockaddr_in loopback, echo_address, listen_address;
+    tunnel_addr_t loopback, echo_address, listen_address;
     tcp_echo echo;
     tunnel_sock_t app = TUNNEL_INVALID_SOCKET;
     uint8_t payload[TCP_FIRST_BYTES], received[8192];
@@ -465,8 +489,8 @@ static int test_tcp(uint64_t started, selftest_metrics* metrics)
     pqfold_info client_info, server_info;
     memset(&echo, 0, sizeof(echo));
     echo.listener = echo.peer = TUNNEL_INVALID_SOCKET;
-    CHECK(init_options(&client_opt, &server_opt));
-    CHECK(tunnel_parse_ipv4("127.0.0.1", 0, &loopback));
+    CHECK(init_options(&client_opt, &server_opt, host));
+    CHECK(tunnel_parse_host(host, 0, &loopback));
     echo.listener = tunnel_tcp_listen(&loopback);
     CHECK(echo.listener != TUNNEL_INVALID_SOCKET && socket_address(echo.listener, &echo_address));
     client_opt.mode = TUNNEL_MODE_TCP_LISTEN;
@@ -649,8 +673,8 @@ cleanup:
 typedef struct udp_proxy {
     tunnel_sock_t a;
     tunnel_sock_t b;
-    struct sockaddr_in client;
-    struct sockaddr_in server;
+    tunnel_addr_t client;
+    tunnel_addr_t server;
     int loss_enabled;
     int roamed;
     uint32_t rng_state;
@@ -670,10 +694,10 @@ static uint32_t xorshift32(uint32_t* state)
 }
 
 static int send_datagram(tunnel_sock_t sock, const void* data, size_t length,
-                         const struct sockaddr_in* target)
+                         const tunnel_addr_t* target)
 {
     int amount = (int)sendto(sock, (const char*)data, (int)length, 0,
-                             (const struct sockaddr*)target, (int)sizeof(*target));
+                             (const struct sockaddr*)&target->storage, target->length);
     return amount == (int)length;
 }
 
@@ -686,13 +710,14 @@ static int proxy_step(udp_proxy* proxy)
     for (which = 0; which < 2; ++which) {
         for (n = 0; n < 128; ++n) {
             uint8_t cell[PQFOLD_CELL_SIZE + 1];
-            struct sockaddr_in source;
-            tunnel_socklen_t length = (tunnel_socklen_t)sizeof(source);
+            tunnel_addr_t source;
+            memset(&source, 0, sizeof(source));
+            source.length = (tunnel_socklen_t)sizeof(source.storage);
             int amount = (int)recvfrom(sockets[which], (char*)cell, (int)sizeof(cell), 0,
-                                        (struct sockaddr*)&source, &length);
+                                        (struct sockaddr*)&source.storage, &source.length);
             if (amount < 0 && tunnel_would_block()) break;
-            if (amount != PQFOLD_CELL_SIZE || length != sizeof(source)) return 0;
-            if (which == 0 && same_address(&source, &proxy->client)) {
+            if (amount != PQFOLD_CELL_SIZE || !tunnel_addr_valid(&source)) return 0;
+            if (which == 0 && tunnel_addr_equal(&source, &proxy->client)) {
                 if (proxy->loss_enabled) {
                     ++proxy->upstream_cells;
                     if ((xorshift32(&proxy->rng_state) & 3u) == 0u) {
@@ -702,7 +727,7 @@ static int proxy_step(udp_proxy* proxy)
                 }
                 if (!send_datagram(proxy->roamed ? proxy->b : proxy->a,
                                    cell, PQFOLD_CELL_SIZE, &proxy->server)) return 0;
-            } else if (same_address(&source, &proxy->server)) {
+            } else if (tunnel_addr_equal(&source, &proxy->server)) {
                 if (which == 1) ++proxy->replies_via_b;
                 if (!send_datagram(proxy->a, cell, PQFOLD_CELL_SIZE, &proxy->client)) return 0;
             } else {
@@ -718,13 +743,14 @@ static int udp_echo_step(tunnel_sock_t sock)
     uint8_t data[TUNNEL_FRAME_MAX_PAYLOAD + 1];
     unsigned n;
     for (n = 0; n < 32; ++n) {
-        struct sockaddr_in source;
-        tunnel_socklen_t length = (tunnel_socklen_t)sizeof(source);
+        tunnel_addr_t source;
+        memset(&source, 0, sizeof(source));
+        source.length = (tunnel_socklen_t)sizeof(source.storage);
         int amount = (int)recvfrom(sock, (char*)data, (int)sizeof(data), 0,
-                                   (struct sockaddr*)&source, &length);
+                                   (struct sockaddr*)&source.storage, &source.length);
         if (amount < 0 && tunnel_would_block()) return 1;
         if (amount < 0 || amount > (int)TUNNEL_FRAME_MAX_PAYLOAD ||
-            length != sizeof(source) || !send_datagram(sock, data, (size_t)amount, &source))
+            !tunnel_addr_valid(&source) || !send_datagram(sock, data, (size_t)amount, &source))
             return 0;
     }
     return 1;
@@ -743,12 +769,12 @@ static int file_exists(const char* path)
 }
 
 static int test_udp(uint64_t started, const char* a_store, const char* b_store,
-                    selftest_metrics* metrics)
+                    selftest_metrics* metrics, const char* host)
 {
     static const size_t lengths[8] = {0, 1, 451, 452, 453, 1024, 2048, 4096};
     tunnel_session client, server;
     tunnel_options client_opt, server_opt;
-    struct sockaddr_in loopback, a_address, b_address, echo_address, local_address;
+    tunnel_addr_t loopback, a_address, b_address, echo_address, local_address;
     udp_proxy proxy;
     tunnel_sock_t echo = TUNNEL_INVALID_SOCKET, app = TUNNEL_INVALID_SOCKET;
     uint8_t expected[TUNNEL_FRAME_MAX_PAYLOAD], received[TUNNEL_FRAME_MAX_PAYLOAD + 1];
@@ -762,8 +788,8 @@ static int test_udp(uint64_t started, const char* a_store, const char* b_store,
     memset(&server_info, 0, sizeof(server_info));
     proxy.a = proxy.b = TUNNEL_INVALID_SOCKET;
     proxy.rng_state = 0x51a7c3d1u;
-    CHECK(init_options(&client_opt, &server_opt));
-    CHECK(tunnel_parse_ipv4("127.0.0.1", 0, &loopback));
+    CHECK(init_options(&client_opt, &server_opt, host));
+    CHECK(tunnel_parse_host(host, 0, &loopback));
     proxy.a = tunnel_udp_bind(&loopback);
     proxy.b = tunnel_udp_bind(&loopback);
     echo = tunnel_udp_bind(&loopback);
@@ -771,7 +797,7 @@ static int test_udp(uint64_t started, const char* a_store, const char* b_store,
     CHECK(proxy.a != TUNNEL_INVALID_SOCKET && proxy.b != TUNNEL_INVALID_SOCKET &&
           echo != TUNNEL_INVALID_SOCKET && app != TUNNEL_INVALID_SOCKET);
     CHECK(socket_address(proxy.a, &a_address) && socket_address(proxy.b, &b_address) &&
-          socket_address(echo, &echo_address) && a_address.sin_port != b_address.sin_port);
+          socket_address(echo, &echo_address) && !tunnel_addr_equal(&a_address, &b_address));
     client_opt.mode = TUNNEL_MODE_UDP_LISTEN;
     server_opt.mode = TUNNEL_MODE_UDP_FORWARD;
     server_opt.local_addr = echo_address;
@@ -789,8 +815,9 @@ static int test_udp(uint64_t started, const char* a_store, const char* b_store,
           socket_address(client.local, &local_address));
     while (within_limit(started)) {
         int amount;
-        struct sockaddr_in source;
-        tunnel_socklen_t source_length = (tunnel_socklen_t)sizeof(source);
+        tunnel_addr_t source;
+        memset(&source, 0, sizeof(source));
+        source.length = (tunnel_socklen_t)sizeof(source.storage);
         uint64_t client_tx = client.cells_tx, client_rx = client.cells_rx;
         uint64_t server_tx = server.cells_tx, server_rx = server.cells_rx;
         uint64_t upstream = proxy.upstream_cells, replies = proxy.replies_via_b;
@@ -811,13 +838,13 @@ static int test_udp(uint64_t started, const char* a_store, const char* b_store,
             ++sent;
         }
         amount = (int)recvfrom(app, (char*)received, (int)sizeof(received), 0,
-                               (struct sockaddr*)&source, &source_length);
+                               (struct sockaddr*)&source.storage, &source.length);
         if (amount < 0) CHECK(tunnel_would_block());
         else {
             unsigned index;
             int matched = 0;
-            CHECK(delivered < sent && source_length == sizeof(source) &&
-                  same_address(&source, &local_address));
+            CHECK(delivered < sent && tunnel_addr_valid(&source) &&
+                  tunnel_addr_equal(&source, &local_address));
             for (index = 0; index < sent; ++index) {
                 size_t length = lengths[index % 8u];
                 if ((delivered_mask & (1u << index)) || (size_t)amount != length) continue;
@@ -914,12 +941,20 @@ int tunnel_run_selftest(void)
           path_join(a_store, sizeof(a_store), directory, "a.counter") &&
           path_join(b_store, sizeof(b_store), directory, "b.counter"));
     CHECK(test_local_events());
+    CHECK(test_addresses());
     CHECK(test_key_file(key_path));
     CHECK(test_identity_file(directory));
     CHECK(test_empty_poll());
     CHECK(test_listen_backlog(started));
-    CHECK(test_tcp(started, &metrics));
-    CHECK(test_udp(started, a_store, b_store, &metrics));
+    CHECK(test_tcp(started, &metrics, "127.0.0.1"));
+    CHECK(test_udp(started, a_store, b_store, &metrics, "127.0.0.1"));
+    CHECK(metrics.tcp_bytes == TCP_FIRST_BYTES + TCP_SECOND_BYTES &&
+          metrics.tcp_reconnects == 1 && metrics.flow_acks >= 4 &&
+          metrics.udp_dgrams == 24 && metrics.dropped > 0 && metrics.max_generation >= 1);
+    CHECK(remove_if_present(a_store) && remove_if_present(b_store));
+    memset(&metrics, 0, sizeof(metrics));
+    CHECK(test_tcp(started, &metrics, "[::1]"));
+    CHECK(test_udp(started, a_store, b_store, &metrics, "[::1]"));
     CHECK(metrics.tcp_bytes == TCP_FIRST_BYTES + TCP_SECOND_BYTES &&
           metrics.tcp_reconnects == 1 && metrics.flow_acks >= 4 &&
           metrics.udp_dgrams == 24 && metrics.dropped > 0 && metrics.max_generation >= 1);
@@ -938,7 +973,7 @@ cleanup:
     if (!ok) return 1;
     if (printf("tunnel_self_test: PASS keyfile=ok tcp_bytes=%" PRIu64
                " tcp_reconnects=%u flow_acks=%" PRIu64 " udp_dgrams=%u"
-               " dropped_cells=%" PRIu64 " roamed=1 max_gen=%u elapsed_ms=%" PRIu64 "\n",
+               " dropped_cells=%" PRIu64 " ipv4_ipv6_roamed=1 max_gen=%u elapsed_ms=%" PRIu64 "\n",
                metrics.tcp_bytes, metrics.tcp_reconnects, metrics.flow_acks,
                metrics.udp_dgrams, metrics.dropped, (unsigned)metrics.max_generation,
                finished - started) < 0 || fflush(stdout) == EOF) {

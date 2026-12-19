@@ -52,8 +52,7 @@ platform-specific review are also required.
 ## 3. Uniform 576-byte cell transport
 
 The selected cell size is **576 bytes**. This is the v2 design target to keep
-cells small across common tunneled paths; actual encapsulated path-MTU behavior
-must still be measured, including IP, transport, and tunnel headers. A
+cells small across common tunneled paths. A
 576-byte cell does not guarantee that the resulting packet avoids IP
 fragmentation on every path. It does not imply zero total protocol overhead.
 
@@ -62,10 +61,26 @@ fragmentation on every path. It does not imply zero total protocol overhead.
 | IPv4 | 20 | 8 | 576 | 604 | Does not fit IPv4's 576-byte minimum; fits Ethernet 1500 and PPPoE 1492 |
 | IPv6 | 40 | 8 | 576 | 624 | 656 bytes below IPv6's 1280-byte minimum |
 
-These are calculated IP packet sizes, not measurements of a particular path.
-IP options, IPv6 extension headers, IPsec, or additional encapsulation reduce
-the available headroom. The current UDP tunnel is IPv4-only and does not
-perform path-MTU discovery; a path below 604 bytes may fragment or drop cells.
+These sizes exclude IP options, IPv6 extension headers, IPsec and additional
+encapsulation. An isolated Linux veth/netns test confirmed that an actual
+576-byte initialization cell with IPv4 DF fails with `EMSGSIZE` at MTU 600
+and arrives intact at MTUs 604, 1280 and 1500 without fragmentation. At IPv6
+MTU 1280, a 65,536-byte TCP stream passed through the tunnel, with observed
+624-byte outer packets and `Ip6FragCreates=0`. This is a local test, not a
+measurement of arbitrary Internet paths.
+
+The tunnel and UDP example accept IPv4, bracketed IPv6 and hostnames. Each
+socket is IPv4 or IPv6, not both: `IPV6_V6ONLY=1` is explicit. Hostnames use
+the first usable `getaddrinfo` result. Combined endpoints require brackets
+for IPv6, e.g. `[::1]:1234`; separate host and port arguments likewise use
+`[::1] 1234`. The local F01 address identity is `family[1] || ip[4/16] ||
+port_be[2] || scope_be[4, IPv6 only]`, with family values 4 and 6; IPv6
+flowinfo and sockaddr padding are excluded. This does not change cell bytes.
+The tunnel option `--pmtu-df` explicitly enables Linux
+`IP_MTU_DISCOVER=IP_PMTUDISC_DO` or `IPV6_MTU_DISCOVER=IPV6_PMTUDISC_DO`
+(Windows: `IP_DONTFRAGMENT`/`IPV6_DONTFRAG` where available). It fails if
+unsupported or rejected by the OS. Without this option, OS defaults apply.
+A path below 604 bytes for IPv4 may fragment or drop cells.
 
 Linux TUN uses `IFF_NO_PI`: an inner IP packet has a three-byte tunnel frame
 header and is split into C0 application chunks of at most 452 bytes. An inner
@@ -76,6 +91,11 @@ outer fragmentation. Choose the inner MTU for the carried network and keep it
 at most 4096 bytes; avoiding outer fragmentation additionally requires an
 actual outer path MTU of at least 604 bytes for IPv4, or 624 for IPv6 before
 extra encapsulation. The application does not currently enforce these MTUs.
+The same isolated test delivered inner IPv4 packets of 449, 1280 and 1500
+bytes through TUN for each outer family and MTU 1280/1500. Captured outer
+packets were 604/624 bytes and the namespace fragmentation counters did
+not increase. Reproduction and privilege requirements are in the
+[netem README](pqfold_v2_cpp/apps/netem_demo/README.md).
 
 ### 3.1 Format A — initialization cell
 

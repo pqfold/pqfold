@@ -22,19 +22,6 @@ static int pq_ok(const char* operation, pqfold_status_t status)
     return 0;
 }
 
-static int same_addr(const struct sockaddr_in* a, const struct sockaddr_in* b)
-{
-    return a->sin_family == b->sin_family &&
-           a->sin_port == b->sin_port &&
-           a->sin_addr.s_addr == b->sin_addr.s_addr;
-}
-
-static void address_token(const struct sockaddr_in* address, uint8_t token[6])
-{
-    memcpy(token, &address->sin_addr.s_addr, 4);
-    memcpy(token + 4, &address->sin_port, 2);
-}
-
 int tunnel_create_identity(const pqfold_config* config, const char* identity_file,
                            const char* wrap_key_file, pqfold_ctx** ctx)
 {
@@ -106,13 +93,14 @@ void tunnel_session_close(tunnel_session* s)
 int tunnel_session_trust_and_connect(tunnel_session* s,
     const uint8_t ed_pk[PQFOLD_ED25519_PK_LEN],
     const uint8_t mldsa_pk[PQFOLD_MLDSA_PK_LEN],
-    const struct sockaddr_in* peer_addr)
+    const tunnel_addr_t* peer_addr)
 {
-    uint8_t token[6];
+    uint8_t token[TUNNEL_ADDR_TOKEN_MAX];
+    size_t token_len;
     uint64_t now;
     if (!s || !s->ctx || !ed_pk || !mldsa_pk || !s->opt.peer_id ||
         (s->opt.role == PQFOLD_ROLE_INITIATOR &&
-         (!peer_addr || peer_addr->sin_family != AF_INET)))
+         !tunnel_addr_valid(peer_addr)))
         return fail("invalid peer trust options");
     if (!pq_ok("trust peer", pqfold_trust_peer(s->ctx, (const uint8_t*)s->opt.peer_id,
                                                 strlen(s->opt.peer_id), ed_pk, mldsa_pk)))
@@ -122,8 +110,8 @@ int tunnel_session_trust_and_connect(tunnel_session* s,
         s->peer_set = 1;
         now = tunnel_now_ms();
         if (now == UINT64_MAX) return fail("monotonic clock failed");
-        address_token(&s->peer, token);
-        if (!pq_ok("connect", pqfold_connect(s->ctx, token, sizeof(token), now))) return 0;
+        token_len = tunnel_addr_encode(&s->peer, token);
+        if (!token_len || !pq_ok("connect", pqfold_connect(s->ctx, token, token_len, now))) return 0;
     }
     return 1;
 }
@@ -174,6 +162,10 @@ int tunnel_session_open(tunnel_session* s, const tunnel_options* opt)
         fail("cannot bind UDP transport");
         goto failed;
     }
+    if (opt->pmtu_df && !tunnel_set_pmtu_df(s->transport, opt->bind_addr.storage.ss_family)) {
+        fail("cannot enable transport PMTU/DF mode");
+        goto failed;
+    }
     if (!opt->defer_peer_trust &&
         !tunnel_session_trust_and_connect(s, opt->peer_ed_pk, opt->peer_mldsa_pk,
                                           &opt->peer_addr)) goto failed;
@@ -195,8 +187,8 @@ int tunnel_session_open(tunnel_session* s, const tunnel_options* opt)
         }
         break;
     case TUNNEL_MODE_UDP_FORWARD: {
-        struct sockaddr_in bind_addr;
-        if (!tunnel_parse_ipv4("0.0.0.0", 0, &bind_addr)) goto failed;
+        tunnel_addr_t bind_addr;
+        if (!tunnel_addr_wildcard(opt->local_addr.storage.ss_family, &bind_addr)) goto failed;
         s->local = tunnel_udp_bind(&bind_addr);
         if (s->local == TUNNEL_INVALID_SOCKET) {
             fail("cannot open local UDP socket");
@@ -271,21 +263,19 @@ int tunnel_session_pump_tx_udp(tunnel_session* s, uint64_t now_ms)
     for (n = 0; n < 32; ++n) {
         int sent;
         if (!s->has_pending_cell) {
-            uint8_t token[6];
+            uint8_t token[TUNNEL_ADDR_TOKEN_MAX];
             size_t token_len = 0;
             pqfold_status_t status = pqfold_tx_cell_to(s->ctx, s->pending_cell, token,
                                                        sizeof(token), &token_len, now_ms);
             if (status == PQFOLD_STATUS_NO_DATA) return 1;
             if (!pq_ok("produce cell", status)) return 0;
-            if (token_len != sizeof(token)) return fail("invalid cell destination");
-            memset(&s->pending_cell_dst, 0, sizeof(s->pending_cell_dst));
-            s->pending_cell_dst.sin_family = AF_INET;
-            memcpy(&s->pending_cell_dst.sin_addr.s_addr, token, 4);
-            memcpy(&s->pending_cell_dst.sin_port, token + 4, 2);
+            if (!tunnel_addr_decode(token, token_len, &s->pending_cell_dst))
+                return fail("invalid cell destination");
             s->has_pending_cell = 1;
         }
         sent = (int)sendto(s->transport, (const char*)s->pending_cell, PQFOLD_CELL_SIZE, 0,
-                           (const struct sockaddr*)&s->pending_cell_dst, (int)sizeof(s->pending_cell_dst));
+                           (const struct sockaddr*)&s->pending_cell_dst.storage,
+                           s->pending_cell_dst.length);
         if (sent < 0 && tunnel_would_block()) return 1;
         if (sent != PQFOLD_CELL_SIZE) return fail("UDP transport send failed");
         s->has_pending_cell = 0;
@@ -468,7 +458,7 @@ static int deliver_frame(tunnel_session* s, uint64_t now)
             s->opt.mode != TUNNEL_MODE_UDP_FORWARD) return fail("unexpected UDP frame");
         if (!s->local_peer_set) return 2;
         sent = (int)sendto(s->local, (const char*)d->payload, (int)d->length, 0,
-                           (const struct sockaddr*)&s->local_peer, (int)sizeof(s->local_peer));
+                           (const struct sockaddr*)&s->local_peer.storage, s->local_peer.length);
         if (sent < 0 && tunnel_would_block()) return 2;
         if (sent != (int)d->length) return fail("local UDP send failed");
     } else if (type == TUNNEL_FRAME_IP_PACKET) {
@@ -524,20 +514,22 @@ static int drain_frames(tunnel_session* s, uint64_t now)
 }
 
 int tunnel_session_feed_rx_udp(tunnel_session* s, const uint8_t cell[PQFOLD_CELL_SIZE],
-                                const struct sockaddr_in* from, uint64_t now_ms)
+                                const tunnel_addr_t* from, uint64_t now_ms)
 {
     pqfold_info info;
     pqfold_status_t status;
-    uint8_t token[6];
+    uint8_t token[TUNNEL_ADDR_TOKEN_MAX];
+    size_t token_len;
     int was_active;
-    if (!s || !s->ctx || !cell || !from || from->sin_family != AF_INET)
+    if (!s || !s->ctx || !cell || !tunnel_addr_valid(from))
         return fail("invalid received UDP cell");
     if (!pq_ok("get state", pqfold_get_info(s->ctx, &info))) return 0;
     was_active = info.state == PQFOLD_STATE_ACTIVE;
-    if (s->peer_set && !same_addr(&s->peer, from) &&
+    if (s->peer_set && !tunnel_addr_equal(&s->peer, from) &&
         (!was_active || !s->opt.allow_roaming || cell[0] != 0x22)) return 1;
-    address_token(from, token);
-    status = pqfold_rx_cell(s->ctx, cell, token, sizeof(token), now_ms);
+    token_len = tunnel_addr_encode(from, token);
+    if (!token_len) return fail("invalid source address");
+    status = pqfold_rx_cell(s->ctx, cell, token, token_len, now_ms);
     ++s->cells_rx;
     if (status == PQFOLD_OK) {
         if (!s->peer_set && !was_active && (cell[0] == 0x20 || cell[0] == 0x21)) {
@@ -559,10 +551,11 @@ static int read_transport(tunnel_session* s, uint64_t now)
     unsigned n;
     for (n = 0; n < 32; ++n) {
         uint8_t cell[PQFOLD_CELL_SIZE + 1];
-        struct sockaddr_in from;
-        tunnel_socklen_t length = (tunnel_socklen_t)sizeof(from);
+        tunnel_addr_t from;
+        memset(&from, 0, sizeof(from));
+        from.length = (tunnel_socklen_t)sizeof(from.storage);
         int received = (int)recvfrom(s->transport, (char*)cell, (int)sizeof(cell), 0,
-                                     (struct sockaddr*)&from, &length);
+                                     (struct sockaddr*)&from.storage, &from.length);
         if (received < 0 && tunnel_would_block()) return 1;
 #ifdef _WIN32
         if (received < 0 && WSAGetLastError() == WSAEMSGSIZE) {
@@ -580,7 +573,7 @@ static int read_transport(tunnel_session* s, uint64_t now)
         }
 #endif
         if (received < 0) return fail("UDP transport receive failed");
-        if (received != PQFOLD_CELL_SIZE || length != sizeof(from) || from.sin_family != AF_INET) {
+        if (received != PQFOLD_CELL_SIZE || !tunnel_addr_valid(&from)) {
             fprintf(stderr, "pqfold_tunnel: discarded malformed transport datagram\n");
             continue;
         }
@@ -621,15 +614,16 @@ static int read_local(tunnel_session* s, uint64_t now)
         type = TUNNEL_FRAME_TCP_DATA;
     } else if (s->opt.mode == TUNNEL_MODE_UDP_LISTEN ||
                s->opt.mode == TUNNEL_MODE_UDP_FORWARD) {
-        struct sockaddr_in from;
-        tunnel_socklen_t length = (tunnel_socklen_t)sizeof(from);
+        tunnel_addr_t from;
+        memset(&from, 0, sizeof(from));
+        from.length = (tunnel_socklen_t)sizeof(from.storage);
         amount = (int)recvfrom(s->local, (char*)buffer, (int)sizeof(buffer), 0,
-                               (struct sockaddr*)&from, &length);
+                               (struct sockaddr*)&from.storage, &from.length);
         if (amount < 0 && tunnel_would_block()) return 1;
         if (amount < 0) return fail("local UDP receive failed");
-        if (length != sizeof(from) || from.sin_family != AF_INET)
+        if (!tunnel_addr_valid(&from))
             return fail("invalid local UDP sender");
-        if (s->local_peer_set && !same_addr(&s->local_peer, &from)) {
+        if (s->local_peer_set && !tunnel_addr_equal(&s->local_peer, &from)) {
             fprintf(stderr, "pqfold_tunnel: discarded datagram from another local peer\n");
             return 1;
         }
