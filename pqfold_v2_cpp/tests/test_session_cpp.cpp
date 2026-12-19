@@ -1312,18 +1312,43 @@ void authenticated_roaming() {
         }
         ++f.now;
     }
-    check(accepted && address_is(f.a->peer_addr_for_test(), text("B2")),
-          "authenticated roaming did not migrate address");
+    check(accepted && address_is(f.a->peer_addr_for_test(), text("B")),
+          "unvalidated roaming changed address");
     const auto replay = f.a->rx_cell(*accepted, text("evil"), f.now);
     check((replay == RxStatus::duplicate || replay == RxStatus::replay) &&
-          address_is(f.a->peer_addr_for_test(), text("B2")),
+          address_is(f.a->peer_addr_for_test(), text("B")),
           "replay spoof changed peer address");
     auto corrupted = *accepted;
     corrupted.back() ^= 1;
     check(f.a->rx_cell(corrupted, text("evil"), f.now + 1) == RxStatus::rejected &&
-          address_is(f.a->peer_addr_for_test(), text("B2")),
+          address_is(f.a->peer_addr_for_test(), text("B")),
           "forged roaming cell changed peer address");
     f.now += 2;
+
+    bool dropped_probe = false, delivered_probe = false;
+    for (unsigned i = 0; i < 3000 && !address_is(f.a->peer_addr_for_test(), text("B2")); ++i) {
+        if (auto outgoing = f.a->tx_cell_with_dst(f.now)) {
+            const auto inner = f.a->inspect_outgoing_for_test(outgoing->cell);
+            if (inner.kind == 4) {
+                check(address_is(outgoing->destination, text("B2")), "challenge wrong destination");
+                if (!dropped_probe) dropped_probe = true;
+                else {
+                    delivered_probe = true;
+                    check(f.b->rx_cell(outgoing->cell, text("A"), f.now) == RxStatus::new_accept,
+                          "challenge rejected");
+                }
+            } else {
+                check(address_is(outgoing->destination, text("B")), "data sent to unvalidated address");
+                f.b->rx_cell(outgoing->cell, text("A"), f.now);
+            }
+        }
+        if (auto outgoing = f.b->tx_cell_with_dst(f.now))
+            check(f.a->rx_cell(outgoing->cell, text("B2"), f.now) != RxStatus::fork_locked,
+                  "path exchange forked");
+        ++f.now;
+    }
+    check(dropped_probe && delivered_probe && address_is(f.a->peer_addr_for_test(), text("B2")),
+          "path validation failed after lost probe");
 
     auto pump_roaming = [&] {
         if (auto cell = f.a->tx_cell(f.now))
@@ -1366,6 +1391,143 @@ void authenticated_roaming() {
     early[0] = 0x22;
     check(initializing.b->rx_cell(early, text("A2"), initializing.now) == RxStatus::rejected,
           "uncommitted INIT accepted roaming cell");
+}
+void path_amplification() {
+    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 4, true);
+    f.ready();
+    for (unsigned i = 0; i < 40; ++i) f.pump();
+    f.b->send(text("redirected"), f.now);
+    std::optional<Cell576> intercepted;
+    for (unsigned i = 0; i < 1000 && !intercepted; ++i, ++f.now)
+        if (auto cell = f.b->tx_cell(f.now)) intercepted = *cell;
+    check(intercepted && f.a->rx_cell(*intercepted, text("victim"), f.now) == RxStatus::new_accept,
+          "spoofed path setup");
+    const auto start = f.now;
+    unsigned probes = 0;
+    for (; f.now <= start + 5100; ++f.now) {
+        if (auto out = f.a->tx_cell_with_dst(f.now)) {
+            const auto inner = f.a->inspect_outgoing_for_test(out->cell);
+            if (address_is(out->destination, text("victim"))) {
+                check(inner.kind == 4, "application sent to unvalidated address");
+                ++probes;
+            } else check(address_is(out->destination, text("B")), "unexpected destination");
+        }
+    }
+    check(probes == 3 && address_is(f.a->peer_addr_for_test(), text("B")),
+          "path amplification bound or timeout failed");
+}
+void path_credit_cap() {
+    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 4, true);
+    f.ready();
+    for (unsigned i = 0; i < 40; ++i) f.pump();
+    std::array<std::uint8_t, 5 * 452> payload{};
+    f.b->send(payload, f.now);
+    unsigned incoming = 0;
+    for (unsigned i = 0; i < 1000 && incoming < 5; ++i, ++f.now) {
+        if (auto cell = f.b->tx_cell(f.now)) {
+            if (f.a->rx_cell(*cell, text("victim"), f.now) == RxStatus::new_accept)
+                ++incoming;
+        }
+    }
+    check(incoming == 5, "credit cap inputs missing");
+    unsigned probes = 0;
+    const auto start = f.now;
+    for (; f.now < start + 4500; f.now += 150) {
+        if (auto out = f.a->tx_cell_with_dst(f.now)) {
+            if (address_is(out->destination, text("victim"))) {
+                check(f.a->inspect_outgoing_for_test(out->cell).kind == 4,
+                      "non-probe sent to candidate");
+                ++probes;
+            }
+        }
+    }
+    check(probes == 12, "path credit did not enforce cap of 12");
+}
+void path_response_budget() {
+    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 4, true);
+    f.ready();
+    for (unsigned i = 0; i < 40; ++i) f.pump();
+    f.b->send(text("path"), f.now);
+    const auto base = f.b->tx_cell(f.now);
+    check(base.has_value(), "path response budget setup failed");
+    const std::array<std::uint8_t, 8> token{1, 2, 3, 4, 5, 6, 7, 8};
+    const auto challenge = f.b->seal_outgoing_for_test(*base, pack_path(4, token));
+    check(f.a->rx_cell(challenge, text("victim"), f.now) == RxStatus::new_accept,
+          "path challenge for budget rejected");
+    unsigned responses = 0, probes = 0;
+    for (unsigned i = 0; i < 10; ++i, f.now += 200) {
+        if (auto out = f.a->tx_cell_with_dst(f.now)) {
+            if (address_is(out->destination, text("victim"))) {
+                const auto kind = f.a->inspect_outgoing_for_test(out->cell).kind;
+                responses += kind == 5;
+                probes += kind == 4;
+                check(kind == 4 || kind == 5, "application sent to candidate");
+            }
+        }
+    }
+    check(responses == 1 && probes == 2, "responses and probes exceeded shared 3x budget");
+
+    Fixture replaced(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 4, true);
+    replaced.ready();
+    for (unsigned i = 0; i < 40; ++i) replaced.pump();
+    replaced.b->send(text("first"), replaced.now);
+    const auto first = replaced.b->tx_cell(replaced.now);
+    replaced.b->send(text("second"), replaced.now + 1);
+    const auto second = replaced.b->tx_cell(replaced.now + 1);
+    replaced.b->send(text("third"), replaced.now + 2);
+    const auto third = replaced.b->tx_cell(replaced.now + 2);
+    check(first && second && third, "candidate replacement setup failed");
+    const auto request = replaced.b->seal_outgoing_for_test(*first, pack_path(4, token));
+    check(replaced.a->rx_cell(request, text("victim"), replaced.now) == RxStatus::new_accept,
+          "first candidate challenge rejected");
+    const auto other_request = replaced.b->seal_outgoing_for_test(*second, pack_path(4, token));
+    check(replaced.a->rx_cell(other_request, text("other"), replaced.now + 249) == RxStatus::new_accept,
+          "alternate candidate challenge rejected");
+    const auto first_response = replaced.a->tx_cell_with_dst(replaced.now + 249);
+    const auto second_response = replaced.a->tx_cell_with_dst(replaced.now + 249);
+    const auto retained_probe = replaced.a->tx_cell_with_dst(replaced.now + 249);
+    check(first_response && address_is(first_response->destination, text("victim")) &&
+          second_response && address_is(second_response->destination, text("other")) &&
+          retained_probe && address_is(retained_probe->destination, text("victim")) &&
+          replaced.a->inspect_outgoing_for_test(retained_probe->cell).kind == 4,
+          "alternate response or replacement throttle failed");
+    check(replaced.a->rx_cell(*third, text("other"), replaced.now + 250) == RxStatus::new_accept,
+          "candidate replacement at 250 ms rejected");
+    const auto replacement = replaced.a->tx_cell_with_dst(replaced.now + 250);
+    check(replacement && address_is(replacement->destination, text("other")) &&
+          replaced.a->inspect_outgoing_for_test(replacement->cell).kind == 4,
+          "candidate not replaced at 250 ms");
+}
+void path_rejects_bad_response() {
+    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 4, true);
+    f.ready();
+    for (unsigned i = 0; i < 40; ++i) f.pump();
+    f.b->send(text("new path"), f.now);
+    auto incoming = f.b->tx_cell(f.now);
+    check(incoming && f.a->rx_cell(*incoming, text("B2"), f.now) == RxStatus::new_accept,
+          "path validation setup");
+    auto challenge = f.a->tx_cell_with_dst(f.now);
+    check(challenge && address_is(challenge->destination, text("B2")), "missing path challenge");
+    const auto request = f.a->inspect_outgoing_for_test(challenge->cell);
+    check(request.kind == 4 && f.b->rx_cell(challenge->cell, text("A"), f.now) == RxStatus::new_accept,
+          "path challenge rejected");
+    auto response = f.b->tx_cell_with_dst(f.now);
+    check(response && f.b->inspect_outgoing_for_test(response->cell).kind == 5, "missing path response");
+    std::array<std::uint8_t, 8> wrong{};
+    std::copy(request.path_token().begin(), request.path_token().end(), wrong.begin());
+    wrong[0] ^= 1;
+    const auto altered = f.b->seal_outgoing_for_test(response->cell, pack_path(5, wrong));
+    check(f.a->rx_cell(altered, text("B2"), f.now) == RxStatus::new_accept &&
+          address_is(f.a->peer_addr_for_test(), text("B")), "wrong token migrated path");
+    f.now += 1000;
+    challenge = f.a->tx_cell_with_dst(f.now);
+    check(challenge && f.a->inspect_outgoing_for_test(challenge->cell).kind == 4 &&
+          f.b->rx_cell(challenge->cell, text("A"), f.now) == RxStatus::new_accept,
+          "path retry rejected");
+    response = f.b->tx_cell_with_dst(f.now);
+    check(response && f.b->inspect_outgoing_for_test(response->cell).kind == 5 &&
+          f.a->rx_cell(response->cell, text("B"), f.now) == RxStatus::new_accept &&
+          address_is(f.a->peer_addr_for_test(), text("B")), "wrong source migrated path");
 }
 void deterministic_pacing_and_chaff() {
     Fixture shaped(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, true, false,
@@ -1659,6 +1821,10 @@ int main() {
         pending_commit_rollback_c_abi();
         fast_before_deep_ack();
         authenticated_roaming();
+        path_amplification();
+        path_credit_cap();
+        path_response_budget();
+        path_rejects_bad_response();
         deterministic_pacing_and_chaff();
         delayed_ack_not_blocked_by_app_queue();
         duplicate_ack_storm_recovers();

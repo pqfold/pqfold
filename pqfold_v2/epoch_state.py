@@ -22,6 +22,9 @@ class EpochState:
         self.tx_parent = FrameChain(h0, generation, identity.node_id, identity.peer_id, direction).initial
         self.nonce = self.tx_seq = self.highest_sent = 0
         self.unacked = OrderedDict()
+        self.sent_samples = {}
+        self.rto_ms = 150
+        self.srtt_ms = self.rttvar_ms = None
         self.app = deque()
         self.urgent = False
         self.nack = (0, 0)
@@ -80,12 +83,35 @@ class EpochState:
             deep.ack_sent(deep_id)
         return seq, cell
 
-    def acknowledge(self, ack):
+    def mark_sent(self, seq, now_ms):
+        entry = self.unacked[seq]
+        if entry[1] is None:
+            self.sent_samples[seq] = (now_ms, 0)
+        else:
+            first, retries = self.sent_samples[seq]
+            self.sent_samples[seq] = (first, retries + 1)
+        entry[1] = now_ms
+        self.highest_sent = max(self.highest_sent, seq)
+
+    def acknowledge(self, ack, now_ms):
         eliciting = False
-        for seq in list(self.unacked):
+        acknowledged = [seq for seq in self.unacked if seq <= ack]
+        if acknowledged and all(seq in self.sent_samples and self.sent_samples[seq][1] == 0
+                                for seq in acknowledged):
+            first = self.sent_samples[acknowledged[-1]][0]
+            if now_ms >= first:
+                rtt = float(now_ms - first)
+                if self.srtt_ms is None:
+                    self.srtt_ms, self.rttvar_ms = rtt, rtt * 0.5
+                else:
+                    self.rttvar_ms = 0.75 * self.rttvar_ms + 0.25 * abs(self.srtt_ms - rtt)
+                    self.srtt_ms = 0.875 * self.srtt_ms + 0.125 * rtt
+                self.rto_ms = int(max(80, min(2000, self.srtt_ms + max(25.0, 4.0 * self.rttvar_ms))))
+        for seq in acknowledged:
             if seq <= ack:
                 eliciting = eliciting or self.unacked[seq][2]
                 del self.unacked[seq]
+                self.sent_samples.pop(seq, None)
         while self.app and self.app[0] not in self.unacked:
             self.app.popleft()
         return eliciting

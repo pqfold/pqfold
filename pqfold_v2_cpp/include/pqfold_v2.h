@@ -141,8 +141,11 @@ PQFOLD_API pqfold_status_t pqfold_recv(pqfold_ctx* ctx, uint8_t* out_buf, size_t
 /* REJECTED can report rejected buffered cells even if the session became ACTIVE. */
 PQFOLD_API pqfold_status_t pqfold_rx_cell(pqfold_ctx* ctx, const uint8_t cell[PQFOLD_CELL_SIZE],
                                 const uint8_t* src_addr, size_t src_addr_len, uint64_t now_ms);
-/* Call regularly even without incoming traffic to advance protocol timers. */
+/* Call regularly even without incoming traffic to advance protocol timers.
+   When roaming is enabled, use pqfold_tx_cell_to instead. */
 PQFOLD_API pqfold_status_t pqfold_tx_cell(pqfold_ctx* ctx, uint8_t out_cell[PQFOLD_CELL_SIZE], uint64_t now_ms);
+PQFOLD_API pqfold_status_t pqfold_tx_cell_to(pqfold_ctx* ctx, uint8_t out_cell[PQFOLD_CELL_SIZE],
+                                uint8_t* out_dst_addr, size_t dst_cap, size_t* out_dst_len, uint64_t now_ms);
 PQFOLD_API pqfold_status_t pqfold_get_info(const pqfold_ctx* ctx, pqfold_info* out_info);
 
 #ifdef __cplusplus

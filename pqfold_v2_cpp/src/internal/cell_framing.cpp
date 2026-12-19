@@ -101,6 +101,10 @@ std::uint8_t InnerCell::piggyback_nack_missing() const { require_kind(*this, 2);
 std::uint16_t InnerCell::piggyback_loss_q16() const {
     require_kind(*this, 2); return static_cast<std::uint16_t>(wire::get(Bytes(raw).subspan(537, 2)));
 }
+Bytes InnerCell::path_token() const {
+    if ((kind != 4 && kind != 5) || raw[0] != kind) throw std::invalid_argument("wrong inner-cell kind");
+    return Bytes(raw).subspan(2, 8);
+}
 Cell576 pack_format_a(const FormatA& a) {
     check_a(a);
     Cell576 out{};
@@ -155,6 +159,12 @@ Inner544 pack_fec(std::uint8_t stream, std::uint32_t msg_id, std::uint8_t index,
     return p;
 }
 Inner544 pack_chaff() { Inner544 p{}; p[0] = 3; return p; }
+Inner544 pack_path(std::uint8_t kind, std::span<const std::uint8_t, 8> token) {
+    if (kind != 4 && kind != 5) throw std::invalid_argument("invalid path message kind");
+    Inner544 p{}; p[0] = kind; p[1] = 8;
+    std::copy(token.begin(), token.end(), p.begin() + 2);
+    return p;
+}
 InnerCell unpack_inner(std::span<const std::uint8_t, 544> payload, std::uint8_t phase,
                        std::uint8_t direction, std::uint32_t generation) {
     phase_check(phase, direction, generation);
@@ -171,6 +181,7 @@ InnerCell unpack_inner(std::span<const std::uint8_t, 544> payload, std::uint8_t 
     } else if (p[0] == 2) {
         fec_check(p, phase, direction, generation);
         out.peer_rx_ack = wire::get(p.subspan(524, 8));
+    } else if ((p[0] == 4 || p[0] == 5) && phase == 0x22 && p[1] == 8 && wire::zero(p.subspan(10))) {
     } else if (!(p[0] == 3 && phase == 0x22 && wire::zero(p.subspan(1))))
         throw std::invalid_argument("invalid inner payload");
     std::copy(p.begin(), p.end(), out.raw.begin());

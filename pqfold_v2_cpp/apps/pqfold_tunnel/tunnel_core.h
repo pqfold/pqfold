@@ -73,6 +73,7 @@ typedef struct tunnel_session {
     uint8_t tx_type;
     int tx_pending;
     uint8_t pending_cell[PQFOLD_CELL_SIZE];
+    struct sockaddr_in pending_cell_dst;
     int has_pending_cell;
     uint32_t inflight_cells;
     uint32_t ack_credit_cells;

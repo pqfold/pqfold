@@ -86,6 +86,12 @@ def pack_chaff():
     return b"\x03" + bytes(543)
 
 
+def pack_path(kind, token):
+    if kind not in (4, 5):
+        raise ValueError("invalid path message kind")
+    return bytes((kind, 8)) + _size(token, 8, "path token") + bytes(534)
+
+
 def _fec_check(p, phase, direction, generation):
     stream, idx, k, orig, flags = p[1], p[6], p[7], int.from_bytes(p[8:11], "big"), p[11]
     params = {4: (10, 4740, 4944), 0x11: (7, 3208, 3208),
@@ -127,6 +133,8 @@ def unpack_inner(payload, phase, direction, generation):
                     shard=payload[12:524], piggyback_ack=payload[524:])
     if kind == 3 and phase == 0x22 and not any(payload[1:]):
         return dict(kind=kind)
+    if kind in (4, 5) and phase == 0x22 and payload[1] == 8 and not any(payload[10:]):
+        return dict(kind=kind, path_token=payload[2:10])
     raise ValueError("invalid inner payload or phase")
 
 

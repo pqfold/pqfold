@@ -15,7 +15,7 @@ FILES=(
   04_authenticated_roaming.pv
 )
 REACH_COUNTS=(3 2 2 3 3 2 2 1 3)
-SECURITY_COUNTS=(3 2 2 5 5 2 1 1 4)
+SECURITY_COUNTS=(3 2 2 5 5 2 1 1 5)
 PROVERIF_TIMEOUT_SECONDS="${PROVERIF_TIMEOUT_SECONDS:-60}"
 
 if ! command -v proverif >/dev/null 2>&1; then
@@ -48,7 +48,7 @@ printf 'ProVerif: %s\n' "$version" >> "$RESULT_FILE"
 printf 'Per-model timeout: %s seconds\n' "$PROVERIF_TIMEOUT_SECONDS" >> "$RESULT_FILE"
 printf 'Model: ideal symbolic primitives; encoding lengths and implementation side channels are abstracted.\n' >> "$RESULT_FILE"
 printf '02c assumption: identity signatures remain uncompromised; exposed material is RKprev and X25519/ML-KEM ephemeral input.\n' >> "$RESULT_FILE"
-printf 'Roaming: source address is outside AEAD AAD; claims bind accepted cells/nonces, not the observed address to an endpoint.\n\n' >> "$RESULT_FILE"
+printf 'Roaming: source address is outside AEAD AAD; challenge delivery is restricted to the honest destination. Timing and amplification are not modelled.\n\n' >> "$RESULT_FILE"
 printf '| Model | Reachability | Security | Verdict |\n' > "$table_tmp"
 printf '|---|---:|---:|---|\n' >> "$table_tmp"
 

@@ -141,8 +141,8 @@ cell_nonce(8) | reserved(2)
 `reserved = 0x0000`; reject nonzero values. `version_phase = 0x21`
 identifies InitConfirmA handshake shards only, with generation zero,
 direction `0x01`, key `K_hs_a2b`, and `context_32 = H_init2`.
-`version_phase = 0x22` identifies ACTIVE C0_STREAM, IR_FEC_SHARD and
-CHAFF cells, with `K_cell(sender_id, receiver_id, generation)` and
+`version_phase = 0x22` identifies ACTIVE C0_STREAM, IR_FEC_SHARD,
+CHAFF and PATH cells, with `K_cell(sender_id, receiver_id, generation)` and
 `context_32 = H0`. Reject other phase/type combinations. Format A uses
 `0x20` as above.
 
@@ -257,6 +257,25 @@ index or flags. In `0x21` InitConfirmA cells, all piggyback fields are zero.
 `inner_type = 0x03` is CHAFF with 543 zero bytes; reject nonzero padding and
 use CHAFF only in `0x22`.
 
+`inner_type = 0x04` is PATH_CHALLENGE and `0x05` is PATH_RESPONSE, both
+only in `0x22`. Their plaintext is `inner_type(1) | length(1)=8 |
+token(8) | zero_pad(534)`; reject other lengths and nonzero padding.
+They use the non-C0 nonce replay window and do not advance the C0 chain.
+
+An authenticated, non-replayed cell from a new address may deliver its
+payload immediately when roaming is enabled, but does not change the
+validated peer address. One candidate has a fresh OS-random 8-byte token
+and expires after 5000 ms; replacing a different candidate is limited to
+once per 250 ms. Each accepted candidate cell grants three outgoing-cell
+credits, capped at 12. Both PATH_CHALLENGE and PATH_RESPONSE consume the
+same credit for an unvalidated candidate: response credit is reserved when
+queued, including if the candidate is later replaced or expires. Responses
+to challenges are additionally limited to one per received challenge. Probes use a
+clamped 150..1000 ms RTO and do not block normal traffic to the validated
+address. Only a response with the matching token from the candidate changes
+that address. This validates return reachability, not an IP identity, and
+does not protect against an on-path relay.
+
 ## 4. Incremental FEC (IR-RS)
 
 Use GF(2^8) with polynomial `0x11D`. For every message, fix `k` in
@@ -306,7 +325,9 @@ allow at most two retransmission cycles. The message delivery deadline is
 10,000 ms; on expiry, terminate delivery and report `PQFOLD_STATUS_TIMEOUT`.
 Retransmission cycles and the deadline are not reset by duplicate feedback.
 
-`pqfold_tx_cell()` selects nonempty queues in this priority order:
+`pqfold_tx_cell_to()` first sends eligible PATH_RESPONSE and PATH_CHALLENGE
+cells to their indicated destinations. The ordinary scheduler then selects
+nonempty queues in this priority order:
 
 1. urgent C0 ACK/NACK;
 2. FastContrib shards (`stream_type = 0x11`);
@@ -314,6 +335,10 @@ Retransmission cycles and the deadline are not reset by duplicate feedback.
 4. DeepOffer and DeepCT shards (`0x12` and `0x13`), with at most two Deep
    cells consecutively while another queue is nonempty;
 5. CHAFF, only when enabled.
+
+When roaming is enabled, callers must use `pqfold_tx_cell_to()` rather than
+the destination-less `pqfold_tx_cell()`. A too-small destination buffer
+reports the required length without consuming a cell or protocol state.
 
 Strict priority does not guarantee service to a lower-priority queue under
 continuous higher-priority load. Interleaving limits consecutive Deep cells;

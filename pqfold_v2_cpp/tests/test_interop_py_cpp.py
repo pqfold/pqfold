@@ -22,6 +22,7 @@ CPP_ID = b"C"
 FAST = 1
 STRICT = 2
 NLM = 8
+ROAM = 16
 FORK_LOCKED = 7
 REJECTED = 2
 BUFFERED = 6
@@ -69,8 +70,16 @@ class Driver:
             raise AssertionError("wrong cell size")
         return cell
 
-    def rx(self, cell, now):
-        response = self.call(f"RX {cell.hex()} {PY_ADDR.hex()} {now}")
+    def tx_to(self, now):
+        response = self.call(f"TX_TO {now}")
+        if response == ["NO_DATA"]:
+            return None
+        if len(response) != 3 or response[0] != "CELL":
+            raise AssertionError(("TX_TO", response))
+        return bytes.fromhex(response[1]), bytes.fromhex(response[2])
+
+    def rx(self, cell, now, addr=PY_ADDR):
+        response = self.call(f"RX {cell.hex()} {addr.hex()} {now}")
         if len(response) != 2 or response[0] != "STATUS":
             raise AssertionError(("RX", response))
         return int(response[1])
@@ -101,7 +110,7 @@ class Driver:
 
 class Link:
     def __init__(self, backend, python_initiator, mode, *, driver, loss=0.0, seed=12345,
-                 python_nlm=False, cpp_nlm=False, cpp_fold=0, cpp_deep=4):
+                 python_nlm=False, cpp_nlm=False, cpp_fold=0, cpp_deep=4, roaming=False):
         self.driver = driver
         self.now = 60000
         self.rng = random.Random(seed)
@@ -120,6 +129,8 @@ class Link:
         self.selected = []
         cpp_role = 2 if python_initiator else 1
         flags = (FAST if mode == "FAST_START_1RTT" else STRICT) | (NLM if cpp_nlm else 0)
+        if roaming:
+            flags |= ROAM
         response = self.driver.call(f"CREATE {cpp_role} {flags:x} {CPP_ID.hex()} {cpp_deep} 16 {cpp_fold}")
         if len(response) != 3 or response[0] != "OK":
             raise AssertionError(("CREATE", response))
@@ -130,7 +141,8 @@ class Link:
         self.driver.ok(f"TRUST {PY_ID.hex()} {primitives.ed25519_public(seed_bytes).hex()} {py_pk.hex()}")
         role = "initiator" if python_initiator else "responder"
         self.py = PQFoldNode(NodeConfig(identity, role, mode, bytes([17]) * 32,
-                                        enable_nlm512=python_nlm), backend)
+                                        enable_nlm512=python_nlm, allow_roaming=roaming), backend)
+        self.roaming = roaming
         self.python_initiator = python_initiator
         receive_offer = self.py.deep.receive_offer
         receive_ct = self.py.deep.receive_ct
@@ -197,7 +209,11 @@ class Link:
         cell = self.py.tx_cell(self.now)
         if cell is not None:
             self.enqueue("cpp", cell)
-        cell = self.driver.tx(self.now)
+        if self.roaming:
+            outgoing = self.driver.tx_to(self.now)
+            cell = None if outgoing is None else outgoing[0]
+        else:
+            cell = self.driver.tx(self.now)
         if cell is not None:
             self.enqueue("python", cell)
         self.deliver()
@@ -255,6 +271,90 @@ class Interoperability(unittest.TestCase):
         driver = Driver()
         self.addCleanup(driver.close)
         return Link(self.backend, *args, driver=driver, **kwargs)
+
+    def test_path_roaming_python_cpp(self):
+        link = self.make_link(True, "STRICT_WAIT_ACK", roaming=True)
+        link.handshake()
+        for _ in range(40):
+            link.step()
+        new_addr = b"python-new"
+        link.py.send(b"roaming payload", link.now)
+        for _ in range(1000):
+            outgoing = link.py.tx_cell_with_dst(link.now)
+            if outgoing is not None:
+                status = link.driver.rx(outgoing[0], link.now, new_addr)
+                self.assertNotEqual(status, FORK_LOCKED)
+                if link.driver.recv() == b"roaming payload":
+                    break
+            link.now += 1
+        else:
+            self.fail("roaming payload not delivered")
+        challenge_seen = response_sent = False
+        for _ in range(3000):
+            outgoing = link.driver.tx_to(link.now)
+            if outgoing is not None:
+                cell, dst = outgoing
+                self.assertIn(dst, (PY_ADDR, new_addr))
+                if dst == new_addr:
+                    decoded = framing.open_cell(link.py.epoch.rx_key, cell, link.py.h0, CPP_ID, PY_ID)
+                    if decoded["kind"] == 4:
+                        challenge_seen = True
+                    if (response_sent and decoded["kind"] == 1 and
+                            decoded["app_payload"] == b"validated"):
+                        return
+                    self.assertNotEqual(link.py.rx_cell(cell, CPP_ADDR, link.now), "REJECTED")
+            outgoing = link.py.tx_cell_with_dst(link.now)
+            if outgoing is not None:
+                self.assertEqual(outgoing[1], CPP_ADDR)
+                decoded = framing.open_cell(link.py.epoch.tx_key, outgoing[0], link.py.h0, PY_ID, CPP_ID)
+                self.assertNotEqual(link.driver.rx(outgoing[0], link.now, new_addr), FORK_LOCKED)
+                if challenge_seen and decoded["kind"] == 5 and not response_sent:
+                    response_sent = True
+                    link.driver.send(b"validated", link.now)
+            link.now += 1
+        self.fail("validated data did not use the new path")
+
+    def test_path_roaming_cpp_python(self):
+        link = self.make_link(False, "STRICT_WAIT_ACK", roaming=True)
+        link.handshake()
+        for _ in range(40):
+            link.step()
+        new_addr = b"cpp-new"
+        link.driver.send(b"roaming payload", link.now)
+        for _ in range(1000):
+            outgoing = link.driver.tx_to(link.now)
+            if outgoing is not None:
+                self.assertNotEqual(link.py.rx_cell(outgoing[0], new_addr, link.now), "FORK_LOCKED")
+                if link.py.recv() == b"roaming payload":
+                    break
+            link.now += 1
+        else:
+            self.fail("roaming payload not delivered")
+        self.assertEqual(link.py.peer_addr, CPP_ADDR)
+        for _ in range(3000):
+            outgoing = link.py.tx_cell_with_dst(link.now)
+            if outgoing is not None:
+                cell, dst = outgoing
+                self.assertIn(dst, (CPP_ADDR, new_addr))
+                if dst == new_addr:
+                    self.assertNotEqual(link.driver.rx(cell, link.now, PY_ADDR), FORK_LOCKED)
+            outgoing = link.driver.tx_to(link.now)
+            if outgoing is not None:
+                self.assertNotEqual(link.py.rx_cell(outgoing[0], new_addr, link.now), "FORK_LOCKED")
+            if link.py.peer_addr == new_addr:
+                link.py.send(b"validated", link.now)
+                for _ in range(1000):
+                    outgoing = link.py.tx_cell_with_dst(link.now)
+                    if outgoing is not None:
+                        cell, dst = outgoing
+                        self.assertEqual(dst, new_addr)
+                        decoded = framing.open_cell(link.py.epoch.tx_key, cell, link.py.h0, PY_ID, CPP_ID)
+                        if decoded["kind"] == 1 and decoded["app_payload"] == b"validated":
+                            return
+                    link.now += 1
+                self.fail("validated data did not use the new path")
+            link.now += 1
+        self.fail("C++ to Python path validation failed")
 
     def test_legacy_suite_rejected(self):
         hinit = handshake._hinit

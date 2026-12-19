@@ -51,6 +51,8 @@ public:
     bool hs_a_cached() const;
     double p_hat() const;
     bool has_outbound_or_retry() const;
+    bool has_retry() const;
+    void discard_retry();
     bool responder_active() const;
     std::uint64_t responder_started_ms() const;
     void abort_responder();

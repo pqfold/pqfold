@@ -124,6 +124,12 @@ int main(void) {
             if (status == PQFOLD_OK) { printf("CELL "); hex(first, PQFOLD_CELL_SIZE); putchar('\n'); }
             else if (status == PQFOLD_STATUS_NO_DATA) puts("NO_DATA");
             else reply(status);
+        } else if (strcmp(tokens[0], "TX_TO") == 0 && count == 2 && number(tokens[1], 10, &v1)) {
+            status = pqfold_tx_cell_to(ctx, first, second, sizeof(second), &n2, v1);
+            if (status == PQFOLD_OK) {
+                printf("CELL "); hex(first, PQFOLD_CELL_SIZE); putchar(' '); hex(second, n2); putchar('\n');
+            } else if (status == PQFOLD_STATUS_NO_DATA) puts("NO_DATA");
+            else reply(status);
         } else if (strcmp(tokens[0], "INFO") == 0 && count == 1) {
             pqfold_info info;
             status = pqfold_get_info(ctx, &info);

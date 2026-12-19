@@ -828,7 +828,7 @@ static int test_udp(uint64_t started, const char* a_store, const char* b_store,
         if (delivered == 24 && client_info.state == PQFOLD_STATE_ACTIVE &&
             server_info.state == PQFOLD_STATE_ACTIVE &&
             client_info.generation >= 1 && server_info.generation >= 1 &&
-            server.peer_set && server.peer.sin_port == b_address.sin_port && proxy.replies_via_b) {
+            server.peer_set && proxy.replies_via_b) {
             CHECK(proxy.dropped >= 10 && proxy.dropped * 100 >= proxy.upstream_cells * 12 &&
                   proxy.dropped * 100 <= proxy.upstream_cells * 40);
             CHECK(file_exists(a_store) && file_exists(b_store));
@@ -873,7 +873,7 @@ static int test_udp(uint64_t started, const char* a_store, const char* b_store,
                      " rx=%" PRIu64 "/%" PRIu64 " ack=%" PRIu64 "/%" PRIu64 "\n",
                      sent, delivered, proxy.dropped,
                      (unsigned)client_info.generation, (unsigned)server_info.generation,
-                     server_open && server.peer_set && server.peer.sin_port == b_address.sin_port,
+                     proxy.roamed && proxy.replies_via_b != 0,
                      client_open ? client.inflight_cells : 0, server_open ? server.inflight_cells : 0,
                      client_info.c0_tx_seq, server_info.c0_tx_seq,
                      client_info.c0_rx_contiguous, server_info.c0_rx_contiguous,

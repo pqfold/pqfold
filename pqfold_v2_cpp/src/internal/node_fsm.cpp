@@ -1,5 +1,7 @@
 #include "node_fsm.hpp"
 #include "common.hpp"
+#include "hash_internal/sha256.hpp"
+#include "os_rng.hpp"
 #include "wire_util.hpp"
 
 #include <algorithm>
@@ -9,6 +11,10 @@ namespace pqfold_v2 {
 namespace {
 constexpr std::size_t kMaxInboundFec = 16;
 constexpr std::size_t kMaxDrains = 3;
+constexpr std::uint64_t kPathDeadlineMs = 5000;
+constexpr std::uint64_t kPathReplacementMs = 250;
+constexpr unsigned kPathCreditMax = 12;
+constexpr std::size_t kMaxPathResponses = 4;
 struct SliceWipe {
     std::uint8_t* ptr;
     std::size_t len = 0;
@@ -64,6 +70,7 @@ NodeFsm::~NodeFsm() { clear_secrets(); }
 void NodeFsm::clear_secrets() {
     init_.reset(); deep_.reset(); epoch_.reset(); drains_.clear(); identity_.reset();
     inbound_.clear(); feedback_.clear(); early_.clear();
+    pending_roam_.reset(); path_responses_.clear(); init_retry_addr_.clear();
     last_tx_ms_.reset();
     for (auto& byte : delivered_) byte = 0;
     delivered_.clear();
@@ -91,6 +98,8 @@ std::unique_ptr<NodeFsm> NodeFsm::clone_for_test() const {
     result->inbound_ = inbound_; result->feedback_ = feedback_;
     result->early_ = early_; result->delivered_ = delivered_;
     result->peer_addr_ = peer_addr_; result->h0_ = h0_; result->hinit_ = hinit_;
+    result->init_retry_addr_ = init_retry_addr_;
+    result->pending_roam_ = pending_roam_; result->path_responses_ = path_responses_;
     result->x_sk_ = x_sk_; result->m_sk_ = m_sk_; result->peer_x_ = peer_x_; result->peer_m_ = peer_m_;
     result->nlm_state_ = nlm_state_; result->ready_time_ = ready_time_; result->own_deep_ = own_deep_;
     result->next_msg_id_ = next_msg_id_; result->app_sent_ = app_sent_;
@@ -173,6 +182,7 @@ void NodeFsm::acknowledge(EpochState& epoch, std::uint64_t ack, std::uint64_t no
     if (epoch.acknowledge(ack, now)) schedule_ack(epoch, now);
 }
 void NodeFsm::expire(std::uint64_t now) {
+    if (pending_roam_ && now >= pending_roam_->deadline) pending_roam_.reset();
     if (init_timed_out_) throw FecTimeout("INIT confirmation deadline exceeded");
     if (state_ == NodeState::init && init_ && init_->responder_active()) {
         const auto started = init_->responder_started_ms();
@@ -545,7 +555,12 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
             expire(now);
         }
         if (cell[0] == 0x20) {
+            if (state_ == NodeState::active && !equal(addr, peer_addr_)) return RxStatus::rejected;
             const auto status = init_->receive_open(cell, addr, now);
+            if (config_.role == Role::responder && status == InitStatus::retry)
+                init_retry_addr_.assign(addr.begin(), addr.end());
+            if (config_.role == Role::responder && init_->is_validated_addr(addr))
+                peer_addr_.assign(addr.begin(), addr.end());
             if (status == InitStatus::provisional) prepare(addr, now);
             return init_status(status);
         }
@@ -565,6 +580,7 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
             if (status == InitStatus::fork_locked) return lock();
             if (status == InitStatus::ready) {
                 prepare(addr, now); state_ = NodeState::active; epoch_->urgent = true;
+                init_->discard_retry(); init_retry_addr_.clear();
                 bool rejected = false;
                 while (!early_.empty()) {
                     auto buffered = early_.front(); early_.pop_front();
@@ -637,9 +653,45 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
             commit(now); target = epoch_.get();
         }
         if (!target) return RxStatus::rejected;
+        auto path = open_cell(target->rx_key, cell, h0_, identity_->peer_id, identity_->node_id);
+        pqfold_v2::detail::WipeGuard path_guard(path.raw);
         const auto status = receive_active(*target, cell, now);
-        if (roaming && status == RxStatus::new_accept)
-            peer_addr_.assign(addr.begin(), addr.end());
+        if (status == RxStatus::new_accept && state_ == NodeState::active) {
+            if (roaming && path.kind == 5 && pending_roam_ &&
+                now < pending_roam_->deadline && equal(addr, pending_roam_->addr) &&
+                constant_time_equal(path.path_token(), pending_roam_->token)) {
+                peer_addr_ = pending_roam_->addr;
+                pending_roam_.reset();
+            } else if (roaming) {
+                if (!pending_roam_ || (!equal(addr, pending_roam_->addr) &&
+                    now - pending_roam_->started >= kPathReplacementMs)) {
+                    if (now > std::numeric_limits<std::uint64_t>::max() - kPathDeadlineMs)
+                        throw std::overflow_error("path deadline overflow");
+                    PendingRoam candidate;
+                    candidate.addr.assign(addr.begin(), addr.end());
+                    os_random(candidate.token);
+                    candidate.started = now; candidate.deadline = now + kPathDeadlineMs;
+                    candidate.credit = 3;
+                    pending_roam_ = std::move(candidate);
+                } else if (equal(addr, pending_roam_->addr)) {
+                    pending_roam_->credit = std::min(kPathCreditMax, pending_roam_->credit + 3);
+                }
+            }
+            if (path.kind == 4 && path_responses_.size() < kMaxPathResponses) {
+                const auto token = path.path_token();
+                const auto duplicate = std::any_of(path_responses_.begin(), path_responses_.end(),
+                    [&](const auto& entry) { return equal(addr, entry.addr) &&
+                        constant_time_equal(token, entry.token); });
+                if (!duplicate) {
+                    PathResponse response;
+                    response.addr.assign(addr.begin(), addr.end());
+                    std::copy(token.begin(), token.end(), response.token.begin());
+                    path_responses_.push_back(std::move(response));
+                    if (pending_roam_ && equal(addr, pending_roam_->addr))
+                        --pending_roam_->credit;
+                }
+            }
+        }
         return status;
     } catch (const std::invalid_argument&) {
         if (cell[0] == 0x21 && !epoch_ && init_->last_attempts() >= 8) early_.clear();
@@ -648,7 +700,24 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
         return RxStatus::rejected;
     }
 }
+Bytes NodeFsm::tx_destination(std::uint64_t now) const {
+    now = std::max(now, last_now_ms_);
+    if (state_ == NodeState::active && !path_responses_.empty())
+        return path_responses_.front().addr;
+    if (state_ == NodeState::active && pending_roam_ && now < pending_roam_->deadline &&
+        pending_roam_->credit && (pending_roam_->probe_pending ||
+        now - pending_roam_->last_probe >= std::clamp(epoch_->rto_ms, std::uint64_t{150}, std::uint64_t{1000})))
+        return pending_roam_->addr;
+    if (state_ == NodeState::init && init_ && init_->has_retry())
+        return init_retry_addr_;
+    return peer_addr_;
+}
 std::optional<Cell576> NodeFsm::tx_cell(std::uint64_t now) {
+    auto output = tx_cell_with_dst(now);
+    if (!output) return {};
+    return output->cell;
+}
+std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
     if (state_ == NodeState::fork_locked) throw std::runtime_error("session is fork locked");
     now = clock_now(now);
     expire(now);
@@ -661,10 +730,37 @@ std::optional<Cell576> NodeFsm::tx_cell(std::uint64_t now) {
         if (now < *last_tx_ms_) throw std::invalid_argument("invalid time");
         if (now - *last_tx_ms_ < config_.pacing_ms) return {};
     }
-    auto emit = [&](Cell576 cell) -> std::optional<Cell576> {
+    auto emit_to = [&](Cell576 cell, Bytes destination) -> std::optional<OutgoingCell> {
         if (state_ == NodeState::active) last_tx_ms_ = now;
-        return cell;
+        return OutgoingCell{std::move(cell), PqBuffer(destination.begin(), destination.end())};
     };
+    auto emit = [&](Cell576 cell) { return emit_to(std::move(cell), peer_addr_); };
+    if (state_ == NodeState::active && !path_responses_.empty()) {
+        const auto& response = path_responses_.front();
+        auto payload = pack_path(5, response.token);
+        pqfold_v2::detail::WipeGuard payload_guard(payload);
+        auto cell = seal_cell(epoch_->tx_key, 0x22, epoch_->direction, epoch_->generation,
+                              epoch_->next_nonce(), h0_, identity_->node_id, identity_->peer_id, payload);
+        auto result = emit_to(std::move(cell), response.addr);
+        path_responses_.pop_front();
+        return result;
+    }
+    if (state_ == NodeState::active && pending_roam_ && pending_roam_->credit &&
+        (pending_roam_->probe_pending ||
+         now - pending_roam_->last_probe >= std::clamp(epoch_->rto_ms, std::uint64_t{150}, std::uint64_t{1000}))) {
+        auto payload = pack_path(4, pending_roam_->token);
+        pqfold_v2::detail::WipeGuard payload_guard(payload);
+        auto cell = seal_cell(epoch_->tx_key, 0x22, epoch_->direction, epoch_->generation,
+                              epoch_->next_nonce(), h0_, identity_->node_id, identity_->peer_id, payload);
+        auto result = emit_to(std::move(cell), pending_roam_->addr);
+        --pending_roam_->credit;
+        pending_roam_->last_probe = now; pending_roam_->probe_pending = false;
+        return result;
+    }
+    if (state_ == NodeState::init && init_->has_retry()) {
+        if (auto cell = init_->poll(now, nullptr, nullptr))
+            return emit_to(std::move(*cell), init_retry_addr_);
+    }
     std::optional<std::uint32_t> blocking_gen;
     for (const auto& [g, value] : drains_) {
         if (value->has_unacked_app()) {

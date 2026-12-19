@@ -96,7 +96,7 @@ else()
     # AES-NI/PCLMUL intrinsics use per-function target attributes in aead_siv.cpp.
 endif()
 set(PQFOLD_EXPORTS pqfold_create pqfold_destroy pqfold_get_identity pqfold_trust_peer
-    pqfold_connect pqfold_send pqfold_recv pqfold_rx_cell pqfold_tx_cell pqfold_get_info
+    pqfold_connect pqfold_send pqfold_recv pqfold_rx_cell pqfold_tx_cell pqfold_tx_cell_to pqfold_get_info
     pqfold_export_identity pqfold_import_identity)
 if(APPLE)
     foreach(symbol IN LISTS PQFOLD_EXPORTS)

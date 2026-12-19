@@ -303,9 +303,30 @@ pqfold_status_t pqfold_tx_cell(pqfold_ctx* ctx, std::uint8_t* cell, std::uint64_
     return guard_mutation(ctx, [&]() -> pqfold_status_t {
         if (!cell) return PQFOLD_STATUS_INVALID_ARG;
         if (auto status = ready(ctx); status != PQFOLD_OK) return status;
+        if (ctx->config.allow_roaming) return PQFOLD_STATUS_INVALID_ARG;
         const auto output = ctx->node->tx_cell(now);
         if (!output) return PQFOLD_STATUS_NO_DATA;
         std::copy(output->begin(), output->end(), cell);
+        return PQFOLD_OK;
+    });
+}
+pqfold_status_t pqfold_tx_cell_to(pqfold_ctx* ctx, std::uint8_t* cell, std::uint8_t* dst,
+                                  std::size_t cap, std::size_t* len, std::uint64_t now) {
+    if (cell) std::fill_n(cell, PQFOLD_CELL_SIZE, std::uint8_t{0});
+    if (len) *len = 0;
+    return guard_mutation(ctx, [&]() -> pqfold_status_t {
+        if (!cell || !len) return PQFOLD_STATUS_INVALID_ARG;
+        if (auto status = ready(ctx); status != PQFOLD_OK) return status;
+        const auto destination = ctx->node->tx_destination(now);
+        if (destination.empty()) return PQFOLD_STATUS_NO_DATA;
+        *len = destination.size();
+        if (!dst || cap < destination.size()) return PQFOLD_STATUS_BUFFER_TOO_SMALL;
+        const auto output = ctx->node->tx_cell_with_dst(now);
+        if (!output) { *len = 0; return PQFOLD_STATUS_NO_DATA; }
+        if (output->destination.size() != *len)
+            throw std::logic_error("transmit destination changed during scheduling");
+        std::copy(output->cell.begin(), output->cell.end(), cell);
+        std::copy(output->destination.begin(), output->destination.end(), dst);
         return PQFOLD_OK;
     });
 }

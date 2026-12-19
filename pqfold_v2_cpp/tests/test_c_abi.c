@@ -20,7 +20,7 @@ static int shared_exports(void) {
     static const char* names[] = {
         "pqfold_connect", "pqfold_create", "pqfold_destroy", "pqfold_export_identity",
         "pqfold_get_identity", "pqfold_get_info", "pqfold_import_identity", "pqfold_recv",
-        "pqfold_rx_cell", "pqfold_send", "pqfold_trust_peer", "pqfold_tx_cell"
+        "pqfold_rx_cell", "pqfold_send", "pqfold_trust_peer", "pqfold_tx_cell", "pqfold_tx_cell_to"
     };
     size_t i;
 #ifdef _WIN32
@@ -68,13 +68,19 @@ static int failed_entropy(void* raw, uint8_t* output, size_t* length) {
     (void)raw; (void)output; (void)length;
     return 0;
 }
+static pqfold_status_t routed_tx(pqfold_ctx* ctx, uint8_t cell[PQFOLD_CELL_SIZE], uint64_t now) {
+    uint8_t destination[256];
+    size_t length;
+    return pqfold_tx_cell_to(ctx, cell, destination, sizeof(destination), &length, now);
+}
 
 static int transfer(pqfold_ctx* from, pqfold_ctx* to, const uint8_t* addr, size_t addr_len, uint64_t now) {
     uint8_t cell[PQFOLD_CELL_SIZE];
+    uint8_t destination[256];
     pqfold_status_t status;
-    size_t i;
+    size_t i, destination_len;
     memset(cell, 0xa5, sizeof(cell));
-    status = pqfold_tx_cell(from, cell, now);
+    status = pqfold_tx_cell_to(from, cell, destination, sizeof(destination), &destination_len, now);
     if (status == PQFOLD_STATUS_NO_DATA) {
         for (i = 0; i < sizeof(cell); ++i) CHECK(cell[i] == 0);
         return 0;
@@ -293,7 +299,7 @@ static int roaming_pacing(void) {
     pqfold_config ac = {0}, bc = {0};
     pqfold_info ai, bi;
     pqfold_status_t status;
-    uint64_t now = 70000, last_tx = 0;
+    uint64_t now = 70000, last_tx = 0, last_nonce = 0;
     size_t i, received, n;
     unsigned emissions = 0;
     ac.struct_size = (uint32_t)sizeof(ac); bc.struct_size = (uint32_t)sizeof(bc);
@@ -316,9 +322,11 @@ static int roaming_pacing(void) {
     CHECK(ai.state == PQFOLD_STATE_ACTIVE && bi.state == PQFOLD_STATE_ACTIVE);
 
     for (i = 0; i < 50; ++i, ++now) {
-        status = pqfold_tx_cell(a, cell, now);
+        status = routed_tx(a, cell, now);
         if (status == PQFOLD_OK) {
             if (emissions) CHECK(now - last_tx == 5);
+            last_nonce = 0;
+            for (n = 6; n < 14; ++n) last_nonce = (last_nonce << 8) | cell[n];
             last_tx = now; ++emissions;
             status = pqfold_rx_cell(b, cell, addr_a, sizeof(addr_a) - 1, now);
             CHECK(status == PQFOLD_OK);
@@ -329,7 +337,7 @@ static int roaming_pacing(void) {
     CHECK(pqfold_send(b, message, sizeof(message) - 1, now) == PQFOLD_OK);
     status = PQFOLD_STATUS_NO_DATA;
     for (i = 0; i < 100 && status != PQFOLD_OK; ++i, ++now) {
-        status = pqfold_tx_cell(b, cell, now);
+        status = routed_tx(b, cell, now);
         if (status == PQFOLD_OK) {
             memcpy(saved, cell, sizeof(saved));
             status = pqfold_rx_cell(a, cell, addr_b2, sizeof(addr_b2) - 1, now);
@@ -342,9 +350,48 @@ static int roaming_pacing(void) {
     memcpy(cell, saved, sizeof(cell)); cell[sizeof(cell) - 1] ^= 1;
     CHECK(pqfold_rx_cell(a, cell, evil, sizeof(evil) - 1, now + 1) == PQFOLD_STATUS_REJECTED);
     ++now;
+    {
+        uint8_t destination[256];
+        size_t destination_len = 0;
+        int challenge_sent = 0, response_received = 0;
+        unsigned probes = 0;
+        pqfold_info before, after;
+        CHECK(pqfold_get_info(a, &before) == PQFOLD_OK);
+        CHECK(pqfold_tx_cell(a, cell, now) == PQFOLD_STATUS_INVALID_ARG);
+        CHECK(pqfold_tx_cell_to(a, cell, NULL, 0, &destination_len, now) ==
+              PQFOLD_STATUS_BUFFER_TOO_SMALL && destination_len == sizeof(addr_b2) - 1);
+        CHECK(pqfold_tx_cell_to(a, cell, destination, destination_len - 1, &destination_len, now) ==
+              PQFOLD_STATUS_BUFFER_TOO_SMALL && destination_len == sizeof(addr_b2) - 1);
+        CHECK(pqfold_get_info(a, &after) == PQFOLD_OK && before.c0_tx_seq == after.c0_tx_seq);
+        for (i = 0; i < 4000 && !response_received; ++i, ++now) {
+            status = pqfold_tx_cell_to(a, cell, destination, sizeof(destination), &destination_len, now);
+            if (status == PQFOLD_OK) {
+                if (destination_len == sizeof(addr_b2) - 1 &&
+                    memcmp(destination, addr_b2, destination_len) == 0) {
+                    if (probes == 0) {
+                        uint64_t nonce = 0;
+                        for (n = 6; n < 14; ++n) nonce = (nonce << 8) | cell[n];
+                        CHECK(nonce == last_nonce + 1);
+                    }
+                    ++probes;
+                    if (probes < 3) continue;
+                    challenge_sent = 1;
+                }
+                CHECK(pqfold_rx_cell(b, cell, addr_a, sizeof(addr_a) - 1, now) == PQFOLD_OK);
+            } else CHECK(status == PQFOLD_STATUS_NO_DATA);
+            status = pqfold_tx_cell_to(b, cell, destination, sizeof(destination), &destination_len, now);
+            if (status == PQFOLD_OK) {
+                status = pqfold_rx_cell(a, cell, addr_b2, sizeof(addr_b2) - 1, now);
+                CHECK(status == PQFOLD_OK || status == PQFOLD_STATUS_DUPLICATE ||
+                      status == PQFOLD_STATUS_REPLAY || status == PQFOLD_STATUS_TOO_OLD);
+                if (challenge_sent && status == PQFOLD_OK) response_received = 1;
+            } else CHECK(status == PQFOLD_STATUS_NO_DATA);
+        }
+        CHECK(probes == 3 && challenge_sent && response_received);
+    }
     status = PQFOLD_STATUS_NO_DATA;
     for (i = 0; i < 20 && status != PQFOLD_OK; ++i, ++now) {
-        status = pqfold_tx_cell(b, cell, now);
+        status = routed_tx(b, cell, now);
         if (status == PQFOLD_OK)
             status = pqfold_rx_cell(a, cell, addr_b2, sizeof(addr_b2) - 1, now);
         else CHECK(status == PQFOLD_STATUS_NO_DATA);
@@ -354,7 +401,7 @@ static int roaming_pacing(void) {
     CHECK(pqfold_send(a, message, sizeof(message) - 1, now) == PQFOLD_OK);
     received = 0;
     for (i = 0; i < 200 && received < sizeof(message) - 1; ++i, ++now) {
-        status = pqfold_tx_cell(a, cell, now);
+        status = routed_tx(a, cell, now);
         if (status == PQFOLD_OK)
             CHECK(pqfold_rx_cell(b, cell, addr_a, sizeof(addr_a) - 1, now) == PQFOLD_OK);
         else CHECK(status == PQFOLD_STATUS_NO_DATA);

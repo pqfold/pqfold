@@ -2,6 +2,8 @@
 from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass
+import hmac
+import os
 from typing import Callable, Optional
 
 from cryptography.exceptions import InvalidTag
@@ -29,6 +31,7 @@ class NodeConfig:
     monotonic_cb: Optional[Callable[[int, int], bool]] = None
     extra_entropy_cb: Optional[Callable[[], bytes]] = None
     ewma_alpha: float = 0.25
+    allow_roaming: bool = False
 
     def __post_init__(self):
         if self.role not in ("initiator", "responder"):
@@ -39,7 +42,8 @@ class NodeConfig:
             raise ValueError("invalid mode")
         if not isinstance(self.cookie_key, bytes) or len(self.cookie_key) != 32:
             raise ValueError("cookie key must be 32 bytes")
-        if not isinstance(self.chaff_enable, bool) or not isinstance(self.enable_nlm512, bool):
+        if (not isinstance(self.chaff_enable, bool) or not isinstance(self.enable_nlm512, bool)
+                or not isinstance(self.allow_roaming, bool)):
             raise TypeError("profile switches must be boolean")
         if self.monotonic_cb is not None and not callable(self.monotonic_cb):
             raise ValueError("invalid monotonic callback")
@@ -71,6 +75,10 @@ class PQFoldNode:
         self.delivered = bytearray()
         self.next_msg_id = 3
         self.peer_addr = None
+        self.init_retry_addr = None
+        self.pending_roam = None
+        self.path_responses = deque()
+        self.last_now_ms = 0
 
     def connect(self, addr, now_ms):
         if self.state != "INIT":
@@ -102,6 +110,10 @@ class PQFoldNode:
     def _expire(self, now_ms):
         if not isinstance(now_ms, int) or now_ms < 0:
             raise ValueError("invalid time")
+        now_ms = max(now_ms, self.last_now_ms)
+        self.last_now_ms = now_ms
+        if self.pending_roam is not None and now_ms >= self.pending_roam["deadline"]:
+            self.pending_roam = None
         if (self.state == "INIT" and self.init is not None and
                 self.init.b_state is not None and self.init.started is not None and
                 now_ms - self.init.started >= DEADLINE_MS):
@@ -142,6 +154,8 @@ class PQFoldNode:
         self._peer_seen_next_gen.clear()
         self.early.clear()
         self.delivered.clear()
+        self.pending_roam = None
+        self.path_responses.clear()
         self.h0 = self.hinit = self.x_sk = self.m_sk = self.peer_x = self.peer_m = None
         self.nlm_state = None
         return FORK_LOCKED
@@ -252,7 +266,7 @@ class PQFoldNode:
             self._commit(now_ms)
 
     def _control(self, epoch, inner, now_ms):
-        if epoch.acknowledge(inner["peer_rx_ack"]):
+        if epoch.acknowledge(inner["peer_rx_ack"], now_ms):
             epoch.urgent = True
         if epoch.generation in self._app_unacked:
             self._app_unacked[epoch.generation].intersection_update(epoch.unacked)
@@ -289,7 +303,7 @@ class PQFoldNode:
                for other_stream, other_id in epoch.fec.inbound):
             raise ValueError("conflicting FEC message ID")
         ack = inner["piggyback_ack"]
-        epoch.acknowledge(int.from_bytes(ack[:8], "big"))
+        epoch.acknowledge(int.from_bytes(ack[:8], "big"), now_ms)
         if epoch.generation in self._app_unacked:
             self._app_unacked[epoch.generation].intersection_update(epoch.unacked)
         epoch.feedback(int.from_bytes(ack[8:12], "big"), ack[12], now_ms,
@@ -377,13 +391,20 @@ class PQFoldNode:
         if self.state == FORK_LOCKED:
             return FORK_LOCKED
         self._expire(now_ms)
+        now_ms = self.last_now_ms
         if not isinstance(cell, bytes) or len(cell) != 576:
             raise ValueError("cell must be 576 bytes")
         if not isinstance(addr, bytes) or not addr:
             raise ValueError("invalid source address")
         try:
             if cell[0] == 0x20:
+                if self.state == "ACTIVE" and addr != self.peer_addr:
+                    return "REJECTED"
                 result = self.init.receive_open(cell, addr, now_ms)
+                if self.direction == 2 and result == "RETRY":
+                    self.init_retry_addr = addr
+                if self.direction == 2 and self.init.validated_addr == addr:
+                    self.peer_addr = addr
                 if result == "PROVISIONAL":
                     self._prepare(now_ms)
                 return result
@@ -410,6 +431,8 @@ class PQFoldNode:
                 if result == "READY":
                     self._prepare(now_ms)
                     self.state = "ACTIVE"
+                    self.init.retry_cell = None
+                    self.init_retry_addr = None
                     self.epoch.urgent = True
                     rejected = 0
                     while self.early and self.state != FORK_LOCKED:
@@ -436,7 +459,8 @@ class PQFoldNode:
                     self.early.append(cell)
                     return "BUFFERED"
                 return "REJECTED"
-            if addr != self.peer_addr:
+            roaming = addr != self.peer_addr
+            if roaming and not self.config.allow_roaming:
                 return "REJECTED"
             epoch = self.epoch if generation == self.epoch.generation else self.drains.get(generation)
             if epoch is None and generation == self.epoch.generation + 1 and self.epoch.candidate is not None:
@@ -451,7 +475,33 @@ class PQFoldNode:
                 epoch = self.epoch
             if epoch is None:
                 return "REJECTED"
-            return self._receive_active(epoch, cell, now_ms)
+            identity = self.config.identity
+            inner = framing.open_cell(epoch.rx_key, cell, self.h0, identity.peer_id, identity.node_id)
+            result = self._receive_active(epoch, cell, now_ms)
+            if result == NEW_ACCEPT and self.state == "ACTIVE":
+                pending = self.pending_roam
+                if (roaming and inner["kind"] == 5 and pending is not None and
+                        addr == pending["addr"] and
+                        hmac.compare_digest(inner["path_token"], pending["token"])):
+                    self.peer_addr = addr
+                    self.pending_roam = None
+                elif roaming:
+                    if pending is None or (addr != pending["addr"] and
+                                           now_ms - pending["started"] >= 250):
+                        if now_ms > (1 << 64) - 1 - 5000:
+                            raise OverflowError("path deadline overflow")
+                        self.pending_roam = dict(addr=addr, token=os.urandom(8),
+                                                 started=now_ms, deadline=now_ms + 5000,
+                                                 last_probe=0, credit=3, probe_pending=True)
+                    elif addr == pending["addr"]:
+                        pending["credit"] = min(12, pending["credit"] + 3)
+                if inner["kind"] == 4:
+                    response = (addr, inner["path_token"])
+                    if len(self.path_responses) < 4 and response not in self.path_responses:
+                        self.path_responses.append(response)
+                        if self.pending_roam is not None and self.pending_roam["addr"] == addr:
+                            self.pending_roam["credit"] -= 1
+            return result
         except (ValueError, InvalidTag) as exc:
             if (cell[0] == 0x21 and self.epoch is None and
                     str(exc) == "InitConfirmA FEC validation attempts exhausted"):
@@ -459,9 +509,39 @@ class PQFoldNode:
             return "REJECTED"
 
     def tx_cell(self, now_ms):
+        result = self.tx_cell_with_dst(now_ms)
+        return None if result is None else result[0]
+
+    def tx_cell_with_dst(self, now_ms):
         if self.state == FORK_LOCKED:
             raise RuntimeError("session is fork locked")
         self._expire(now_ms)
+        now_ms = self.last_now_ms
+        if self.state == "ACTIVE" and self.path_responses:
+            addr, token = self.path_responses[0]
+            payload = framing.pack_path(5, token)
+            cell = framing.seal_cell(self.epoch.tx_key, 0x22, self.direction,
+                                     self.epoch.generation, self.epoch.next_nonce(), self.h0,
+                                     self.config.identity.node_id, self.config.identity.peer_id, payload)
+            self.path_responses.popleft()
+            return cell, addr
+        pending = self.pending_roam
+        rto = self.epoch.rto_ms if self.epoch is not None else 150
+        if (self.state == "ACTIVE" and pending is not None and pending["credit"] and
+                (pending["probe_pending"] or now_ms - pending["last_probe"] >= max(150, min(rto, 1000)))):
+            payload = framing.pack_path(4, pending["token"])
+            cell = framing.seal_cell(self.epoch.tx_key, 0x22, self.direction,
+                                     self.epoch.generation, self.epoch.next_nonce(), self.h0,
+                                     self.config.identity.node_id, self.config.identity.peer_id, payload)
+            pending["credit"] -= 1
+            pending["last_probe"], pending["probe_pending"] = now_ms, False
+            return cell, pending["addr"]
+        if self.state == "INIT" and self.init.retry_cell is not None:
+            return self.init.poll(now_ms, lambda: 1), self.init_retry_addr
+        cell = self._tx_regular(now_ms)
+        return None if cell is None else (cell, self.peer_addr)
+
+    def _tx_regular(self, now_ms):
         epochs = [self.drains[g] for g in sorted(self.drains)]
         epochs += [self.epoch] if self.epoch is not None else []
         blocking_gen = next((epoch.generation for epoch in epochs
@@ -482,15 +562,11 @@ class PQFoldNode:
             if epoch.urgent and len(epoch.unacked) < 64:
                 _, cell = epoch.make_c0(b"", self.deep, self.config.monotonic_cb)
                 epoch.urgent = False
-                epoch.unacked[epoch.tx_seq][1] = now_ms
-                epoch.highest_sent = epoch.tx_seq
+                epoch.mark_sent(epoch.tx_seq, now_ms)
                 return cell
-            for cell, last, _ in epoch.unacked.values():
+            for seq, (cell, last, _) in epoch.unacked.items():
                 if last is not None and now_ms - last >= NACK_MS:
-                    for entry in epoch.unacked.values():
-                        if entry[0] is cell:
-                            entry[1] = now_ms
-                            break
+                    epoch.mark_sent(seq, now_ms)
                     return cell
         if self.init.outbound is not None or self.init.retry_cell is not None:
             cell = self.init.poll(now_ms, self.epoch.next_nonce if self.epoch else lambda: 1)
@@ -507,8 +583,7 @@ class PQFoldNode:
             while epoch.app:
                 seq = epoch.app.popleft()
                 if seq in epoch.unacked:
-                    epoch.unacked[seq][1] = now_ms
-                    epoch.highest_sent = max(epoch.highest_sent, seq)
+                    epoch.mark_sent(seq, now_ms)
                     return epoch.unacked[seq][0]
         for epoch in epochs:
             cell = epoch.poll_fec(now_ms, (0x12, 0x13))

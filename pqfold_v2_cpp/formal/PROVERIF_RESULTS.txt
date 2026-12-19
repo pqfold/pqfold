@@ -3,7 +3,7 @@ ProVerif: Proverif 2.05. Cryptographic protocol verifier, by Bruno Blanchet, Vin
 Per-model timeout: 60 seconds
 Model: ideal symbolic primitives; encoding lengths and implementation side channels are abstracted.
 02c assumption: identity signatures remain uncompromised; exposed material is RKprev and X25519/ML-KEM ephemeral input.
-Roaming: source address is outside AEAD AAD; claims bind accepted cells/nonces, not the observed address to an endpoint.
+Roaming: source address is outside AEAD AAD; challenge delivery is restricted to the honest destination. Timing and amplification are not modelled.
 
 ===== 01a_init_auth.pv =====
 Linear part:
@@ -3410,7 +3410,7 @@ Query inj-event(InitiatorActive(a,b,h,r)) ==> inj-event(ResponderInitB(a,b,h,r))
 
 --------------------------------------------------------------
 
-MODEL_TIME_SECONDS: 1
+MODEL_TIME_SECONDS: 2
 
 ===== 02c_hybrid_deep_hqc.pv =====
 Linear part:
@@ -3971,7 +3971,7 @@ Query not attacker(secret_rk2_probe[]) is true.
 
 --------------------------------------------------------------
 
-MODEL_TIME_SECONDS: 1
+MODEL_TIME_SECONDS: 0
 
 ===== 03a_fork_nondos.pv =====
 Linear part:
@@ -4419,7 +4419,7 @@ Query not event(DivergentDataAccepted(tag_clone[],gen0[],s,p)) is true.
 
 --------------------------------------------------------------
 
-MODEL_TIME_SECONDS: 0
+MODEL_TIME_SECONDS: 1
 
 ===== 04_authenticated_roaming.pv =====
 Linear part:
@@ -4436,144 +4436,219 @@ hqc_dec(hqc_enc_ct(hqc_pk(sk),r),sk) = hqc_enc_ss(hqc_pk(sk),r)
 mlkem_dec(mlkem_enc_ct(mlkem_pk(sk),r),sk) = mlkem_enc_ss(mlkem_pk(sk),r)
 Process 0 (that is, the initial process):
 {1}new tx_key: bitstring;
-{2}new h0: bitstring;
+{2}new rx_key: bitstring;
+{3}new h0: bitstring;
 (
-    {3}let tx_key_1: bitstring = tx_key in
-    {4}let h0_1: bitstring = h0 in
-    {5}let parent0: bitstring = c0_initial(h0_1,gen0,node_a,node_b) in
-    {6}let c1: bitstring = seal_cell(tx_key_1,type_c0,dir_a2b,gen0,seq0,h0_1,node_a,node_b,c0_plain(parent0,seq0,payload0)) in
-    {7}let parent1: bitstring = c0_link(parent0,seq0,c1,gen0) in
-    {8}let c2: bitstring = seal_cell(tx_key_1,type_c0,dir_a2b,gen0,seq1,h0_1,node_a,node_b,c0_plain(parent1,seq1,payload1)) in
-    {9}event InitiatorSentCell(node_a,node_b,seq0);
-    {10}out(net, wire_from(addr_old,c1));
-    {11}event InitiatorSentCell(node_a,node_b,seq1);
-    {12}out(net, wire_from(addr_roam,c2))
+    {4}let tx_key_1: bitstring = tx_key in
+    {5}let rx_key_1: bitstring = rx_key in
+    {6}let h0_1: bitstring = h0 in
+    {7}let parent0: bitstring = c0_initial(h0_1,gen0,node_a,node_b) in
+    {8}let c1: bitstring = seal_cell(tx_key_1,type_c0,dir_a2b,gen0,seq0,h0_1,node_a,node_b,c0_plain(parent0,seq0,payload0)) in
+    {9}let parent1: bitstring = c0_link(parent0,seq0,c1,gen0) in
+    {10}let c2: bitstring = seal_cell(tx_key_1,type_c0,dir_a2b,gen0,seq1,h0_1,node_a,node_b,c0_plain(parent1,seq1,payload1)) in
+    {11}out(net, wire_from(addr_old,c1));
+    {12}out(net, wire_from(addr_roam,c2));
+    {13}in(path_to_a, challenge_wire: bitstring);
+    {14}let path_wire(challenge_nonce: bitstring,challenge_cell: bitstring) = challenge_wire in
+    {15}let path_challenge(tok: bitstring) = open_cell(challenge_cell,rx_key_1,type_c0,dir_b2a,gen0,challenge_nonce,h0_1,node_b,node_a) in
+    {16}new response_nonce: bitstring;
+    {17}let response: bitstring = seal_cell(tx_key_1,type_c0,dir_a2b,gen0,response_nonce,h0_1,node_a,node_b,path_response(tok)) in
+    {18}event InitiatorPathResponse(node_a,node_b,addr_roam,tok);
+    {19}event ReachPathResponse(addr_roam);
+    {20}out(net, wire_from(addr_roam,path_wire(response_nonce,response)))
 ) | (
-    {13}let tx_key_2: bitstring = tx_key in
-    {14}let h0_2: bitstring = h0 in
-    {15}in(net, first_wire: bitstring);
-    {16}let wire_from(source1: bitstring,first_cell: bitstring) = first_wire in
-    {17}let first_plain: bitstring = open_cell(first_cell,tx_key_2,type_c0,dir_a2b,gen0,seq0,h0_2,node_a,node_b) in
-    {18}let c0_plain(parent0_1: bitstring,nonce0: bitstring,app0: bitstring) = first_plain in
-    {19}if (parent0_1 = c0_initial(h0_2,gen0,node_a,node_b)) then
-    {20}if (nonce0 = seq0) then
-    {21}let peer_addr: bitstring = source1 in
-    {22}event PeerAddrMigrated(node_b,node_a,peer_addr,nonce0);
-    {23}in(net, replay_wire: bitstring);
-    {24}let wire_from(replay_addr: bitstring,replay_cell: bitstring) = replay_wire in
-    {25}let replay_plain: bitstring = open_cell(replay_cell,tx_key_2,type_c0,dir_a2b,gen0,seq0,h0_2,node_a,node_b) in
-    {26}let c0_plain(ignored_v: bitstring,replay_nonce: bitstring,ignored_v_1: bitstring) = replay_plain in
-    {27}if (replay_nonce = nonce0) then
+    {21}let tx_key_2: bitstring = tx_key in
+    {22}let rx_key_2: bitstring = rx_key in
+    {23}let h0_2: bitstring = h0 in
+    {24}in(net, first_wire: bitstring);
+    {25}let wire_from(source1: bitstring,first_cell: bitstring) = first_wire in
+    {26}let first_plain: bitstring = open_cell(first_cell,tx_key_2,type_c0,dir_a2b,gen0,seq0,h0_2,node_a,node_b) in
+    {27}let c0_plain(parent0_1: bitstring,nonce0: bitstring,app0: bitstring) = first_plain in
+    {28}if (source1 = addr_old) then
+    {29}if (parent0_1 = c0_initial(h0_2,gen0,node_a,node_b)) then
+    {30}if (nonce0 = seq0) then
+    {31}in(net, replay_wire: bitstring);
+    {32}let wire_from(replay_addr: bitstring,replay_cell: bitstring) = replay_wire in
+    {33}let replay_plain: bitstring = open_cell(replay_cell,tx_key_2,type_c0,dir_a2b,gen0,seq0,h0_2,node_a,node_b) in
+    {34}let c0_plain(ignored_v: bitstring,replay_nonce: bitstring,ignored_v_1: bitstring) = replay_plain in
+    {35}if (replay_nonce = nonce0) then
     (
-        {28}event ReplayRejected(replay_addr,replay_nonce);
-        {29}event ReachReplayRejected(replay_addr);
-        {30}in(net, roaming_wire: bitstring);
-        {31}let wire_from(source2: bitstring,roaming_cell: bitstring) = roaming_wire in
-        {32}let roaming_plain: bitstring = open_cell(roaming_cell,tx_key_2,type_c0,dir_a2b,gen0,seq1,h0_2,node_a,node_b) in
-        {33}let c0_plain(parent1_1: bitstring,nonce1: bitstring,app1: bitstring) = roaming_plain in
-        {34}let expected_parent: bitstring = c0_link(parent0_1,nonce0,first_cell,gen0) in
-        {35}if (nonce1 = seq1) then
-        {36}if (parent1_1 = expected_parent) then
-        {37}let peer_addr_1: bitstring = source2 in
-        {38}event PeerAddrMigrated(node_b,node_a,peer_addr_1,nonce1);
-        {39}event ReachPeerAddrMigrated(peer_addr_1,nonce1)
+        {36}event ReplayRejected(replay_addr,replay_nonce);
+        {37}event ReachReplayRejected(replay_addr);
+        {38}in(net, roaming_wire: bitstring);
+        {39}let wire_from(source2: bitstring,roaming_cell: bitstring) = roaming_wire in
+        {40}let roaming_plain: bitstring = open_cell(roaming_cell,tx_key_2,type_c0,dir_a2b,gen0,seq1,h0_2,node_a,node_b) in
+        {41}let c0_plain(parent1_1: bitstring,nonce1: bitstring,app1: bitstring) = roaming_plain in
+        {42}let expected_parent: bitstring = c0_link(parent0_1,nonce0,first_cell,gen0) in
+        {43}if (nonce1 = seq1) then
+        {44}if (parent1_1 = expected_parent) then
+        {45}new tok_1: bitstring;
+        {46}new challenge_nonce_1: bitstring;
+        {47}let challenge: bitstring = seal_cell(rx_key_2,type_c0,dir_b2a,gen0,challenge_nonce_1,h0_2,node_b,node_a,path_challenge(tok_1)) in
+        {48}out(net, wire_from(source2,path_wire(challenge_nonce_1,challenge)));
+        (
+            {49}if (source2 = addr_roam) then
+            {50}out(path_to_a, path_wire(challenge_nonce_1,challenge))
+        ) | (
+            {51}in(net, response_wire: bitstring);
+            {52}let wire_from(response_addr: bitstring,response_payload: bitstring) = response_wire in
+            {53}let path_wire(response_nonce_1: bitstring,response_cell: bitstring) = response_payload in
+            {54}let path_response(response_tok: bitstring) = open_cell(response_cell,tx_key_2,type_c0,dir_a2b,gen0,response_nonce_1,h0_2,node_a,node_b) in
+            {55}if (response_addr = source2) then
+            {56}if (response_tok = tok_1) then
+            {57}event PeerAddrMigrated(node_b,node_a,source2,tok_1);
+            {58}event ReachPeerAddrMigrated(source2)
+        )
     )
     else
-        {40}event PeerAddrMigrated(node_b,node_a,replay_addr,replay_nonce);
-        {41}event ReplayAccepted(replay_addr,replay_nonce);
-        {42}in(net, roaming_wire_1: bitstring);
-        {43}let wire_from(source2_1: bitstring,roaming_cell_1: bitstring) = roaming_wire_1 in
-        {44}let roaming_plain_1: bitstring = open_cell(roaming_cell_1,tx_key_2,type_c0,dir_a2b,gen0,seq1,h0_2,node_a,node_b) in
-        {45}let c0_plain(parent1_2: bitstring,nonce1_1: bitstring,app1_1: bitstring) = roaming_plain_1 in
-        {46}let expected_parent_1: bitstring = c0_link(parent0_1,nonce0,first_cell,gen0) in
-        {47}if (nonce1_1 = seq1) then
-        {48}if (parent1_2 = expected_parent_1) then
-        {49}let peer_addr_2: bitstring = source2_1 in
-        {50}event PeerAddrMigrated(node_b,node_a,peer_addr_2,nonce1_1);
-        {51}event ReachPeerAddrMigrated(peer_addr_2,nonce1_1)
+        {59}event ReplayAccepted(replay_addr,replay_nonce);
+        {60}in(net, roaming_wire_1: bitstring);
+        {61}let wire_from(source2_1: bitstring,roaming_cell_1: bitstring) = roaming_wire_1 in
+        {62}let roaming_plain_1: bitstring = open_cell(roaming_cell_1,tx_key_2,type_c0,dir_a2b,gen0,seq1,h0_2,node_a,node_b) in
+        {63}let c0_plain(parent1_2: bitstring,nonce1_1: bitstring,app1_1: bitstring) = roaming_plain_1 in
+        {64}let expected_parent_1: bitstring = c0_link(parent0_1,nonce0,first_cell,gen0) in
+        {65}if (nonce1_1 = seq1) then
+        {66}if (parent1_2 = expected_parent_1) then
+        {67}new tok_2: bitstring;
+        {68}new challenge_nonce_2: bitstring;
+        {69}let challenge_1: bitstring = seal_cell(rx_key_2,type_c0,dir_b2a,gen0,challenge_nonce_2,h0_2,node_b,node_a,path_challenge(tok_2)) in
+        {70}out(net, wire_from(source2_1,path_wire(challenge_nonce_2,challenge_1)));
+        (
+            {71}if (source2_1 = addr_roam) then
+            {72}out(path_to_a, path_wire(challenge_nonce_2,challenge_1))
+        ) | (
+            {73}in(net, response_wire_1: bitstring);
+            {74}let wire_from(response_addr_1: bitstring,response_payload_1: bitstring) = response_wire_1 in
+            {75}let path_wire(response_nonce_2: bitstring,response_cell_1: bitstring) = response_payload_1 in
+            {76}let path_response(response_tok_1: bitstring) = open_cell(response_cell_1,tx_key_2,type_c0,dir_a2b,gen0,response_nonce_2,h0_2,node_a,node_b) in
+            {77}if (response_addr_1 = source2_1) then
+            {78}if (response_tok_1 = tok_2) then
+            {79}event PeerAddrMigrated(node_b,node_a,source2_1,tok_2);
+            {80}event ReachPeerAddrMigrated(source2_1)
+        )
 )
 
 --  Process 1 (that is, process 0, with let moved downwards):
 {1}new tx_key: bitstring;
-{2}new h0: bitstring;
+{2}new rx_key: bitstring;
+{3}new h0: bitstring;
 (
-    {9}event InitiatorSentCell(node_a,node_b,seq0);
-    {4}let h0_1: bitstring = h0 in
-    {5}let parent0: bitstring = c0_initial(h0_1,gen0,node_a,node_b) in
-    {3}let tx_key_1: bitstring = tx_key in
-    {6}let c1: bitstring = seal_cell(tx_key_1,type_c0,dir_a2b,gen0,seq0,h0_1,node_a,node_b,c0_plain(parent0,seq0,payload0)) in
-    {10}out(net, wire_from(addr_old,c1));
-    {11}event InitiatorSentCell(node_a,node_b,seq1);
-    {7}let parent1: bitstring = c0_link(parent0,seq0,c1,gen0) in
-    {8}let c2: bitstring = seal_cell(tx_key_1,type_c0,dir_a2b,gen0,seq1,h0_1,node_a,node_b,c0_plain(parent1,seq1,payload1)) in
-    {12}out(net, wire_from(addr_roam,c2))
+    {6}let h0_1: bitstring = h0 in
+    {7}let parent0: bitstring = c0_initial(h0_1,gen0,node_a,node_b) in
+    {4}let tx_key_1: bitstring = tx_key in
+    {8}let c1: bitstring = seal_cell(tx_key_1,type_c0,dir_a2b,gen0,seq0,h0_1,node_a,node_b,c0_plain(parent0,seq0,payload0)) in
+    {11}out(net, wire_from(addr_old,c1));
+    {9}let parent1: bitstring = c0_link(parent0,seq0,c1,gen0) in
+    {10}let c2: bitstring = seal_cell(tx_key_1,type_c0,dir_a2b,gen0,seq1,h0_1,node_a,node_b,c0_plain(parent1,seq1,payload1)) in
+    {12}out(net, wire_from(addr_roam,c2));
+    {13}in(path_to_a, challenge_wire: bitstring);
+    {14}let path_wire(challenge_nonce: bitstring,challenge_cell: bitstring) = challenge_wire in
+    {5}let rx_key_1: bitstring = rx_key in
+    {15}let path_challenge(tok: bitstring) = open_cell(challenge_cell,rx_key_1,type_c0,dir_b2a,gen0,challenge_nonce,h0_1,node_b,node_a) in
+    {16}new response_nonce: bitstring;
+    {18}event InitiatorPathResponse(node_a,node_b,addr_roam,tok);
+    {19}event ReachPathResponse(addr_roam);
+    {17}let response: bitstring = seal_cell(tx_key_1,type_c0,dir_a2b,gen0,response_nonce,h0_1,node_a,node_b,path_response(tok)) in
+    {20}out(net, wire_from(addr_roam,path_wire(response_nonce,response)))
 ) | (
-    {15}in(net, first_wire: bitstring);
-    {16}let wire_from(source1: bitstring,first_cell: bitstring) = first_wire in
-    {14}let h0_2: bitstring = h0 in
-    {13}let tx_key_2: bitstring = tx_key in
-    {17}let first_plain: bitstring = open_cell(first_cell,tx_key_2,type_c0,dir_a2b,gen0,seq0,h0_2,node_a,node_b) in
-    {18}let c0_plain(parent0_1: bitstring,nonce0: bitstring,app0: bitstring) = first_plain in
-    {19}if (parent0_1 = c0_initial(h0_2,gen0,node_a,node_b)) then
-    {20}if (nonce0 = seq0) then
-    {21}let peer_addr: bitstring = source1 in
-    {22}event PeerAddrMigrated(node_b,node_a,peer_addr,nonce0);
-    {23}in(net, replay_wire: bitstring);
-    {24}let wire_from(replay_addr: bitstring,replay_cell: bitstring) = replay_wire in
-    {25}let replay_plain: bitstring = open_cell(replay_cell,tx_key_2,type_c0,dir_a2b,gen0,seq0,h0_2,node_a,node_b) in
-    {26}let c0_plain(ignored_v: bitstring,replay_nonce: bitstring,ignored_v_1: bitstring) = replay_plain in
-    {27}if (replay_nonce = nonce0) then
+    {24}in(net, first_wire: bitstring);
+    {25}let wire_from(source1: bitstring,first_cell: bitstring) = first_wire in
+    {23}let h0_2: bitstring = h0 in
+    {21}let tx_key_2: bitstring = tx_key in
+    {26}let first_plain: bitstring = open_cell(first_cell,tx_key_2,type_c0,dir_a2b,gen0,seq0,h0_2,node_a,node_b) in
+    {27}let c0_plain(parent0_1: bitstring,nonce0: bitstring,app0: bitstring) = first_plain in
+    {28}if (source1 = addr_old) then
+    {29}if (parent0_1 = c0_initial(h0_2,gen0,node_a,node_b)) then
+    {30}if (nonce0 = seq0) then
+    {31}in(net, replay_wire: bitstring);
+    {32}let wire_from(replay_addr: bitstring,replay_cell: bitstring) = replay_wire in
+    {33}let replay_plain: bitstring = open_cell(replay_cell,tx_key_2,type_c0,dir_a2b,gen0,seq0,h0_2,node_a,node_b) in
+    {34}let c0_plain(ignored_v: bitstring,replay_nonce: bitstring,ignored_v_1: bitstring) = replay_plain in
+    {22}let rx_key_2: bitstring = rx_key in
+    {35}if (replay_nonce = nonce0) then
     (
-        {28}event ReplayRejected(replay_addr,replay_nonce);
-        {29}event ReachReplayRejected(replay_addr);
-        {30}in(net, roaming_wire: bitstring);
-        {31}let wire_from(source2: bitstring,roaming_cell: bitstring) = roaming_wire in
-        {32}let roaming_plain: bitstring = open_cell(roaming_cell,tx_key_2,type_c0,dir_a2b,gen0,seq1,h0_2,node_a,node_b) in
-        {33}let c0_plain(parent1_1: bitstring,nonce1: bitstring,app1: bitstring) = roaming_plain in
-        {35}if (nonce1 = seq1) then
-        {34}let expected_parent: bitstring = c0_link(parent0_1,nonce0,first_cell,gen0) in
-        {36}if (parent1_1 = expected_parent) then
-        {37}let peer_addr_1: bitstring = source2 in
-        {38}event PeerAddrMigrated(node_b,node_a,peer_addr_1,nonce1);
-        {39}event ReachPeerAddrMigrated(peer_addr_1,nonce1)
+        {36}event ReplayRejected(replay_addr,replay_nonce);
+        {37}event ReachReplayRejected(replay_addr);
+        {38}in(net, roaming_wire: bitstring);
+        {39}let wire_from(source2: bitstring,roaming_cell: bitstring) = roaming_wire in
+        {40}let roaming_plain: bitstring = open_cell(roaming_cell,tx_key_2,type_c0,dir_a2b,gen0,seq1,h0_2,node_a,node_b) in
+        {41}let c0_plain(parent1_1: bitstring,nonce1: bitstring,app1: bitstring) = roaming_plain in
+        {43}if (nonce1 = seq1) then
+        {42}let expected_parent: bitstring = c0_link(parent0_1,nonce0,first_cell,gen0) in
+        {44}if (parent1_1 = expected_parent) then
+        {45}new tok_1: bitstring;
+        {46}new challenge_nonce_1: bitstring;
+        {47}let challenge: bitstring = seal_cell(rx_key_2,type_c0,dir_b2a,gen0,challenge_nonce_1,h0_2,node_b,node_a,path_challenge(tok_1)) in
+        {48}out(net, wire_from(source2,path_wire(challenge_nonce_1,challenge)));
+        (
+            {49}if (source2 = addr_roam) then
+            {50}out(path_to_a, path_wire(challenge_nonce_1,challenge))
+        ) | (
+            {51}in(net, response_wire: bitstring);
+            {52}let wire_from(response_addr: bitstring,response_payload: bitstring) = response_wire in
+            {53}let path_wire(response_nonce_1: bitstring,response_cell: bitstring) = response_payload in
+            {54}let path_response(response_tok: bitstring) = open_cell(response_cell,tx_key_2,type_c0,dir_a2b,gen0,response_nonce_1,h0_2,node_a,node_b) in
+            {55}if (response_addr = source2) then
+            {56}if (response_tok = tok_1) then
+            {57}event PeerAddrMigrated(node_b,node_a,source2,tok_1);
+            {58}event ReachPeerAddrMigrated(source2)
+        )
     )
     else
-        {40}event PeerAddrMigrated(node_b,node_a,replay_addr,replay_nonce);
-        {41}event ReplayAccepted(replay_addr,replay_nonce);
-        {42}in(net, roaming_wire_1: bitstring);
-        {43}let wire_from(source2_1: bitstring,roaming_cell_1: bitstring) = roaming_wire_1 in
-        {44}let roaming_plain_1: bitstring = open_cell(roaming_cell_1,tx_key_2,type_c0,dir_a2b,gen0,seq1,h0_2,node_a,node_b) in
-        {45}let c0_plain(parent1_2: bitstring,nonce1_1: bitstring,app1_1: bitstring) = roaming_plain_1 in
-        {47}if (nonce1_1 = seq1) then
-        {46}let expected_parent_1: bitstring = c0_link(parent0_1,nonce0,first_cell,gen0) in
-        {48}if (parent1_2 = expected_parent_1) then
-        {49}let peer_addr_2: bitstring = source2_1 in
-        {50}event PeerAddrMigrated(node_b,node_a,peer_addr_2,nonce1_1);
-        {51}event ReachPeerAddrMigrated(peer_addr_2,nonce1_1)
+        {59}event ReplayAccepted(replay_addr,replay_nonce);
+        {60}in(net, roaming_wire_1: bitstring);
+        {61}let wire_from(source2_1: bitstring,roaming_cell_1: bitstring) = roaming_wire_1 in
+        {62}let roaming_plain_1: bitstring = open_cell(roaming_cell_1,tx_key_2,type_c0,dir_a2b,gen0,seq1,h0_2,node_a,node_b) in
+        {63}let c0_plain(parent1_2: bitstring,nonce1_1: bitstring,app1_1: bitstring) = roaming_plain_1 in
+        {65}if (nonce1_1 = seq1) then
+        {64}let expected_parent_1: bitstring = c0_link(parent0_1,nonce0,first_cell,gen0) in
+        {66}if (parent1_2 = expected_parent_1) then
+        {67}new tok_2: bitstring;
+        {68}new challenge_nonce_2: bitstring;
+        {69}let challenge_1: bitstring = seal_cell(rx_key_2,type_c0,dir_b2a,gen0,challenge_nonce_2,h0_2,node_b,node_a,path_challenge(tok_2)) in
+        {70}out(net, wire_from(source2_1,path_wire(challenge_nonce_2,challenge_1)));
+        (
+            {71}if (source2_1 = addr_roam) then
+            {72}out(path_to_a, path_wire(challenge_nonce_2,challenge_1))
+        ) | (
+            {73}in(net, response_wire_1: bitstring);
+            {74}let wire_from(response_addr_1: bitstring,response_payload_1: bitstring) = response_wire_1 in
+            {75}let path_wire(response_nonce_2: bitstring,response_cell_1: bitstring) = response_payload_1 in
+            {76}let path_response(response_tok_1: bitstring) = open_cell(response_cell_1,tx_key_2,type_c0,dir_a2b,gen0,response_nonce_2,h0_2,node_a,node_b) in
+            {77}if (response_addr_1 = source2_1) then
+            {78}if (response_tok_1 = tok_2) then
+            {79}event PeerAddrMigrated(node_b,node_a,source2_1,tok_2);
+            {80}event ReachPeerAddrMigrated(source2_1)
+        )
 )
 
--- Query not event(ReachPeerAddrMigrated(addr_roam[],seq1[])) in process 1.
+-- Query not event(ReachPeerAddrMigrated(addr_roam[])) in process 1.
 Translating the process into Horn clauses...
 Completing...
-Starting query not event(ReachPeerAddrMigrated(addr_roam[],seq1[]))
-goal reachable: event(ReachPeerAddrMigrated(addr_roam[],seq1[]))
+200 rules inserted. Base: 193 rules (100 with conclusion selected). Queue: 13 rules.
+Starting query not event(ReachPeerAddrMigrated(addr_roam[]))
+goal reachable: event(ReachPeerAddrMigrated(addr_roam[]))
 
 Derivation:
+Abbreviations:
+challenge_nonce_3 = challenge_nonce_1[roaming_wire = wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))),replay_wire = wire_from(replay_addr_1,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))),first_wire = wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))]
+tok_3 = tok_1[roaming_wire = wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))),replay_wire = wire_from(replay_addr_1,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))),first_wire = wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))]
+response_nonce_3 = response_nonce[challenge_wire = path_wire(challenge_nonce_3,seal_cell(rx_key[],type_c0[],dir_b2a[],gen0[],challenge_nonce_3,h0[],node_b[],node_a[],path_challenge(tok_3)))]
 
-1. The message wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) may be sent to the attacker at output {10}.
+1. The message wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) may be sent to the attacker at output {11}.
 attacker(wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))).
 
 2. By 1, the attacker may know wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
 Using the function 2-proj-wire_from the attacker may obtain seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])).
 attacker(seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
 
-3. The attacker has some term peer_addr_3.
-attacker(peer_addr_3).
+3. The attacker initially knows addr_old[].
+attacker(addr_old[]).
 
-4. By 3, the attacker may know peer_addr_3.
+4. By 3, the attacker may know addr_old[].
 By 2, the attacker may know seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])).
-Using the function wire_from the attacker may obtain wire_from(peer_addr_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
-attacker(wire_from(peer_addr_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))).
+Using the function wire_from the attacker may obtain wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
+attacker(wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))).
 
 5. The attacker has some term replay_addr_1.
 attacker(replay_addr_1).
@@ -4598,15 +4673,48 @@ By 8, the attacker may know seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[]
 Using the function wire_from the attacker may obtain wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))).
 attacker(wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[])))).
 
-11. The message wire_from(peer_addr_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 4 may be received at input {15}.
-The message wire_from(replay_addr_1,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 6 may be received at input {23}.
-The message wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))) that the attacker may have by 10 may be received at input {30}.
-So event ReachPeerAddrMigrated(addr_roam[],seq1[]) may be executed at {39}.
-event(ReachPeerAddrMigrated(addr_roam[],seq1[])).
+11. The message wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 4 may be received at input {24}.
+The message wire_from(replay_addr_1,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 6 may be received at input {31}.
+The message wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))) that the attacker may have by 10 may be received at input {38}.
+So the message path_wire(challenge_nonce_3,seal_cell(rx_key[],type_c0[],dir_b2a[],gen0[],challenge_nonce_3,h0[],node_b[],node_a[],path_challenge(tok_3))) may be sent on channel path_to_a[] at output {50}.
+mess(path_to_a[],path_wire(challenge_nonce_3,seal_cell(rx_key[],type_c0[],dir_b2a[],gen0[],challenge_nonce_3,h0[],node_b[],node_a[],path_challenge(tok_3)))).
 
-12. By 11, event(ReachPeerAddrMigrated(addr_roam[],seq1[])).
+12. The message path_wire(challenge_nonce_3,seal_cell(rx_key[],type_c0[],dir_b2a[],gen0[],challenge_nonce_3,h0[],node_b[],node_a[],path_challenge(tok_3))) that may be sent on channel path_to_a[] by 11 may be received at input {13}.
+So the message wire_from(addr_roam[],path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3)))) may be sent to the attacker at output {20}.
+attacker(wire_from(addr_roam[],path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3))))).
+
+13. By 12, the attacker may know wire_from(addr_roam[],path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3)))).
+Using the function 2-proj-wire_from the attacker may obtain path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3))).
+attacker(path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3)))).
+
+14. By 13, the attacker may know path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3))).
+Using the function 2-proj-path_wire the attacker may obtain seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3)).
+attacker(seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3))).
+
+15. By 13, the attacker may know path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3))).
+Using the function 1-proj-path_wire the attacker may obtain response_nonce_3.
+attacker(response_nonce_3).
+
+16. By 15, the attacker may know response_nonce_3.
+By 14, the attacker may know seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3)).
+Using the function path_wire the attacker may obtain path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3))).
+attacker(path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3)))).
+
+17. By 9, the attacker may know addr_roam[].
+By 16, the attacker may know path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3))).
+Using the function wire_from the attacker may obtain wire_from(addr_roam[],path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3)))).
+attacker(wire_from(addr_roam[],path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3))))).
+
+18. The message wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 4 may be received at input {24}.
+The message wire_from(replay_addr_1,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 6 may be received at input {31}.
+The message wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))) that the attacker may have by 10 may be received at input {38}.
+The message wire_from(addr_roam[],path_wire(response_nonce_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],response_nonce_3,h0[],node_a[],node_b[],path_response(tok_3)))) that the attacker may have by 17 may be received at input {51}.
+So event ReachPeerAddrMigrated(addr_roam[]) may be executed at {58}.
+event(ReachPeerAddrMigrated(addr_roam[])).
+
+19. By 18, event(ReachPeerAddrMigrated(addr_roam[])).
 The goal is reached, represented in the following fact:
-event(ReachPeerAddrMigrated(addr_roam[],seq1[])).
+event(ReachPeerAddrMigrated(addr_roam[])).
 
 
 A more detailed output of the traces is available with
@@ -4614,57 +4722,72 @@ A more detailed output of the traces is available with
 
 new tx_key: bitstring creating tx_key_3 at {1}
 
-new h0: bitstring creating h0_3 at {2}
+new rx_key: bitstring creating rx_key_3 at {2}
 
-event InitiatorSentCell(node_a,node_b,seq0) at {9}
+new h0: bitstring creating h0_3 at {3}
 
-out(net, wire_from(~M,~M_1)) with ~M = addr_old, ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {10}
-
-event InitiatorSentCell(node_a,node_b,seq1) at {11}
+out(net, wire_from(~M,~M_1)) with ~M = addr_old, ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {11}
 
 out(net, wire_from(~M_2,~M_3)) with ~M_2 = addr_roam, ~M_3 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq1,h0_3,node_a,node_b,c0_plain(c0_link(c0_initial(h0_3,gen0,node_a,node_b),seq0,seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)),gen0),seq1,payload1)) at {12}
 
-in(net, wire_from(a,~M_1)) with ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {15}
+in(net, wire_from(addr_old,~M_1)) with ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {24}
 
-event PeerAddrMigrated(node_b,node_a,a,seq0) at {22}
+in(net, wire_from(a,~M_1)) with ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {31}
 
-in(net, wire_from(a_1,~M_1)) with ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {23}
+event ReplayRejected(a,seq0) at {36}
 
-event ReplayRejected(a_1,seq0) at {28}
+event ReachReplayRejected(a) at {37}
 
-event ReachReplayRejected(a_1) at {29}
+in(net, wire_from(addr_roam,~M_3)) with ~M_3 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq1,h0_3,node_a,node_b,c0_plain(c0_link(c0_initial(h0_3,gen0,node_a,node_b),seq0,seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)),gen0),seq1,payload1)) at {38}
 
-in(net, wire_from(addr_roam,~M_3)) with ~M_3 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq1,h0_3,node_a,node_b,c0_plain(c0_link(c0_initial(h0_3,gen0,node_a,node_b),seq0,seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)),gen0),seq1,payload1)) at {30}
+new tok_1: bitstring creating tok_4 at {45}
 
-event PeerAddrMigrated(node_b,node_a,addr_roam,seq1) at {38}
+new challenge_nonce_1: bitstring creating challenge_nonce_4 at {46}
 
-event ReachPeerAddrMigrated(addr_roam,seq1) at {39} (goal)
+out(net, wire_from(~M_4,path_wire(~M_5,~M_6))) with ~M_4 = addr_roam, ~M_5 = challenge_nonce_4, ~M_6 = seal_cell(rx_key_3,type_c0,dir_b2a,gen0,challenge_nonce_4,h0_3,node_b,node_a,path_challenge(tok_4)) at {48}
 
-The event ReachPeerAddrMigrated(addr_roam,seq1) is executed at {39}.
+out(path_to_a, path_wire(challenge_nonce_4,seal_cell(rx_key_3,type_c0,dir_b2a,gen0,challenge_nonce_4,h0_3,node_b,node_a,path_challenge(tok_4)))) at {50} received at {13}
+
+new response_nonce: bitstring creating response_nonce_4 at {16}
+
+event InitiatorPathResponse(node_a,node_b,addr_roam,tok_4) at {18}
+
+event ReachPathResponse(addr_roam) at {19}
+
+out(net, wire_from(~M_7,path_wire(~M_8,~M_9))) with ~M_7 = addr_roam, ~M_8 = response_nonce_4, ~M_9 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,response_nonce_4,h0_3,node_a,node_b,path_response(tok_4)) at {20}
+
+in(net, wire_from(addr_roam,path_wire(~M_8,~M_9))) with ~M_8 = response_nonce_4, ~M_9 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,response_nonce_4,h0_3,node_a,node_b,path_response(tok_4)) at {51}
+
+event PeerAddrMigrated(node_b,node_a,addr_roam,tok_4) at {57}
+
+event ReachPeerAddrMigrated(addr_roam) at {58} (goal)
+
+The event ReachPeerAddrMigrated(addr_roam) is executed at {58}.
 A trace has been found.
-RESULT not event(ReachPeerAddrMigrated(addr_roam[],seq1[])) is false.
+RESULT not event(ReachPeerAddrMigrated(addr_roam[])) is false.
 -- Query not event(ReachReplayRejected(evil_addr[])) in process 1.
 Translating the process into Horn clauses...
 Completing...
+200 rules inserted. Base: 191 rules (100 with conclusion selected). Queue: 15 rules.
 Starting query not event(ReachReplayRejected(evil_addr[]))
 goal reachable: event(ReachReplayRejected(evil_addr[]))
 
 Derivation:
 
-1. The message wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) may be sent to the attacker at output {10}.
+1. The message wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) may be sent to the attacker at output {11}.
 attacker(wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))).
 
 2. By 1, the attacker may know wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
 Using the function 2-proj-wire_from the attacker may obtain seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])).
 attacker(seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
 
-3. The attacker has some term peer_addr_3.
-attacker(peer_addr_3).
+3. The attacker initially knows addr_old[].
+attacker(addr_old[]).
 
-4. By 3, the attacker may know peer_addr_3.
+4. By 3, the attacker may know addr_old[].
 By 2, the attacker may know seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])).
-Using the function wire_from the attacker may obtain wire_from(peer_addr_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
-attacker(wire_from(peer_addr_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))).
+Using the function wire_from the attacker may obtain wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
+attacker(wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))).
 
 5. The attacker initially knows evil_addr[].
 attacker(evil_addr[]).
@@ -4674,9 +4797,9 @@ By 2, the attacker may know seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[]
 Using the function wire_from the attacker may obtain wire_from(evil_addr[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
 attacker(wire_from(evil_addr[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))).
 
-7. The message wire_from(peer_addr_3,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 4 may be received at input {15}.
-The message wire_from(evil_addr[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 6 may be received at input {23}.
-So event ReachReplayRejected(evil_addr[]) may be executed at {29}.
+7. The message wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 4 may be received at input {24}.
+The message wire_from(evil_addr[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 6 may be received at input {31}.
+So event ReachReplayRejected(evil_addr[]) may be executed at {37}.
 event(ReachReplayRejected(evil_addr[])).
 
 8. By 7, event(ReachReplayRejected(evil_addr[])).
@@ -4689,59 +4812,88 @@ A more detailed output of the traces is available with
 
 new tx_key: bitstring creating tx_key_3 at {1}
 
-new h0: bitstring creating h0_3 at {2}
+new rx_key: bitstring creating rx_key_3 at {2}
 
-event InitiatorSentCell(node_a,node_b,seq0) at {9}
+new h0: bitstring creating h0_3 at {3}
 
-out(net, wire_from(~M,~M_1)) with ~M = addr_old, ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {10}
-
-event InitiatorSentCell(node_a,node_b,seq1) at {11}
+out(net, wire_from(~M,~M_1)) with ~M = addr_old, ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {11}
 
 out(net, wire_from(~M_2,~M_3)) with ~M_2 = addr_roam, ~M_3 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq1,h0_3,node_a,node_b,c0_plain(c0_link(c0_initial(h0_3,gen0,node_a,node_b),seq0,seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)),gen0),seq1,payload1)) at {12}
 
-in(net, wire_from(a,~M_1)) with ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {15}
+in(net, wire_from(addr_old,~M_1)) with ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {24}
 
-event PeerAddrMigrated(node_b,node_a,a,seq0) at {22}
+in(net, wire_from(evil_addr,~M_1)) with ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {31}
 
-in(net, wire_from(evil_addr,~M_1)) with ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {23}
+event ReplayRejected(evil_addr,seq0) at {36}
 
-event ReplayRejected(evil_addr,seq0) at {28}
+event ReachReplayRejected(evil_addr) at {37} (goal)
 
-event ReachReplayRejected(evil_addr) at {29} (goal)
-
-The event ReachReplayRejected(evil_addr) is executed at {29}.
+The event ReachReplayRejected(evil_addr) is executed at {37}.
 A trace has been found.
 RESULT not event(ReachReplayRejected(evil_addr[])) is false.
--- Query not event(PeerAddrMigrated(node_b[],node_a[],evil_addr[],seq0[])) in process 1.
+-- Query not event(ReachPathResponse(addr_roam[])) in process 1.
 Translating the process into Horn clauses...
 Completing...
-Starting query not event(PeerAddrMigrated(node_b[],node_a[],evil_addr[],seq0[]))
-goal reachable: event(PeerAddrMigrated(node_b[],node_a[],evil_addr[],seq0[]))
+200 rules inserted. Base: 193 rules (100 with conclusion selected). Queue: 13 rules.
+Starting query not event(ReachPathResponse(addr_roam[]))
+goal reachable: event(ReachPathResponse(addr_roam[]))
 
 Derivation:
+Abbreviations:
+challenge_nonce_3 = challenge_nonce_1[roaming_wire = wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))),replay_wire = wire_from(replay_addr_1,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))),first_wire = wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))]
+tok_3 = tok_1[roaming_wire = wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))),replay_wire = wire_from(replay_addr_1,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))),first_wire = wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))]
 
-1. The message wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) may be sent to the attacker at output {10}.
+1. The message wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) may be sent to the attacker at output {11}.
 attacker(wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))).
 
 2. By 1, the attacker may know wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
 Using the function 2-proj-wire_from the attacker may obtain seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])).
 attacker(seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
 
-3. The attacker initially knows evil_addr[].
-attacker(evil_addr[]).
+3. The attacker initially knows addr_old[].
+attacker(addr_old[]).
 
-4. By 3, the attacker may know evil_addr[].
+4. By 3, the attacker may know addr_old[].
 By 2, the attacker may know seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])).
-Using the function wire_from the attacker may obtain wire_from(evil_addr[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
-attacker(wire_from(evil_addr[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))).
+Using the function wire_from the attacker may obtain wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
+attacker(wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))).
 
-5. The message wire_from(evil_addr[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 4 may be received at input {15}.
-So event PeerAddrMigrated(node_b[],node_a[],evil_addr[],seq0[]) may be executed at {22}.
-event(PeerAddrMigrated(node_b[],node_a[],evil_addr[],seq0[])).
+5. The attacker has some term replay_addr_1.
+attacker(replay_addr_1).
 
-6. By 5, event(PeerAddrMigrated(node_b[],node_a[],evil_addr[],seq0[])).
+6. By 5, the attacker may know replay_addr_1.
+By 2, the attacker may know seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])).
+Using the function wire_from the attacker may obtain wire_from(replay_addr_1,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))).
+attacker(wire_from(replay_addr_1,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))).
+
+7. The message wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))) may be sent to the attacker at output {12}.
+attacker(wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[])))).
+
+8. By 7, the attacker may know wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))).
+Using the function 2-proj-wire_from the attacker may obtain seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[])).
+attacker(seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))).
+
+9. The attacker initially knows addr_roam[].
+attacker(addr_roam[]).
+
+10. By 9, the attacker may know addr_roam[].
+By 8, the attacker may know seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[])).
+Using the function wire_from the attacker may obtain wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))).
+attacker(wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[])))).
+
+11. The message wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 4 may be received at input {24}.
+The message wire_from(replay_addr_1,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))) that the attacker may have by 6 may be received at input {31}.
+The message wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))) that the attacker may have by 10 may be received at input {38}.
+So the message path_wire(challenge_nonce_3,seal_cell(rx_key[],type_c0[],dir_b2a[],gen0[],challenge_nonce_3,h0[],node_b[],node_a[],path_challenge(tok_3))) may be sent on channel path_to_a[] at output {50}.
+mess(path_to_a[],path_wire(challenge_nonce_3,seal_cell(rx_key[],type_c0[],dir_b2a[],gen0[],challenge_nonce_3,h0[],node_b[],node_a[],path_challenge(tok_3)))).
+
+12. The message path_wire(challenge_nonce_3,seal_cell(rx_key[],type_c0[],dir_b2a[],gen0[],challenge_nonce_3,h0[],node_b[],node_a[],path_challenge(tok_3))) that may be sent on channel path_to_a[] by 11 may be received at input {13}.
+So event ReachPathResponse(addr_roam[]) may be executed at {19}.
+event(ReachPathResponse(addr_roam[])).
+
+13. By 12, event(ReachPathResponse(addr_roam[])).
 The goal is reached, represented in the following fact:
-event(PeerAddrMigrated(node_b[],node_a[],evil_addr[],seq0[])).
+event(ReachPathResponse(addr_roam[])).
 
 
 A more detailed output of the traces is available with
@@ -4749,60 +4901,91 @@ A more detailed output of the traces is available with
 
 new tx_key: bitstring creating tx_key_3 at {1}
 
-new h0: bitstring creating h0_3 at {2}
+new rx_key: bitstring creating rx_key_3 at {2}
 
-event InitiatorSentCell(node_a,node_b,seq0) at {9}
+new h0: bitstring creating h0_3 at {3}
 
-out(net, wire_from(~M,~M_1)) with ~M = addr_old, ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {10}
-
-event InitiatorSentCell(node_a,node_b,seq1) at {11}
+out(net, wire_from(~M,~M_1)) with ~M = addr_old, ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {11}
 
 out(net, wire_from(~M_2,~M_3)) with ~M_2 = addr_roam, ~M_3 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq1,h0_3,node_a,node_b,c0_plain(c0_link(c0_initial(h0_3,gen0,node_a,node_b),seq0,seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)),gen0),seq1,payload1)) at {12}
 
-in(net, wire_from(evil_addr,~M_1)) with ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {15}
+in(net, wire_from(addr_old,~M_1)) with ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {24}
 
-event PeerAddrMigrated(node_b,node_a,evil_addr,seq0) at {22} (goal)
+in(net, wire_from(a,~M_1)) with ~M_1 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)) at {31}
 
-The event PeerAddrMigrated(node_b,node_a,evil_addr,seq0) is executed at {22}.
+event ReplayRejected(a,seq0) at {36}
+
+event ReachReplayRejected(a) at {37}
+
+in(net, wire_from(addr_roam,~M_3)) with ~M_3 = seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq1,h0_3,node_a,node_b,c0_plain(c0_link(c0_initial(h0_3,gen0,node_a,node_b),seq0,seal_cell(tx_key_3,type_c0,dir_a2b,gen0,seq0,h0_3,node_a,node_b,c0_plain(c0_initial(h0_3,gen0,node_a,node_b),seq0,payload0)),gen0),seq1,payload1)) at {38}
+
+new tok_1: bitstring creating tok_4 at {45}
+
+new challenge_nonce_1: bitstring creating challenge_nonce_4 at {46}
+
+out(net, wire_from(~M_4,path_wire(~M_5,~M_6))) with ~M_4 = addr_roam, ~M_5 = challenge_nonce_4, ~M_6 = seal_cell(rx_key_3,type_c0,dir_b2a,gen0,challenge_nonce_4,h0_3,node_b,node_a,path_challenge(tok_4)) at {48}
+
+out(path_to_a, path_wire(challenge_nonce_4,seal_cell(rx_key_3,type_c0,dir_b2a,gen0,challenge_nonce_4,h0_3,node_b,node_a,path_challenge(tok_4)))) at {50} received at {13}
+
+new response_nonce: bitstring creating response_nonce_3 at {16}
+
+event InitiatorPathResponse(node_a,node_b,addr_roam,tok_4) at {18}
+
+event ReachPathResponse(addr_roam) at {19} (goal)
+
+The event ReachPathResponse(addr_roam) is executed at {19}.
 A trace has been found.
-RESULT not event(PeerAddrMigrated(node_b[],node_a[],evil_addr[],seq0[])) is false.
+RESULT not event(ReachPathResponse(addr_roam[])) is false.
 -- Query not attacker(payload0[]) in process 1.
 Translating the process into Horn clauses...
 Completing...
+200 rules inserted. Base: 193 rules (100 with conclusion selected). Queue: 15 rules.
 Starting query not attacker(payload0[])
 RESULT not attacker(payload0[]) is true.
 -- Query not attacker(payload1[]) in process 1.
 Translating the process into Horn clauses...
 Completing...
+200 rules inserted. Base: 193 rules (100 with conclusion selected). Queue: 15 rules.
 Starting query not attacker(payload1[])
 RESULT not attacker(payload1[]) is true.
--- Query event(PeerAddrMigrated(a,b,addr,n)) ==> event(InitiatorSentCell(b,a,n)) in process 1.
+-- Query event(PeerAddrMigrated(b,a,addr,tok_3)) ==> event(InitiatorPathResponse(a,b,addr,tok_3)) in process 1.
 Translating the process into Horn clauses...
 Completing...
-Starting query event(PeerAddrMigrated(a,b,addr,n)) ==> event(InitiatorSentCell(b,a,n))
-goal reachable: attacker(addr) && b-event(InitiatorSentCell(node_a[],node_b[],seq1[])) && b-event(InitiatorSentCell(node_a[],node_b[],seq0[])) -> event(PeerAddrMigrated(node_b[],node_a[],addr,seq1[]))
-goal reachable: attacker(addr) && b-event(InitiatorSentCell(node_a[],node_b[],seq0[])) -> event(PeerAddrMigrated(node_b[],node_a[],addr,seq0[]))
-RESULT event(PeerAddrMigrated(a,b,addr,n)) ==> event(InitiatorSentCell(b,a,n)) is true.
+200 rules inserted. Base: 193 rules (100 with conclusion selected). Queue: 13 rules.
+Starting query event(PeerAddrMigrated(b,a,addr,tok_3)) ==> event(InitiatorPathResponse(a,b,addr,tok_3))
+goal reachable: b-event(InitiatorPathResponse(node_a[],node_b[],addr_roam[],tok_3)) && attacker(replay_addr_1) -> event(PeerAddrMigrated(node_b[],node_a[],addr_roam[],tok_3))
+Abbreviations:
+tok_3 = tok_1[roaming_wire = wire_from(addr_roam[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq1[],h0[],node_a[],node_b[],c0_plain(c0_link(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])),gen0[]),seq1[],payload1[]))),replay_wire = wire_from(replay_addr_1,seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[]))),first_wire = wire_from(addr_old[],seal_cell(tx_key[],type_c0[],dir_a2b[],gen0[],seq0[],h0[],node_a[],node_b[],c0_plain(c0_initial(h0[],gen0[],node_a[],node_b[]),seq0[],payload0[])))]
+RESULT event(PeerAddrMigrated(b,a,addr,tok_3)) ==> event(InitiatorPathResponse(a,b,addr,tok_3)) is true.
+-- Query not event(PeerAddrMigrated(node_b[],node_a[],evil_addr[],tok_3)) in process 1.
+Translating the process into Horn clauses...
+Completing...
+200 rules inserted. Base: 193 rules (100 with conclusion selected). Queue: 13 rules.
+Starting query not event(PeerAddrMigrated(node_b[],node_a[],evil_addr[],tok_3))
+RESULT not event(PeerAddrMigrated(node_b[],node_a[],evil_addr[],tok_3)) is true.
 -- Query not event(ReplayAccepted(addr,n)) in process 1.
 Translating the process into Horn clauses...
 Completing...
+200 rules inserted. Base: 192 rules (100 with conclusion selected). Queue: 13 rules.
 Starting query not event(ReplayAccepted(addr,n))
 RESULT not event(ReplayAccepted(addr,n)) is true.
 
 --------------------------------------------------------------
 Verification summary:
 
-Query not event(ReachPeerAddrMigrated(addr_roam[],seq1[])) is false.
+Query not event(ReachPeerAddrMigrated(addr_roam[])) is false.
 
 Query not event(ReachReplayRejected(evil_addr[])) is false.
 
-Query not event(PeerAddrMigrated(node_b[],node_a[],evil_addr[],seq0[])) is false.
+Query not event(ReachPathResponse(addr_roam[])) is false.
 
 Query not attacker(payload0[]) is true.
 
 Query not attacker(payload1[]) is true.
 
-Query event(PeerAddrMigrated(a,b,addr,n)) ==> event(InitiatorSentCell(b,a,n)) is true.
+Query event(PeerAddrMigrated(b,a,addr,tok_3)) ==> event(InitiatorPathResponse(a,b,addr,tok_3)) is true.
+
+Query not event(PeerAddrMigrated(node_b[],node_a[],evil_addr[],tok_3)) is true.
 
 Query not event(ReplayAccepted(addr,n)) is true.
 
@@ -4820,6 +5003,6 @@ MODEL_TIME_SECONDS: 0
 | 02c_hybrid_deep_hqc.pv | 2/2 | 2/2 | PASS |
 | 03a_fork_nondos.pv | 2/2 | 1/1 | PASS |
 | 03b_fork_vm_clone.pv | 1/1 | 1/1 | PASS |
-| 04_authenticated_roaming.pv | 3/3 | 4/4 | PASS |
+| 04_authenticated_roaming.pv | 3/3 | 5/5 | PASS |
 
-TOTAL: reachability 21/21; security 25/25; unproved=0; elapsed_seconds=7; runner_exit=0.
+TOTAL: reachability 21/21; security 26/26; unproved=0; elapsed_seconds=9; runner_exit=0.

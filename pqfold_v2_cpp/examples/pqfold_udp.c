@@ -151,6 +151,21 @@ static int send_udp(udp_socket socket_fd, const uint8_t* data, size_t length,
     return sent == (int)length;
 }
 
+static pqfold_status_t tx_udp_cell(pqfold_ctx* ctx, uint8_t cell[PQFOLD_CELL_SIZE],
+                                   struct sockaddr_in* target, uint64_t now)
+{
+    uint8_t token[ADDRESS_TOKEN_SIZE];
+    size_t token_len = 0;
+    pqfold_status_t status = pqfold_tx_cell_to(ctx, cell, token, sizeof(token), &token_len, now);
+    if (status != PQFOLD_OK) return status;
+    if (token_len != sizeof(token)) return PQFOLD_STATUS_INVALID_ARG;
+    memset(target, 0, sizeof(*target));
+    target->sin_family = AF_INET;
+    memcpy(&target->sin_addr.s_addr, token, 4);
+    memcpy(&target->sin_port, token + 4, 2);
+    return PQFOLD_OK;
+}
+
 static int status_is_nonfatal(pqfold_status_t status)
 {
     return status == PQFOLD_OK || status == PQFOLD_STATUS_DUPLICATE ||
@@ -337,15 +352,16 @@ static int run_loss_live_scenario(void)
     LOSS_CHECK(pqfold_connect(client, server_token, sizeof(server_token), now) == PQFOLD_OK);
     while (monotonic_milliseconds() - started < 1800u) {
         pqfold_status_t status;
+        struct sockaddr_in target;
         uint64_t elapsed = monotonic_milliseconds() - started;
         now = 150000u + elapsed;
-        status = pqfold_tx_cell(client, cell, now);
+        status = tx_udp_cell(client, cell, &target, now);
         if (status == PQFOLD_OK)
-            LOSS_CHECK(send_udp(client_socket, cell, sizeof(cell), &server_addr));
+            LOSS_CHECK(send_udp(client_socket, cell, sizeof(cell), &target));
         else LOSS_CHECK(status == PQFOLD_STATUS_NO_DATA);
-        status = pqfold_tx_cell(server, cell, now);
+        status = tx_udp_cell(server, cell, &target, now);
         if (status == PQFOLD_OK)
-            LOSS_CHECK(send_udp(server_socket, cell, sizeof(cell), &server_peer));
+            LOSS_CHECK(send_udp(server_socket, cell, sizeof(cell), &target));
         else LOSS_CHECK(status == PQFOLD_STATUS_NO_DATA);
         {
             udp_socket sockets[2] = {client_socket, server_socket};
@@ -399,19 +415,20 @@ static int run_loss_live_scenario(void)
             client_info.generation < 1u || server_info.generation < 1u) &&
            monotonic_milliseconds() - started < 2950u) {
         pqfold_status_t status;
+        struct sockaddr_in target;
         uint64_t elapsed = monotonic_milliseconds() - started;
         now = 150000u + elapsed;
-        status = pqfold_tx_cell(client, cell, now);
+        status = tx_udp_cell(client, cell, &target, now);
         if (status == PQFOLD_OK) {
             ++tx_count;
             if (tx_count % 7u == 0u) ++drops;
-            else LOSS_CHECK(send_udp(client_socket, cell, sizeof(cell), &server_addr));
+            else LOSS_CHECK(send_udp(client_socket, cell, sizeof(cell), &target));
         } else LOSS_CHECK(status == PQFOLD_STATUS_NO_DATA);
-        status = pqfold_tx_cell(server, cell, now);
+        status = tx_udp_cell(server, cell, &target, now);
         if (status == PQFOLD_OK) {
             ++tx_count;
             if (tx_count % 7u == 0u) ++drops;
-            else LOSS_CHECK(send_udp(server_socket, cell, sizeof(cell), &server_peer));
+            else LOSS_CHECK(send_udp(server_socket, cell, sizeof(cell), &target));
         } else LOSS_CHECK(status == PQFOLD_STATUS_NO_DATA);
         {
             udp_socket sockets[2] = {client_socket, server_socket};
@@ -502,17 +519,19 @@ static int udp_echo_over_roamed_socket(pqfold_ctx* client, pqfold_ctx* server,
     if (pqfold_send(client, message, message_len, *now) != PQFOLD_OK) ECHO_FAIL();
     while (monotonic_milliseconds() - started < 900u) {
         pqfold_status_t status;
+        struct sockaddr_in target;
         uint64_t current = base + (monotonic_milliseconds() - started);
-        status = pqfold_tx_cell(client, cell, current);
+        status = tx_udp_cell(client, cell, &target, current);
         if (status == PQFOLD_OK) {
-            if (!send_udp(client_socket, cell, sizeof(cell), server_addr)) ECHO_FAIL();
+            if (!same_endpoint(&target, server_addr) ||
+                !send_udp(client_socket, cell, sizeof(cell), &target)) ECHO_FAIL();
         } else if (status != PQFOLD_STATUS_NO_DATA) {
             fprintf(stderr, "roaming server tx status %d\n", (int)status);
             ECHO_FAIL();
         }
-        status = pqfold_tx_cell(server, cell, current);
+        status = tx_udp_cell(server, cell, &target, current);
         if (status == PQFOLD_OK) {
-            if (!send_udp(server_socket, cell, sizeof(cell), server_peer)) ECHO_FAIL();
+            if (!send_udp(server_socket, cell, sizeof(cell), &target)) ECHO_FAIL();
         } else if (status != PQFOLD_STATUS_NO_DATA) ECHO_FAIL();
         for (;;) {
             struct sockaddr_in source;
@@ -696,15 +715,16 @@ static int run_live_self_test(void)
 
     while (monotonic_milliseconds() - started < 2500u) {
         pqfold_status_t status;
+        struct sockaddr_in target;
         uint64_t elapsed = monotonic_milliseconds() - started;
         now = 100000u + elapsed;
-        status = pqfold_tx_cell(a, cell, now);
+        status = tx_udp_cell(a, cell, &target, now);
         if (status == PQFOLD_OK)
-            SELF_CHECK(send_udp(socket_a, cell, sizeof(cell), &addr_b));
+            SELF_CHECK(send_udp(socket_a, cell, sizeof(cell), &target));
         else SELF_CHECK(status == PQFOLD_STATUS_NO_DATA);
-        status = pqfold_tx_cell(b, cell, now);
+        status = tx_udp_cell(b, cell, &target, now);
         if (status == PQFOLD_OK)
-            SELF_CHECK(send_udp(socket_b, cell, sizeof(cell), &addr_a));
+            SELF_CHECK(send_udp(socket_b, cell, sizeof(cell), &target));
         else SELF_CHECK(status == PQFOLD_STATUS_NO_DATA);
 
         {
@@ -804,13 +824,14 @@ static int run_live_self_test(void)
             info_a.generation < 1u || info_b.generation < 1u) &&
            monotonic_milliseconds() - started < 2750u) {
         pqfold_status_t status;
+        struct sockaddr_in target;
         uint64_t elapsed = monotonic_milliseconds() - started;
         now = 100000u + elapsed;
-        status = pqfold_tx_cell(a, cell, now);
-        if (status == PQFOLD_OK) SELF_CHECK(send_udp(socket_a, cell, sizeof(cell), &addr_b));
+        status = tx_udp_cell(a, cell, &target, now);
+        if (status == PQFOLD_OK) SELF_CHECK(send_udp(socket_a, cell, sizeof(cell), &target));
         else SELF_CHECK(status == PQFOLD_STATUS_NO_DATA);
-        status = pqfold_tx_cell(b, cell, now);
-        if (status == PQFOLD_OK) SELF_CHECK(send_udp(socket_b, cell, sizeof(cell), &addr_a));
+        status = tx_udp_cell(b, cell, &target, now);
+        if (status == PQFOLD_OK) SELF_CHECK(send_udp(socket_b, cell, sizeof(cell), &target));
         else SELF_CHECK(status == PQFOLD_STATUS_NO_DATA);
         {
             udp_socket sockets[2] = {socket_a, socket_b};
@@ -1104,17 +1125,13 @@ static int run_endpoint(int server, const char* host, uint16_t port,
                     fprintf(stderr, "PQFold rejected a cell (status %d)\n", (int)status);
                     continue;
                 }
-                if (server && allow_roaming && packet[0] == 0x22 &&
-                    status == PQFOLD_OK) {
-                    peer_addr = source;
-                    peer_known = 1;
-                }
             }
         }
         if (peer_known) {
-            pqfold_status_t status = pqfold_tx_cell(ctx, packet, now);
+            struct sockaddr_in target;
+            pqfold_status_t status = tx_udp_cell(ctx, packet, &target, now);
             if (status == PQFOLD_OK)
-                (void)send_udp(socket_fd, packet, PQFOLD_CELL_SIZE, &peer_addr);
+                (void)send_udp(socket_fd, packet, PQFOLD_CELL_SIZE, &target);
             else if (status != PQFOLD_STATUS_NO_DATA) {
                 fprintf(stderr, "PQFold transmit failed (status %d)\n", (int)status);
                 goto done;

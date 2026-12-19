@@ -79,6 +79,17 @@ int main() {
         catch (const std::invalid_argument&) { invalid_header = true; }
         check(invalid_header);
         const auto chaff = pack_chaff();
+        const std::array<std::uint8_t, 8> path_token{1, 2, 3, 4, 5, 6, 7, 8};
+        for (const std::uint8_t kind : {std::uint8_t{4}, std::uint8_t{5}}) {
+            auto path = pack_path(kind, path_token);
+            const auto inner = unpack_inner(path, 0x22, 1, 0);
+            check(inner.kind == kind && std::equal(inner.path_token().begin(),
+                                                   inner.path_token().end(), path_token.begin()));
+            path[1] = 7; reject([&] { (void)unpack_inner(path, 0x22, 1, 0); });
+            path[1] = 8; path[10] = 1;
+            reject([&] { (void)unpack_inner(path, 0x22, 1, 0); });
+            reject([&] { (void)unpack_inner(path, 0x21, 1, 0); });
+        }
         const auto chaff_cell = seal_cell(key, 0x22, 1, 0, 3, h0, text("A"), text("B"), chaff);
         check(chain->receive(key, h0, chaff_cell, 0, delivery).status == ChainStatus::new_accept);
         check(chain->receive(key, h0, chaff_cell, 0, delivery).status == ChainStatus::replay);

@@ -271,13 +271,21 @@ int tunnel_session_pump_tx_udp(tunnel_session* s, uint64_t now_ms)
     for (n = 0; n < 32; ++n) {
         int sent;
         if (!s->has_pending_cell) {
-            pqfold_status_t status = pqfold_tx_cell(s->ctx, s->pending_cell, now_ms);
+            uint8_t token[6];
+            size_t token_len = 0;
+            pqfold_status_t status = pqfold_tx_cell_to(s->ctx, s->pending_cell, token,
+                                                       sizeof(token), &token_len, now_ms);
             if (status == PQFOLD_STATUS_NO_DATA) return 1;
             if (!pq_ok("produce cell", status)) return 0;
+            if (token_len != sizeof(token)) return fail("invalid cell destination");
+            memset(&s->pending_cell_dst, 0, sizeof(s->pending_cell_dst));
+            s->pending_cell_dst.sin_family = AF_INET;
+            memcpy(&s->pending_cell_dst.sin_addr.s_addr, token, 4);
+            memcpy(&s->pending_cell_dst.sin_port, token + 4, 2);
             s->has_pending_cell = 1;
         }
         sent = (int)sendto(s->transport, (const char*)s->pending_cell, PQFOLD_CELL_SIZE, 0,
-                           (const struct sockaddr*)&s->peer, (int)sizeof(s->peer));
+                           (const struct sockaddr*)&s->pending_cell_dst, (int)sizeof(s->pending_cell_dst));
         if (sent < 0 && tunnel_would_block()) return 1;
         if (sent != PQFOLD_CELL_SIZE) return fail("UDP transport send failed");
         s->has_pending_cell = 0;
@@ -532,8 +540,7 @@ int tunnel_session_feed_rx_udp(tunnel_session* s, const uint8_t cell[PQFOLD_CELL
     status = pqfold_rx_cell(s->ctx, cell, token, sizeof(token), now_ms);
     ++s->cells_rx;
     if (status == PQFOLD_OK) {
-        if ((!s->peer_set && !was_active && (cell[0] == 0x20 || cell[0] == 0x21)) ||
-            (was_active && s->opt.allow_roaming && cell[0] == 0x22)) {
+        if (!s->peer_set && !was_active && (cell[0] == 0x20 || cell[0] == 0x21)) {
             s->peer = *from;
             s->peer_set = 1;
         }

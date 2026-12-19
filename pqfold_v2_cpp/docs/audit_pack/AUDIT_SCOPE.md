@@ -2,9 +2,9 @@
 
 ## Snapshot boundary
 
-This inventory fingerprints the v2.1.0-dev ABI v2 / HQC v5.1.0 snapshot of 43
+This inventory fingerprints the v2.1.0-dev ABI v2 / HQC v5.1.0 / F01 snapshot of 43
 critical source/header files: all `src/internal/*.cpp`,
-`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,444 lines.
+`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,601 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
 Windows checkout with CRLF conversion. They identify the source snapshot
 independently of changes outside the listed paths.
@@ -17,9 +17,9 @@ snapshot. The historical release tag remains a separate audit boundary.
 |---|---:|---|
 | `src/internal/aead_siv.cpp` | 722 | `b7ccbe0e2235ae888605641d4c60620a2191ed8f2918391aec8ca328f59f4b73` |
 | `src/internal/aead_siv.hpp` | 33 | `80f747a4f0e615777be7cd94365a49e935841ccd53bfc54d00eb4b22238844b7` |
-| `src/internal/c_abi.cpp` | 334 | `93859e0b99238708ace1714ffbf8e409be247c24c99572e0dfcbe21b93613f56` |
-| `src/internal/cell_framing.cpp` | 210 | `eae3c755344736e4ca6f72e85cb131f0c040c70e80ada5ad7d9cebd20aa7c1ff` |
-| `src/internal/cell_framing.hpp` | 56 | `aa98bf7c14578d2ba53eb85ab22d4fa8c087cf18e41f61b2807bc295137c2611` |
+| `src/internal/c_abi.cpp` | 355 | `ed23688d820b9bc1cac2b83ac43a451950d953a0d9d7b7f61222d4f37496d282` |
+| `src/internal/cell_framing.cpp` | 221 | `19a6731fae703629b34b93e6905ddcad7bc246c5f2835f45497b470e465531d9` |
+| `src/internal/cell_framing.hpp` | 58 | `dbad70a28091af37b2927970047866ca567e3775e1c106b02825d401f8bfe18c` |
 | `src/internal/combiner.cpp` | 154 | `f061a19cc8fb1a00dddb11ab97e2767b4a54f8f0300bb1cc1991509a6fa41302` |
 | `src/internal/combiner.hpp` | 28 | `363ad044fd28e8d4a45a3ee37c7712c0853b8bef236ff6bc4174e6db8ee06a0d` |
 | `src/internal/common.hpp` | 26 | `48b17d62e8671e154e76e2563e8ebcd51bc36c2e22a97b9c8e92ee1cd0e280f2` |
@@ -37,16 +37,16 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/framechain.hpp` | 58 | `8c421a9be5193be9aa6229620e65d258edc37d97f47299be8fdf2ceaf53ada96` |
 | `src/internal/hash_kdf.cpp` | 28 | `c1efb4e52c429b390ac25289a8ff55c015c97f3229273c98c26491d6c7207438` |
 | `src/internal/hash_kdf.hpp` | 18 | `473b6b0182b9a89f2e462d807c94470df1d008d91c328fb84a0fcd750453e4d6` |
-| `src/internal/init_fsm.cpp` | 540 | `d22a37da037fd09686b6d23ff1905d9dfd269e42855e9c4c87c6a6fca39d0dc0` |
-| `src/internal/init_fsm.hpp` | 77 | `a430c887867093202df09a7f849d9e88c4f80fc51422a0f5a25582861e1307c5` |
+| `src/internal/init_fsm.cpp` | 542 | `f2daa905f6946356b3f7252ce34ee741e5049bd9f429fc3733603fa20a2064df` |
+| `src/internal/init_fsm.hpp` | 79 | `5a59cbe467681ac818733aa99867b0e78cdb0882af53b57be4751ba6570c673d` |
 | `src/internal/ir_fec.cpp` | 140 | `40b98f77aaca4a4ba26df0e186e06a93a19c1dfd2fb99d5a9dbc10632ec83d62` |
 | `src/internal/ir_fec.hpp` | 16 | `a8ad5b4a6751fffe4902442e4e162e5166438f4f49252ce192025b64d5dd3e02` |
 | `src/internal/key_schedule.cpp` | 142 | `b0258141e81e9480feca36dab814c58d259733f8ff975b70efa65704dd36f358` |
 | `src/internal/key_schedule.hpp` | 26 | `6ccac4ba7770f187fea2126d0fe1ca27e1b927b7b5e7c02c92db27539d6ebfc0` |
 | `src/internal/nlm512.cpp` | 158 | `7640a265ee079bdd66ee1e510573e4a4093607e21aa6f7489ccc4ae8e8fc9eac` |
 | `src/internal/nlm512.hpp` | 24 | `aa961b32dcd37d7e944cb2c64396341f98e5319de9a7f976dfa517891c31f42d` |
-| `src/internal/node_fsm.cpp` | 848 | `936fd1c1229943ecc813e0efe0f4bc71c000201cebd8c022004cfe9a1a4bd773` |
-| `src/internal/node_fsm.hpp` | 130 | `ae0af6c30a9fd5fd13b24413fd2fc6dad475e2439ce72e22a6a0f068b16afc32` |
+| `src/internal/node_fsm.cpp` | 944 | `5c0379a3fd7a35b918fbe6662179e93f562b753032aeb18b4c1e96790d2f325f` |
+| `src/internal/node_fsm.hpp` | 150 | `43d1d950278eb26dbaf5af1cf73ce0dcb7f42a081c63815d88a6fe4bf2192875` |
 | `src/internal/os_rng.cpp` | 55 | `b129af1e7ff959d05fa1500ac44fc88d340e386a552892f935b9843379b0545a` |
 | `src/internal/os_rng.hpp` | 8 | `297ad28f7aff61fd80dc58a56a52f4e682e82c98932680bd748ebd8cd62bc264` |
 | `src/internal/pq_oqs.cpp` | 133 | `d264a8dd0e75f5accfb673ea08ffe9e0c67e4f6b6d54b0d8619829ce0d074878` |
@@ -57,7 +57,7 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/transcript.cpp` | 118 | `705366a17768160f94042ea2c72d8e16ff82aa21625afdfbf6ed6dd98be17307` |
 | `src/internal/transcript.hpp` | 30 | `14f7a3ada5f78ba72473b2cc933d162328c5e748e7b0019a5d1d3b070b5d75c1` |
 | `src/internal/wire_util.hpp` | 59 | `e9e88fd4523dfb6d25c48308f293aa1a2aaa7f751513d9dad60a3d862881d3f2` |
-| `include/pqfold_v2.h` | 151 | `65a7cc3fd4835495980866e49e4f07465e3cd39c82bb980bd9bbace85e5945d2` |
+| `include/pqfold_v2.h` | 154 | `c3af030c9ac7077eb1b89939cf09749e0507e03e88da9515899ffbd6120145a4` |
 
 ## Dependency and ABI boundary
 
@@ -72,10 +72,10 @@ The Docker verification build pins and checks the liboqs source archive.
 The Monocypher identity remains the provenance recorded in
 `GATE3_REPORT.md`; confirm its exact vendored tree hash before release.
 
-The public ABI surface is intended to contain exactly these twelve C functions:
+The public ABI surface is intended to contain exactly these thirteen C functions:
 `pqfold_create`, `pqfold_destroy`, `pqfold_get_identity`,
 `pqfold_trust_peer`, `pqfold_connect`, `pqfold_send`, `pqfold_recv`,
-`pqfold_rx_cell`, `pqfold_tx_cell`, `pqfold_get_info`,
+`pqfold_rx_cell`, `pqfold_tx_cell`, `pqfold_tx_cell_to`, `pqfold_get_info`,
 `pqfold_export_identity`, and `pqfold_import_identity`. Runtime symbol
 verification is recorded separately in `VERIFICATION_SUMMARY.md`.
 `PQFOLD_ABI_VERSION` is 2. NLM-512 is opt-in via

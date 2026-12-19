@@ -61,10 +61,10 @@ RUN set -eu; \
     nm -D --defined-only "$lib" | awk 'NF >= 3 {print $NF}' | sort -u > /tmp/exports; \
     printf '%s\n' pqfold_connect pqfold_create pqfold_destroy pqfold_get_identity \
       pqfold_get_info pqfold_recv pqfold_rx_cell pqfold_send pqfold_trust_peer \
-      pqfold_tx_cell pqfold_export_identity pqfold_import_identity | sort -u > /tmp/expected; \
-    test "$(wc -l < /tmp/exports)" -eq 12; \
+      pqfold_tx_cell pqfold_tx_cell_to pqfold_export_identity pqfold_import_identity | sort -u > /tmp/expected; \
+    test "$(wc -l < /tmp/exports)" -eq 13; \
     diff -u /tmp/expected /tmp/exports; \
-    printf 'Verified exactly 12 defined dynamic C exports in %s\n' "$lib"; \
+    printf 'Verified exactly 13 defined dynamic C exports in %s\n' "$lib"; \
     cat /tmp/exports
 
 FROM common AS arm64-verify
@@ -128,10 +128,10 @@ RUN set -eu; \
     nm -D --defined-only "$lib" | awk 'NF >= 3 {print $NF}' | sort -u > /tmp/arm64-exports; \
     printf '%s\n' pqfold_connect pqfold_create pqfold_destroy pqfold_get_identity \
       pqfold_get_info pqfold_recv pqfold_rx_cell pqfold_send pqfold_trust_peer \
-      pqfold_tx_cell pqfold_export_identity pqfold_import_identity | sort -u > /tmp/expected-exports; \
-    test "$(wc -l < /tmp/arm64-exports)" -eq 12; \
+      pqfold_tx_cell pqfold_tx_cell_to pqfold_export_identity pqfold_import_identity | sort -u > /tmp/expected-exports; \
+    test "$(wc -l < /tmp/arm64-exports)" -eq 13; \
     diff -u /tmp/expected-exports /tmp/arm64-exports; \
-    printf 'Verified exactly 12 defined AArch64 dynamic C exports in %s\n' "$lib"; \
+    printf 'Verified exactly 13 defined AArch64 dynamic C exports in %s\n' "$lib"; \
     cat /tmp/arm64-exports
 
 FROM x86_64-verify AS verify

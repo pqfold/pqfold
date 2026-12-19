@@ -44,6 +44,10 @@ struct NodeInfo {
     bool hs_a_cached;
     std::uint32_t tx_window_free, tx_window_max;
 };
+struct OutgoingCell {
+    Cell576 cell;
+    PqBuffer destination;
+};
 class NodeFsm {
 public:
     NodeFsm(const Identity& identity, PqBackend& backend, NodeConfig config);
@@ -55,6 +59,8 @@ public:
     std::size_t recv(std::span<std::uint8_t> out);
     RxStatus rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, std::uint64_t now_ms);
     std::optional<Cell576> tx_cell(std::uint64_t now_ms);
+    std::optional<OutgoingCell> tx_cell_with_dst(std::uint64_t now_ms);
+    Bytes tx_destination(std::uint64_t now_ms) const;
     void trigger_fold(std::uint64_t now_ms);
     std::uint32_t start_deep_offer(std::uint64_t now_ms);
     NodeInfo info() const;
@@ -79,6 +85,17 @@ private:
     struct FeedbackState {
         std::uint64_t serial = 0;
         std::map<std::pair<std::uint32_t, std::uint8_t>, std::uint64_t> fec;
+    };
+    struct PendingRoam {
+        PqBuffer addr;
+        std::array<std::uint8_t, 8> token{};
+        std::uint64_t started = 0, deadline = 0, last_probe = 0;
+        unsigned credit = 0;
+        bool probe_pending = true;
+    };
+    struct PathResponse {
+        PqBuffer addr;
+        std::array<std::uint8_t, 8> token{};
     };
     void clear_secrets();
     RxStatus lock();
@@ -116,6 +133,9 @@ private:
     std::deque<std::uint8_t> delivered_;
     std::unique_ptr<std::array<std::uint8_t, 256 * 452>> rx_scratch_;
     PqBuffer peer_addr_;
+    PqBuffer init_retry_addr_;
+    std::optional<PendingRoam> pending_roam_;
+    std::deque<PathResponse> path_responses_;
     Key32 h0_{}, hinit_{}, x_sk_{}, peer_x_{};
     std::array<std::uint8_t, 3168> m_sk_{};
     std::array<std::uint8_t, 1568> peer_m_{};

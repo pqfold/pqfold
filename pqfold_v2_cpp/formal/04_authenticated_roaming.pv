@@ -1,16 +1,25 @@
-free gen0, seq0, seq1, type_c0, dir_a2b: bitstring.
+(* The private delivery channel models a challenge delivered only to addr_roam.
+   The adversary controls source labels on net but cannot relay a challenge
+   delivered to another address to the honest endpoint. Packet counts, timing,
+   token size, retransmissions, and amplification budgets are not modelled. *)
+free gen0, seq0, seq1, type_c0, dir_a2b, dir_b2a: bitstring.
 free addr_old, addr_roam, evil_addr: bitstring.
 free payload0, payload1: bitstring [private].
-free reach_roam: bitstring.
+free path_to_a: channel [private].
 
-event InitiatorSentCell(bitstring, bitstring, bitstring).
+fun path_challenge(bitstring): bitstring [data].
+fun path_response(bitstring): bitstring [data].
+fun path_wire(bitstring, bitstring): bitstring [data].
+
+event InitiatorPathResponse(bitstring, bitstring, bitstring, bitstring).
 event PeerAddrMigrated(bitstring, bitstring, bitstring, bitstring).
 event ReplayRejected(bitstring, bitstring).
 event ReplayAccepted(bitstring, bitstring).
-event ReachPeerAddrMigrated(bitstring, bitstring).
+event ReachPeerAddrMigrated(bitstring).
 event ReachReplayRejected(bitstring).
+event ReachPathResponse(bitstring).
 
-let Initiator(tx_key: bitstring, h0: bitstring) =
+let Initiator(tx_key: bitstring, rx_key: bitstring, h0: bitstring) =
   let parent0 = c0_initial(h0, gen0, node_a, node_b) in
   let c1 = seal_cell(
       tx_key, type_c0, dir_a2b, gen0, seq0, h0,
@@ -19,12 +28,22 @@ let Initiator(tx_key: bitstring, h0: bitstring) =
   let c2 = seal_cell(
       tx_key, type_c0, dir_a2b, gen0, seq1, h0,
       node_a, node_b, c0_plain(parent1, seq1, payload1)) in
-  event InitiatorSentCell(node_a, node_b, seq0);
   out(net, wire_from(addr_old, c1));
-  event InitiatorSentCell(node_a, node_b, seq1);
-  out(net, wire_from(addr_roam, c2)).
+  out(net, wire_from(addr_roam, c2));
+  in(path_to_a, challenge_wire: bitstring);
+  let path_wire(challenge_nonce, challenge_cell) = challenge_wire in
+  let path_challenge(tok) = open_cell(
+      challenge_cell, rx_key, type_c0, dir_b2a, gen0, challenge_nonce,
+      h0, node_b, node_a) in
+  new response_nonce: bitstring;
+  let response = seal_cell(
+      tx_key, type_c0, dir_a2b, gen0, response_nonce, h0,
+      node_a, node_b, path_response(tok)) in
+  event InitiatorPathResponse(node_a, node_b, addr_roam, tok);
+  event ReachPathResponse(addr_roam);
+  out(net, wire_from(addr_roam, path_wire(response_nonce, response))).
 
-let ContinueRoaming(tx_key: bitstring, h0: bitstring,
+let ContinueRoaming(tx_key: bitstring, rx_key: bitstring, h0: bitstring,
                     parent0: bitstring, nonce0: bitstring,
                     first_cell: bitstring) =
   in(net, roaming_wire: bitstring);
@@ -36,23 +55,37 @@ let ContinueRoaming(tx_key: bitstring, h0: bitstring,
   let expected_parent = c0_link(parent0, nonce0, first_cell, gen0) in
   if nonce1 = seq1 then
   if parent1 = expected_parent then
-    let peer_addr = source2 in
-    event PeerAddrMigrated(node_b, node_a, peer_addr, nonce1);
-    event ReachPeerAddrMigrated(peer_addr, nonce1)
-  else 0
-  else 0.
+    new tok: bitstring;
+    new challenge_nonce: bitstring;
+    let challenge = seal_cell(
+        rx_key, type_c0, dir_b2a, gen0, challenge_nonce, h0,
+        node_b, node_a, path_challenge(tok)) in
+    out(net, wire_from(source2, path_wire(challenge_nonce, challenge)));
+    ( (if source2 = addr_roam then
+         out(path_to_a, path_wire(challenge_nonce, challenge)) else 0)
+    | (in(net, response_wire: bitstring);
+       let wire_from(response_addr, response_payload) = response_wire in
+       let path_wire(response_nonce, response_cell) = response_payload in
+       let path_response(response_tok) = open_cell(
+           response_cell, tx_key, type_c0, dir_a2b, gen0, response_nonce,
+           h0, node_a, node_b) in
+       if response_addr = source2 then
+       if response_tok = tok then
+         event PeerAddrMigrated(node_b, node_a, source2, tok);
+         event ReachPeerAddrMigrated(source2)
+       else 0 else 0) )
+  else 0 else 0.
 
-let Responder(tx_key: bitstring, h0: bitstring) =
+let Responder(tx_key: bitstring, rx_key: bitstring, h0: bitstring) =
   in(net, first_wire: bitstring);
   let wire_from(source1, first_cell) = first_wire in
   let first_plain = open_cell(
       first_cell, tx_key, type_c0, dir_a2b, gen0, seq0,
       h0, node_a, node_b) in
   let c0_plain(parent0, nonce0, app0) = first_plain in
+  if source1 = addr_old then
   if parent0 = c0_initial(h0, gen0, node_a, node_b) then
   if nonce0 = seq0 then
-    let peer_addr = source1 in
-    event PeerAddrMigrated(node_b, node_a, peer_addr, nonce0);
     in(net, replay_wire: bitstring);
     let wire_from(replay_addr, replay_cell) = replay_wire in
     let replay_plain = open_cell(
@@ -62,27 +95,26 @@ let Responder(tx_key: bitstring, h0: bitstring) =
     if replay_nonce = nonce0 then
       event ReplayRejected(replay_addr, replay_nonce);
       event ReachReplayRejected(replay_addr);
-      ContinueRoaming(tx_key, h0, parent0, nonce0, first_cell)
+      ContinueRoaming(tx_key, rx_key, h0, parent0, nonce0, first_cell)
     else
-      event PeerAddrMigrated(node_b, node_a, replay_addr, replay_nonce);
       event ReplayAccepted(replay_addr, replay_nonce);
-      ContinueRoaming(tx_key, h0, parent0, nonce0, first_cell)
-  else 0
-  else 0.
+      ContinueRoaming(tx_key, rx_key, h0, parent0, nonce0, first_cell)
+  else 0 else 0 else 0.
 
-query event(ReachPeerAddrMigrated(addr_roam, seq1)).
+query event(ReachPeerAddrMigrated(addr_roam)).
 query event(ReachReplayRejected(evil_addr)).
-query event(PeerAddrMigrated(node_b, node_a, evil_addr, seq0)).
+query event(ReachPathResponse(addr_roam)).
 query attacker(payload0).
 query attacker(payload1).
-query a: bitstring, b: bitstring, addr: bitstring, n: bitstring;
-  event(PeerAddrMigrated(a, b, addr, n)) ==>
-  event(InitiatorSentCell(b, a, n)).
-query addr: bitstring, n: bitstring;
-  event(ReplayAccepted(addr, n)).
+query a: bitstring, b: bitstring, addr: bitstring, tok: bitstring;
+  event(PeerAddrMigrated(b, a, addr, tok)) ==>
+  event(InitiatorPathResponse(a, b, addr, tok)).
+query tok: bitstring; event(PeerAddrMigrated(node_b, node_a, evil_addr, tok)).
+query addr: bitstring, n: bitstring; event(ReplayAccepted(addr, n)).
 
 process
   new tx_key: bitstring;
+  new rx_key: bitstring;
   new h0: bitstring;
-  ( Initiator(tx_key, h0)
-  | Responder(tx_key, h0) )
+  ( Initiator(tx_key, rx_key, h0)
+  | Responder(tx_key, rx_key, h0) )

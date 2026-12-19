@@ -26,6 +26,14 @@ struct TrustedPair {
 
 TrustedPair trusted_pair;
 
+pqfold_status_t tx_cell(pqfold_ctx* ctx, std::uint8_t* cell, std::uint64_t now)
+{
+    std::array<std::uint8_t, 8> destination{};
+    std::size_t destination_size = 0;
+    return pqfold_tx_cell_to(ctx, cell, destination.data(), destination.size(),
+                             &destination_size, now);
+}
+
 std::uint8_t random_byte()
 {
     random_state ^= random_state << 13;
@@ -80,7 +88,7 @@ bool initialize_pair()
             pqfold_ctx* receiver = from_a ? trusted_pair.responder : trusted_pair.initiator;
             const auto& source = from_a ? trusted_pair.addr_a : trusted_pair.addr_b;
             const pqfold_status_t sent =
-                pqfold_tx_cell(sender, cell.data(), trusted_pair.now);
+                tx_cell(sender, cell.data(), trusted_pair.now);
             if (sent == PQFOLD_OK) {
                 const pqfold_status_t received = pqfold_rx_cell(
                     receiver, cell.data(), source.data(), source.size(), trusted_pair.now);
@@ -151,7 +159,7 @@ void exercise(const std::uint8_t* data, std::size_t size)
                                    source.size(), trusted_pair.now));
             break;
         case 2:
-            (void)pqfold_tx_cell(target, cell.data(), trusted_pair.now);
+            (void)tx_cell(target, cell.data(), trusted_pair.now);
             break;
         case 3: {
             const std::size_t length = 1u + data[i] % app.size();
@@ -171,7 +179,7 @@ void exercise(const std::uint8_t* data, std::size_t size)
     }
     const std::uint8_t payload = size == 0 ? 0 : data[0];
     if (pqfold_send(trusted_pair.initiator, &payload, 1, trusted_pair.now) == PQFOLD_OK &&
-        pqfold_tx_cell(trusted_pair.initiator, outgoing.data(), trusted_pair.now) == PQFOLD_OK) {
+        tx_cell(trusted_pair.initiator, outgoing.data(), trusted_pair.now) == PQFOLD_OK) {
         note_rx(pqfold_rx_cell(trusted_pair.responder, outgoing.data(),
                                trusted_pair.addr_a.data(), trusted_pair.addr_a.size(),
                                trusted_pair.now));

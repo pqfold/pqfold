@@ -509,6 +509,8 @@ bool InitFSM::is_validated_addr(Bytes addr) const {
 bool InitFSM::hs_a_cached() const { return !s_->hs_erased && (s_->result || s_->responder_state); }
 double InitFSM::p_hat() const { return s_->fec.loss.p_hat(); }
 bool InitFSM::has_outbound_or_retry() const { return s_->outbound || s_->retry.has_value(); }
+bool InitFSM::has_retry() const { return s_->retry.has_value(); }
+void InitFSM::discard_retry() { s_->retry.reset(); }
 bool InitFSM::responder_active() const { return role_ == Role::responder && s_->responder_state; }
 std::uint64_t InitFSM::responder_started_ms() const {
     if (!responder_active()) throw std::invalid_argument("responder handshake not active");

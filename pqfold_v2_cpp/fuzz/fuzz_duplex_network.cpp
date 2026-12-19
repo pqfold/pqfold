@@ -15,6 +15,7 @@
 namespace {
 struct Packet {
     std::array<std::uint8_t, PQFOLD_CELL_SIZE> cell{};
+    std::array<std::uint8_t, 6> destination{};
     bool from_a = false;
 };
 
@@ -116,6 +117,9 @@ void drain_app(pqfold_ctx* ctx, std::vector<std::uint8_t>& expected,
 
 void deliver(Packet packet, std::uint8_t mode)
 {
+    const auto& destination = packet.from_a ? duplex.addr_b
+        : (duplex.a_roamed ? duplex.roam_addr : duplex.addr_a);
+    if (packet.destination != destination) return;
     pqfold_ctx* receiver = packet.from_a ? duplex.b : duplex.a;
     const auto& normal_addr = packet.from_a
         ? (duplex.a_roamed ? duplex.roam_addr : duplex.addr_a) : duplex.addr_b;
@@ -174,8 +178,11 @@ void pump(std::uint8_t mode, unsigned rounds)
         std::vector<Packet> ready;
         for (bool from_a : {true, false}) {
             Packet packet;
-            const pqfold_status_t status = pqfold_tx_cell(
-                from_a ? duplex.a : duplex.b, packet.cell.data(), duplex.now);
+            std::size_t destination_size = 0;
+            const pqfold_status_t status = pqfold_tx_cell_to(
+                from_a ? duplex.a : duplex.b, packet.cell.data(), packet.destination.data(),
+                packet.destination.size(), &destination_size, duplex.now);
+            if (status == PQFOLD_OK && destination_size != packet.destination.size()) std::abort();
             if (status == PQFOLD_OK) {
                 packet.from_a = from_a;
                 ready.push_back(packet);
@@ -230,9 +237,13 @@ bool initialize()
     for (unsigned tick = 0; tick < 2000; ++tick) {
         for (bool from_a : {true, false}) {
             Packet packet;
-            const pqfold_status_t status = pqfold_tx_cell(
-                from_a ? duplex.a : duplex.b, packet.cell.data(), duplex.now);
+            std::size_t destination_size = 0;
+            const pqfold_status_t status = pqfold_tx_cell_to(
+                from_a ? duplex.a : duplex.b, packet.cell.data(), packet.destination.data(),
+                packet.destination.size(), &destination_size, duplex.now);
             if (status == PQFOLD_OK) {
+                if (destination_size != packet.destination.size() ||
+                    packet.destination != (from_a ? duplex.addr_b : duplex.addr_a)) return false;
                 packet.from_a = from_a;
                 const auto& source = from_a ? duplex.addr_a : duplex.addr_b;
                 pqfold_ctx* receiver = from_a ? duplex.b : duplex.a;
