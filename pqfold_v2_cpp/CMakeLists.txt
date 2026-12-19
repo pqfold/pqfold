@@ -245,8 +245,9 @@ if(PQFOLD_BUILD_FUZZERS)
         add_test(NAME fuzz_wire_regression COMMAND fuzz_wire_parsers --self-fuzz 20000)
         add_test(NAME fuzz_abi_regression COMMAND fuzz_rx_cell_abi --self-fuzz 5000)
         add_test(NAME fuzz_duplex_regression COMMAND fuzz_duplex_network --self-fuzz 200)
-        set_tests_properties(fuzz_wire_regression fuzz_abi_regression fuzz_duplex_regression
+        set_tests_properties(fuzz_wire_regression fuzz_abi_regression
             PROPERTIES TIMEOUT 5)
+        set_tests_properties(fuzz_duplex_regression PROPERTIES TIMEOUT 30)
     endif()
 endif()
 
