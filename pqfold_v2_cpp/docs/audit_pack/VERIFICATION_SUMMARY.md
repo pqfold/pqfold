@@ -22,12 +22,13 @@ arguments can override the default source and hash. liboqs states MIT for
 the project, with separate notices for some included third-party code.
 Disabling OpenSSL is not evidence of constant-time behavior.
 
-## Current v2.1.0-dev verification snapshot
+## v2.1.0 release-candidate verification baseline
 
-The development snapshot uses C11 ABI v2, liboqs `0.17.0`, HQC-5 v5.1.0,
-and exactly 13 dynamic exports. The Linux x86_64 Docker verify target
-passed 36/36 CTests after the protocol spin-out. The selected Linux ARM64/QEMU
-matrix passed 7/7 tests after the same change.
+The v2.1.0 release-candidate source snapshot uses C11 ABI v2, liboqs
+`0.17.0`, HQC-5 v5.1.0, and exactly 13 dynamic exports. The Linux x86_64
+Docker verify target passed 36/36 CTests, including the deterministic
+release-bundle tests. The selected Linux ARM64/QEMU matrix passed 7/7 tests
+after the protocol spin-out.
 AEAD reports `(ARMv8 hardware)` under `-cpu max`; this is emulation and not
 physical ARM64 hardware. The earlier complete QEMU matrix attempt passed
 28/37 before the test set changed, so a full clean ARM64 CTest claim remains

@@ -2,7 +2,7 @@
 
 ## Snapshot boundary
 
-This inventory fingerprints the v2.1.0-dev ABI v2 / HQC v5.1.0 / F01 snapshot of 41
+This inventory fingerprints the v2.1.0 ABI v2 / HQC v5.1.0 / F01 snapshot of 41
 critical source/header files: all `src/internal/*.cpp`,
 `src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,462 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a

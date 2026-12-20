@@ -6,10 +6,10 @@
   "metadata": {
     "component": {
       "type": "library",
-      "bom-ref": "pkg:generic/pqfold-v2@2.1.0-dev",
+      "bom-ref": "pkg:generic/pqfold-v2@2.1.0",
       "name": "pqfold_v2",
-      "version": "2.1.0-dev",
-      "purl": "pkg:generic/pqfold-v2@2.1.0-dev",
+      "version": "2.1.0",
+      "purl": "pkg:generic/pqfold-v2@2.1.0",
       "licenses": [
         {
           "expression": "AGPL-3.0-or-later"
@@ -156,9 +156,9 @@
     },
     {
       "type": "data",
-      "bom-ref": "pkg:generic/pqfold-test-vectors@2.1.0-dev",
+      "bom-ref": "pkg:generic/pqfold-test-vectors@2.1.0",
       "name": "PQ-Fold test vectors and validation datasets",
-      "version": "2.1.0-dev",
+      "version": "2.1.0",
       "scope": "excluded",
       "description": "Repository test-only data; not linked into or distributed as part of the libpqfold_v2 runtime library. Per-file provenance and hashes are recorded in pqfold_v2_cpp/tests/vectors/SOURCES.txt and THIRD_PARTY_NOTICES.md.",
       "properties": [
@@ -271,7 +271,7 @@
   ],
   "dependencies": [
     {
-      "ref": "pkg:generic/pqfold-v2@2.1.0-dev",
+      "ref": "pkg:generic/pqfold-v2@2.1.0",
       "dependsOn": [
         "pkg:generic/monocypher@55158d37",
         "pkg:github/open-quantum-safe/liboqs@0.17.0",
@@ -297,7 +297,7 @@
       "dependsOn": []
     },
     {
-      "ref": "pkg:generic/pqfold-test-vectors@2.1.0-dev",
+      "ref": "pkg:generic/pqfold-test-vectors@2.1.0",
       "dependsOn": []
     },
     {

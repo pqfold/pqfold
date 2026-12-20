@@ -40,6 +40,7 @@ COPY pqfold_v2_cpp/include/ /workspace/pqfold_v2_cpp/include/
 COPY pqfold_v2_cpp/src/ /workspace/pqfold_v2_cpp/src/
 COPY pqfold_v2_cpp/third_party/ /workspace/pqfold_v2_cpp/third_party/
 COPY pqfold_v2_cpp/tests/ /workspace/pqfold_v2_cpp/tests/
+COPY pqfold_v2_cpp/scripts/ /workspace/pqfold_v2_cpp/scripts/
 COPY pqfold_v2_cpp/examples/ /workspace/pqfold_v2_cpp/examples/
 COPY pqfold_v2_cpp/apps/ /workspace/pqfold_v2_cpp/apps/
 COPY pqfold_v2_cpp/fuzz/ /workspace/pqfold_v2_cpp/fuzz/
@@ -52,6 +53,7 @@ RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build-x86_64 -G Ninja \
       -DCMAKE_CXX_COMPILER=clang++ \
       -DBUILD_TESTING=ON \
       -DPQFOLD_OQS_DIR=/opt/liboqs \
+    && grep -Fxq 'Version: 2.1.0' /workspace/build-x86_64/pqfold_v2.pc \
     && cmake --build /workspace/build-x86_64 --parallel 2 \
     && ctest --test-dir /workspace/build-x86_64 --output-on-failure
 

@@ -1,0 +1,211 @@
+# SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: PQ-Fold v2.1.0 release preparation
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_ref:
+        description: Existing version tag to verify and package
+        required: true
+        default: v2.1.0
+        type: string
+      run_attestation:
+        description: Request provenance attestation (requires repository support)
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_ref || github.ref }}
+          fetch-depth: 0
+
+      - name: Validate release metadata, line endings, and source fingerprints
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import re
+          import subprocess
+          import tomllib
+
+          base = pathlib.Path("pqfold_v2_cpp")
+          bom_path = base / "docs/audit_pack/sbom.cdx.json"
+          bom = json.loads(bom_path.read_text(encoding="utf-8"))
+          if bom.get("bomFormat") != "CycloneDX" or bom.get("specVersion") != "1.5":
+              raise SystemExit("SBOM must use CycloneDX 1.5")
+          component = bom.get("metadata", {}).get("component", {})
+          if component.get("version") != "2.1.0":
+              raise SystemExit("SBOM root version must be 2.1.0")
+          if {"expression": "AGPL-3.0-or-later"} not in component.get("licenses", []):
+              raise SystemExit("SBOM root license must be AGPL-3.0-or-later")
+          if "nlm" in bom_path.read_text(encoding="utf-8").lower():
+              raise SystemExit("SBOM must not contain NLM references")
+
+          reuse = tomllib.loads((base / "REUSE.toml").read_text(encoding="utf-8"))
+          if reuse.get("version") != 1:
+              raise SystemExit("unexpected REUSE.toml version")
+
+          lf_files = [
+              base / "scripts/build_release_bundle.py",
+              base / "tests/test_release_bundle.py",
+              pathlib.Path(".github/workflows/release.yml"),
+              base / "docs/RELEASE_NOTES_V2_1_0.md",
+              base / "docs/audit_pack/AUDIT_SCOPE.md",
+              base / "docs/audit_pack/VERIFICATION_SUMMARY.md",
+              base / "docs/V2_1_RELEASE_CHECKLIST.md",
+              base / "docs/FUTURE_BACKLOG.md",
+              base / "THIRD_PARTY_NOTICES.md",
+          ]
+          for path in lf_files:
+              if b"\r" in path.read_bytes():
+                  raise SystemExit(f"CR byte in required LF file: {path}")
+
+          scope = (base / "docs/audit_pack/AUDIT_SCOPE.md").read_text(encoding="utf-8")
+          pattern = (
+              r"^\| `(src/internal/[^`]+|include/pqfold_v2\.h)` \| "
+              r"(\d+) \| `([0-9a-f]{64})` \|$"
+          )
+          rows = re.findall(pattern, scope, re.MULTILINE)
+          if len(rows) != 41 or len({row[0] for row in rows}) != 41:
+              raise SystemExit("expected 41 distinct core inventory entries")
+          if sum(int(row[1]) for row in rows) != 6462:
+              raise SystemExit("core inventory line count must be 6462")
+          for name, count, expected in rows:
+              blob = subprocess.run(
+                  ["git", "show", f"HEAD:pqfold_v2_cpp/{name}"],
+                  check=True, stdout=subprocess.PIPE,
+              ).stdout
+              if (
+                  hashlib.sha256(blob).hexdigest() != expected
+                  or len(blob.splitlines()) != int(count)
+                  or (base / name).read_bytes() != blob
+              ):
+                  raise SystemExit(f"fingerprint mismatch: {name}")
+          print("41/41 Git and working-tree source fingerprints match; 6462 LOC")
+          PY
+
+      - name: Build and run Linux x86_64 verification
+        run: docker build --tag pqfold-v210-verify:x86_64 --target verify -f pqfold_v2_cpp/Dockerfile.verify .
+
+      - name: Build and run Linux ARM64/QEMU verification
+        run: docker build --tag pqfold-v210-verify:arm64 --target arm64-verify -f pqfold_v2_cpp/Dockerfile.verify .
+
+      - name: Run deterministic release-bundle tests
+        run: python3 -m unittest discover -s pqfold_v2_cpp/tests -p test_release_bundle.py -v
+
+      - name: Remove temporary verification images
+        if: always()
+        shell: bash
+        run: |
+          for image in pqfold-v210-verify:x86_64 pqfold-v210-verify:arm64; do
+            if docker image inspect "$image" >/dev/null 2>&1; then
+              docker image rm "$image"
+            fi
+          done
+
+  package:
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.release-meta.outputs.version }}
+      tag_ref: ${{ steps.release-meta.outputs.tag_ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_ref || github.ref }}
+          fetch-depth: 0
+
+      - name: Resolve release version and tag
+        id: release-meta
+        shell: bash
+        env:
+          INPUT_TAG_REF: ${{ inputs.tag_ref }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag_ref="$INPUT_TAG_REF"
+          else
+            tag_ref="$GITHUB_REF_NAME"
+          fi
+          if [[ "$tag_ref" != v* ]]; then
+            echo "Expected a v-prefixed release tag, got: $tag_ref" >&2
+            exit 1
+          fi
+          version="${tag_ref#v}"
+          echo "tag_ref=$tag_ref" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build deterministic release bundle
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.release-meta.outputs.version }}
+          RELEASE_TAG: ${{ steps.release-meta.outputs.tag_ref }}
+        run: |
+          python3 pqfold_v2_cpp/scripts/build_release_bundle.py \
+            --version "$RELEASE_VERSION" \
+            --ref "$RELEASE_TAG" \
+            --output-dir "$RUNNER_TEMP/release-bundle" \
+            --check-reproducible
+          python3 pqfold_v2_cpp/scripts/build_release_bundle.py \
+            --output-dir "$RUNNER_TEMP/release-bundle" \
+            --verify
+          sha256sum -c "$RUNNER_TEMP/release-bundle/SHA256SUMS.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pqfold-v${{ steps.release-meta.outputs.version }}-release-bundle
+          path: ${{ runner.temp }}/release-bundle/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Create draft GitHub Release for pushed tags
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release-meta.outputs.tag_ref }}
+        shell: bash
+        run: |
+          gh release create "$RELEASE_TAG" \
+            --draft \
+            --verify-tag \
+            --title "$RELEASE_TAG" \
+            --notes-file pqfold_v2_cpp/docs/RELEASE_NOTES_V2_1_0.md \
+            "$RUNNER_TEMP"/release-bundle/*
+
+  attest:
+    needs: package
+    if: ${{ github.event.repository.private == false || inputs.run_attestation }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pqfold-v${{ needs.package.outputs.version }}-release-bundle
+          path: ${{ runner.temp }}/release-bundle
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/release-bundle/pqfold-v${{ needs.package.outputs.version }}-src.tar.gz
+            ${{ runner.temp }}/release-bundle/sbom.cdx.json
+            ${{ runner.temp }}/release-bundle/RELEASE_MANIFEST.json
+            ${{ runner.temp }}/release-bundle/SHA256SUMS.txt

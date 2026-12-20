@@ -60,3 +60,6 @@ jobs:
                   raise SystemExit(f"fingerprint mismatch: {name}")
           print("41/41 Git and working-tree source fingerprints match")
           PY
+
+      - name: Run deterministic release-bundle tests
+        run: python3 -m unittest discover -s pqfold_v2_cpp/tests -p test_release_bundle.py -v

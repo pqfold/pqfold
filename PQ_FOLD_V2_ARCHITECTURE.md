@@ -1,6 +1,6 @@
-# PQ-Fold v2.1-dev — Architecture Blueprint (Gate 0)
+# PQ-Fold v2.1.0 — Architecture Blueprint (Gate 0)
 
-**Status: v2.1 development profile.** This profile does **not** close Gate 1,
+**Status: v2.1.0 profile.** This profile does **not** close Gate 1,
 authorize protocol implementation before Gate 1 acceptance, or claim a
 security proof or production readiness. The remaining engineering and
 independent-review items are listed in Section 11.

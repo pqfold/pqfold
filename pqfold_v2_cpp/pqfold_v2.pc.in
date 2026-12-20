@@ -5,6 +5,6 @@ includedir=@PQFOLD_PC_INCLUDEDIR@
 
 Name: pqfold_v2
 Description: PQ-Fold v2 C ABI
-Version: 2.0.0
+Version: @PROJECT_VERSION@
 Libs: -L${libdir} -lpqfold_v2
 Cflags: -I${includedir}

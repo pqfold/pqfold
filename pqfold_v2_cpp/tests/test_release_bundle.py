@@ -1,0 +1,178 @@
+# SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "build_release_bundle.py"
+RELEASE_DOCS = (
+    "pqfold_v2_cpp/docs/audit_pack/sbom.cdx.json",
+    "pqfold_v2_cpp/docs/audit_pack/AUDIT_SCOPE.md",
+    "pqfold_v2_cpp/docs/audit_pack/APPSEC_BRIEF.md",
+    "pqfold_v2_cpp/THIRD_PARTY_NOTICES.md",
+    "pqfold_v2_cpp/COMMERCIAL_LICENSING.md",
+    "pqfold_v2_cpp/docs/audit_pack/VERIFICATION_SUMMARY.md",
+    "pqfold_v2_cpp/docs/RELEASE_NOTES_V2_1_0.md",
+)
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+
+class ReleaseBundleTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory(prefix="pqfold-release-test-")
+        self.base = Path(self.temporary.name)
+        self.repo = self.base / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "--quiet")
+        git(self.repo, "config", "user.name", "Release Bundle Test")
+        git(self.repo, "config", "user.email", "release-bundle-test")
+        self._create_fixture()
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "--quiet", "-m", "fixture")
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def _create_fixture(self) -> None:
+        core_paths = [
+            f"src/internal/fixture_{index:02}.cpp" for index in range(20)
+        ] + [
+            f"src/internal/fixture_{index:02}.hpp" for index in range(20)
+        ] + ["include/pqfold_v2.h"]
+        rows = []
+        for index, name in enumerate(core_paths):
+            line_count = 158 if index < 25 else 157
+            contents = b"core fixture line\n" * line_count
+            path = self.repo / "pqfold_v2_cpp" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(contents)
+            rows.append(
+                f"| `{name}` | {line_count} | "
+                f"`{hashlib.sha256(contents).hexdigest()}` |"
+            )
+
+        scope = (
+            "# Audit scope fixture\n\n"
+            "This fixture records 41 critical files and 6,462 lines.\n\n"
+            "| File | Lines | SHA-256 |\n|---|---:|---|\n"
+            + "\n".join(rows)
+            + "\n"
+        )
+        scope_path = self.repo / "pqfold_v2_cpp/docs/audit_pack/AUDIT_SCOPE.md"
+        scope_path.parent.mkdir(parents=True, exist_ok=True)
+        scope_path.write_text(scope, encoding="utf-8", newline="\n")
+
+        sbom = {
+            "bomFormat": "CycloneDX",
+            "specVersion": "1.5",
+            "metadata": {
+                "component": {
+                    "type": "library",
+                    "bom-ref": "pkg:generic/pqfold-v2@2.1.0",
+                    "name": "pqfold_v2",
+                    "version": "2.1.0",
+                    "purl": "pkg:generic/pqfold-v2@2.1.0",
+                    "licenses": [{"expression": "AGPL-3.0-or-later"}],
+                },
+                "properties": [
+                    {
+                        "name": "pqfold:coreScope",
+                        "value": "41 files; 6462 lines; see AUDIT_SCOPE.md",
+                    }
+                ],
+            },
+            "components": [],
+            "dependencies": [
+                {"ref": "pkg:generic/pqfold-v2@2.1.0", "dependsOn": []}
+            ],
+        }
+        sbom_path = self.repo / "pqfold_v2_cpp/docs/audit_pack/sbom.cdx.json"
+        sbom_path.write_text(
+            json.dumps(sbom, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
+        for relative in RELEASE_DOCS:
+            path = self.repo / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                path.write_text(
+                    f"Release bundle fixture: {relative}\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+
+    def run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
+            cwd=self.repo,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+
+    def test_reproducible_archive_and_bundle(self) -> None:
+        output = self.base / "bundle-repro"
+        result = self.run_cli(
+            "--version",
+            "2.1.0",
+            "--ref",
+            "HEAD",
+            "--output-dir",
+            str(output),
+            "--check-reproducible",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Reproducibility check: PASS (2/2)", result.stdout)
+        archive = output / "pqfold-v2.1.0-src.tar.gz"
+        self.assertTrue(archive.is_file())
+        manifest = json.loads((output / "RELEASE_MANIFEST.json").read_text())
+        self.assertEqual(manifest["core_inventory_files"], 41)
+        self.assertEqual(manifest["core_inventory_lines"], 6462)
+        self.assertEqual(manifest["abi_exports"], 13)
+
+    def test_refuses_output_inside_repository(self) -> None:
+        output = self.repo / "nested-bundle"
+        result = self.run_cli("--output-dir", str(output))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("outside the Git repository", result.stderr)
+        self.assertFalse(output.exists())
+
+    def test_verify_bundle_and_external_attachment(self) -> None:
+        output = self.base / "bundle-verify"
+        attachment = self.base / "arena-evidence.bin"
+        attachment.write_bytes(b"fixture external evidence\n")
+        result = self.run_cli(
+            "--output-dir",
+            str(output),
+            "--attach",
+            str(attachment),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        verify = self.run_cli("--output-dir", str(output), "--verify")
+        self.assertEqual(verify.returncode, 0, verify.stderr)
+        self.assertTrue(
+            (output / "external-attachments/arena-evidence.bin").is_file()
+        )
+
+        (output / "external-attachments/arena-evidence.bin").write_bytes(b"tampered")
+        tampered = self.run_cli("--output-dir", str(output), "--verify")
+        self.assertNotEqual(tampered.returncode, 0)
+        self.assertIn("mismatch", tampered.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(pqfold_v2_gate1a LANGUAGES C CXX)
+project(pqfold_v2_gate1a VERSION 2.1.0 LANGUAGES C CXX)
 
 include(CTest)
 include(GNUInstallDirs)

@@ -1,0 +1,64 @@
+<!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
+# PQ-Fold v2.1.0 AppSec brief
+
+## Cryptographic and implementation profile
+
+PQ-Fold v2.1.0 uses X25519, ML-KEM-1024, HQC-5 v5.1.0, ML-DSA-87,
+AES-256-GCM-SIV, SHA-256, SHA-3, and Ed25519 through the standard integrated
+implementations. The core contains 0 custom cryptographic primitives. The
+3-KEM composition is protocol construction, not a claim of an independently
+verified combiner proof.
+
+The delivery boundary is a C11 sans-I/O API: no sockets, threads, TUN devices,
+or network state machines are exposed inside the 41-file core. The core is
+the exact 41-file/6,462-line inventory in
+[AUDIT_SCOPE.md](AUDIT_SCOPE.md), and `pqfold_v2.h` exposes exactly 13
+`pqfold_*` C exports.
+
+## Verification snapshot
+
+| Surface | Result |
+|---|---|
+| Windows x64 MSVC Release | 36/36 CTests; 13 DLL exports |
+| Linux x86_64 Docker verify | 36/36 CTests; 13 dynamic exports |
+| Linux ARM64 QEMU `-cpu max` | 7/7 selected tests; `(ARMv8 hardware)` AES/POLYVAL; 13 exports; emulation only |
+| ProVerif 2.05 | 21 reachable states; 25 security queries proven; 0 unproved |
+| Fuzzing | 3 ASan/UBSan libFuzzer targets; 3.3M+ runs; 0 crashes |
+| Memcheck | 12/12 cases; 0 Valgrind errors |
+| TIMECOP | `fuzz_timecop` on `54dd768`; 0 reported errors; bounded timing evidence only |
+| Arena | 150/150 PQ-Fold outcomes across the 4-side 375-trial snapshot; `wire_overhead_ratio` is endpoint transmit bytes divided by 65,536 payload bytes |
+
+The Arena is a bounded local system comparison, not an equivalent cryptographic
+or Internet-performance claim. Physical ARM64, real hypervisor snapshot
+rollback, and physical TPM verification remain open.
+
+## IP and supply-chain position
+
+PQ-Fold project code is licensed `AGPL-3.0-or-later`; separate OEM exceptions
+are governed by [COMMERCIAL_LICENSING.md](../../COMMERCIAL_LICENSING.md).
+The runtime dependency graph contains 0 third-party copyleft libraries:
+the direct runtime components are Monocypher and liboqs, with their upstream
+licenses and notices retained in
+[THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
+
+The release supply-chain records use CycloneDX 1.5
+[SBOM](sbom.cdx.json), a source/archive manifest, SHA-256 checksums, and
+deterministic source bundling. `R24` closes only repository packaging
+preparation; signed tag publication and provenance verification remain
+operator-controlled.
+
+## Open gates
+
+- R02/R10: independent combiner and implementation/primitive review.
+- R13: complete timing-signal analysis.
+- R19: complete verification on physical ARM64 silicon.
+- R21: real KVM/TPM snapshot and commit verification.
+- R07: deployment-specific DPI and observability boundaries.
+- S12: IPv6, WinTun/utun, and reconnect regression coverage.
+- S16: verify and publish public project contacts.
+
+No independent audit, certification, or production-readiness claim is made
+by this brief. Deployment-specific legal, export, cryptographic, and threat
+model review remains required.

@@ -12,6 +12,9 @@ bilateral license for the rights-holder-owned project code; it is not an
 assignment of copyright and does not change the public license for other
 recipients.
 
+OEM application-security reviewers should begin with the one-page
+[AppSec brief](docs/audit_pack/APPSEC_BRIEF.md).
+
 Third-party libraries, test vectors, and tooling are not relicensed by an
 OEM agreement. They remain subject to their own notices and terms listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and

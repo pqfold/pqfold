@@ -63,7 +63,9 @@ outlined in [ROADMAP.md](ROADMAP.md).
 - **R17 (future expansion):** `R17` P4A regression is closed on `54dd768`
   (libFuzzer, Memcheck 12/12, and `fuzz_timecop` 0 errors); expanding TIMECOP
   taint coverage to additional session/compiler targets remains future work.
-- **R24:** publish verifiable release signatures and build provenance across
-  sources, dependencies, and produced artifacts.
+- **R24:** deterministic source bundling, a release manifest, checksums, and
+  a draft-only release workflow are prepared. Keep the gate open until the
+  operator signs `v2.1.0`, runs the workflow on that tag, and verifies the
+  published provenance and artifacts.
 - **S16:** update and verify public project contacts (`github.com/pqfold` and
   `@pqfold.dev`) after publication.

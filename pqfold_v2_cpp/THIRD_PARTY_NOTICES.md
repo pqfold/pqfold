@@ -1,6 +1,6 @@
 # Third-party notices and provenance
 
-This inventory documents third-party materials used by the `v2.1.0-dev`
+This inventory documents third-party materials used by the `v2.1.0`
 source tree. It is not legal advice, an endorsement, or a claim that a
 third-party component has been independently audited. Component inclusion,
 source hashes, and the runtime boundary are also recorded in the
