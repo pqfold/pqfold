@@ -165,7 +165,7 @@ jobs:
           python3 pqfold_v2_cpp/scripts/build_release_bundle.py \
             --output-dir "$RUNNER_TEMP/release-bundle" \
             --verify
-          sha256sum -c "$RUNNER_TEMP/release-bundle/SHA256SUMS.txt"
+          (cd "$RUNNER_TEMP/release-bundle" && sha256sum -c SHA256SUMS.txt)
 
       - uses: actions/upload-artifact@v4
         with:
