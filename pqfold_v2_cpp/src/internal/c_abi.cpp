@@ -183,6 +183,9 @@ pqfold_status_t pqfold_get_identity(const pqfold_ctx* ctx, std::uint8_t* ed, std
 pqfold_status_t pqfold_export_identity(const pqfold_ctx* ctx, const std::uint8_t* key,
                                         std::uint8_t* out, std::size_t cap, std::size_t* len) {
     if (len) *len = 0;
+    if (out && cap)
+        std::fill_n(out, std::min(cap, static_cast<std::size_t>(PQFOLD_IDENTITY_BLOB_LEN)),
+                    std::uint8_t{0});
     return guard([&]() -> pqfold_status_t {
         if (!ctx || !key || !len || ctx->terminal_status != PQFOLD_OK)
             return PQFOLD_STATUS_INVALID_ARG;

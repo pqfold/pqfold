@@ -13,7 +13,8 @@ void probability(double p) {
     if (!std::isfinite(p) || p < 0 || p > 0.5) throw std::invalid_argument("invalid loss estimate");
 }
 void check_params(unsigned k, std::size_t size) {
-    if (!k || k > 32 || !size || size > k * 512) throw std::invalid_argument("invalid FEC message");
+    if (!k || k > kFecDataShardMax || !size || size > k * 512)
+        throw std::invalid_argument("invalid FEC message");
 }
 std::uint64_t expiry(std::uint64_t now) {
     return now > std::numeric_limits<std::uint64_t>::max() - deadline ?
@@ -21,7 +22,7 @@ std::uint64_t expiry(std::uint64_t now) {
 }
 }
 unsigned r_init(unsigned k, double p_hat) {
-    if (!k || k > 32) throw std::invalid_argument("invalid FEC k");
+    if (!k || k > kFecDataShardMax) throw std::invalid_argument("invalid FEC k");
     probability(p_hat);
     return p_hat < 0.01 ? 0 : std::min(64u - k,
         static_cast<unsigned>(std::ceil(k * p_hat / (1 - p_hat) * 1.25)));
@@ -73,7 +74,7 @@ void FecOutbound::request_impl(unsigned missing, std::uint64_t now, std::optiona
     if (!available) throw FecTimeout("FEC retransmission budget exhausted");
     if (feedback_id) {
         feedback_.push_back(*feedback_id);
-        if (feedback_.size() > 256) feedback_.pop_front();
+        if (feedback_.size() > kFecFeedbackHistoryMax) feedback_.pop_front();
     }
     for (unsigned i = 0; i < std::min(missing, available); ++i) {
         if (next_unused_ < 64) pending_.push_back(next_unused_++);
@@ -86,7 +87,7 @@ void FecOutbound::request_impl(unsigned missing, std::uint64_t now, std::optiona
 std::optional<unsigned> FecOutbound::next_shard(std::uint64_t now, std::span<std::uint8_t, 512> output) {
     check_deadline(now);
     if (pending_.empty()) return std::nullopt;
-    std::array<ReadShard, 32> data{};
+    std::array<ReadShard, kFecDataShardMax> data{};
     for (unsigned i = 0; i < k_; ++i) data[i] = FecBytes(data_).subspan(i * 512, 512);
     const auto index = pending_.front();
     encode_shard(std::span(data).first(k_), index, output);
@@ -113,11 +114,11 @@ std::optional<FecBuffer> FecInbound::try_candidate(std::uint64_t mask, FecValida
     if (std::find(attempted_.begin(), attempted_.begin() + attempts_, mask) != attempted_.begin() + attempts_)
         return std::nullopt;
     attempted_[attempts_++] = mask;
-    std::array<ReadShard, 32> inputs{};
-    std::array<WriteShard, 32> outputs{};
-    std::array<unsigned, 32> indices{};
-    std::array<std::uint8_t, 32 * 512> decoded{};
-    std::array<std::uint8_t, 2048> workspace{};
+    std::array<ReadShard, kFecDataShardMax> inputs{};
+    std::array<WriteShard, kFecDataShardMax> outputs{};
+    std::array<unsigned, kFecDataShardMax> indices{};
+    std::array<std::uint8_t, kFecDataShardMax * 512> decoded{};
+    std::array<std::uint8_t, kFecDataShardMax * 64> workspace{};
     pqfold_v2::detail::WipeGuard decoded_guard(decoded);
     pqfold_v2::detail::WipeGuard workspace_guard(workspace);
     unsigned position = 0;
@@ -142,7 +143,8 @@ std::optional<FecBuffer> FecInbound::try_candidate(std::uint64_t mask, FecValida
 std::optional<FecBuffer> FecInbound::add(unsigned index, std::span<const std::uint8_t, 512> shard,
                                           std::uint64_t now, FecValidator validate, void* context) {
     check_time(now);
-    if (completed_ || index >= 64 || !validate) throw std::invalid_argument("invalid inbound FEC shard");
+    if (completed_ || index >= kFecShardCountMax || !validate)
+        throw std::invalid_argument("invalid inbound FEC shard");
     const auto bit = std::uint64_t{1} << index;
     if (seen_ & bit) {
         if (!std::equal(shard.begin(), shard.end(), shards_[index].begin()))
@@ -153,14 +155,16 @@ std::optional<FecBuffer> FecInbound::add(unsigned index, std::span<const std::ui
     seen_ |= bit; ++count_;
     if (count_ < k_) return std::nullopt;
     std::uint64_t base = 0;
-    for (unsigned i = 0, n = 0; i < 64 && n < k_; ++i)
+    for (unsigned i = 0, n = 0; i < kFecShardCountMax && n < k_; ++i)
         if (seen_ & (std::uint64_t{1} << i)) { base |= std::uint64_t{1} << i; ++n; }
-    if (attempts_ < 8)
+    if (attempts_ < kFecDecodeAttemptsMax)
         if (auto result = try_candidate(base, validate, context)) return result;
-    for (unsigned extra = 0; extra < 64 && attempts_ < 8; ++extra) {
+    for (unsigned extra = 0;
+         extra < kFecShardCountMax && attempts_ < kFecDecodeAttemptsMax; ++extra) {
         const auto extra_bit = std::uint64_t{1} << extra;
         if (!(seen_ & extra_bit) || (base & extra_bit)) continue;
-        for (unsigned replaced = 0; replaced < 64 && attempts_ < 8; ++replaced) {
+        for (unsigned replaced = 0;
+             replaced < kFecShardCountMax && attempts_ < kFecDecodeAttemptsMax; ++replaced) {
             const auto replace_bit = std::uint64_t{1} << replaced;
             if (base & replace_bit)
                 if (auto result = try_candidate((base ^ replace_bit) | extra_bit, validate, context)) return result;
@@ -217,7 +221,8 @@ FecInbound& FecManager::open(const std::string& key, unsigned k, std::size_t ori
             throw std::invalid_argument("conflicting FEC parameters");
         return *it->second;
     }
-    if (inbound_.size() >= 16) throw std::length_error("FEC reassembly memory limit exceeded");
+    if (inbound_.size() >= kFecInboundReassemblyMax)
+        throw std::length_error("FEC reassembly memory limit exceeded");
     auto entry = std::make_unique<FecInbound>(k, orig_len, now);
     auto [created, inserted] = inbound_.emplace(key, std::move(entry));
     if (!inserted) throw std::logic_error("duplicate FEC key");

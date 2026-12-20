@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common.hpp"
 #include "ir_fec.hpp"
 
 #include <array>
@@ -47,7 +48,7 @@ public:
     std::unique_ptr<FecOutbound> clone_for_test() const;
 private:
     void request_impl(unsigned missing, std::uint64_t now_ms, std::optional<std::uint64_t> feedback_id);
-    std::array<std::uint8_t, 32 * 512> data_{};
+    std::array<std::uint8_t, kFecDataShardMax * 512> data_{};
     std::deque<unsigned> pending_;
     std::deque<std::uint64_t> feedback_;
     unsigned k_, next_unused_, repeat_index_ = 0, repeat_cycles_ = 0;
@@ -63,8 +64,10 @@ public:
     std::optional<FecBuffer> add(unsigned index, std::span<const std::uint8_t, 512> shard,
                                  std::uint64_t now_ms, FecValidator validate, void* context);
     std::optional<unsigned> nack(std::uint64_t now_ms);
-    bool exhausted() const { return attempts_ >= 8 && !completed_; }
-    bool has_shard(unsigned index) const { return index < 64 && (seen_ & (std::uint64_t{1} << index)); }
+    bool exhausted() const { return attempts_ >= kFecDecodeAttemptsMax && !completed_; }
+    bool has_shard(unsigned index) const {
+        return index < kFecShardCountMax && (seen_ & (std::uint64_t{1} << index));
+    }
     unsigned attempts() const { return attempts_; }
     unsigned k() const { return k_; }
     std::size_t orig_len() const { return orig_len_; }
@@ -73,8 +76,8 @@ public:
 private:
     void check_time(std::uint64_t now_ms) const;
     std::optional<FecBuffer> try_candidate(std::uint64_t mask, FecValidator validate, void* context);
-    std::array<std::array<std::uint8_t, 512>, 64> shards_{};
-    std::array<std::uint64_t, 8> attempted_{};
+    std::array<std::array<std::uint8_t, 512>, kFecShardCountMax> shards_{};
+    std::array<std::uint64_t, kFecDecodeAttemptsMax> attempted_{};
     std::uint64_t seen_ = 0, started_, last_nack_;
     unsigned k_, count_ = 0, attempts_ = 0;
     std::size_t orig_len_;

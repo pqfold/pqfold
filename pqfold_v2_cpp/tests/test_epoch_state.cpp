@@ -206,6 +206,51 @@ void rto_and_window_boundaries() {
           clone->last_acked_rx_contiguous == 11 && clone->dup_ack_retry_seq == 13,
           "retry or duplicate ACK state not cloned");
 }
+void incomplete_c0_fec_does_not_degrade_epoch() {
+    Key32 root{}, hash{};
+    EpochState tx(0, root, hash, text("A"), text("B"), 1, 0.25);
+    EpochState rx(0, root, hash, text("B"), text("A"), 2, 0.25);
+    PqBackend backend;
+    DeepManager deep(backend, Role::initiator);
+    std::array<Cell576, 3> cells{};
+    for (std::uint64_t seq = 1; seq <= cells.size(); ++seq) {
+        const auto [created, cell] = tx.make_c0({}, deep, nullptr, nullptr, false, true);
+        check(created == seq, "C0 FEC source sequence mismatch");
+        tx.mark_sent(seq, seq);
+        cells[seq - 1] = cell;
+    }
+    tx.queue_c0_fec(1, 3, 0.5);
+    const auto first_parity = tx.poll_c0_fec();
+    const auto second_parity = tx.poll_c0_fec();
+    check(first_parity && second_parity, "C0 FEC parity missing");
+
+    std::array<std::uint8_t, 1> delivered{};
+    const auto initial = rx.rx->receive(rx.rx_key, hash, cells[0], 0, delivered);
+    check(initial.status == ChainStatus::new_accept && rx.rx->contiguous() == 1,
+          "initial C0 FEC source rejected");
+    const auto first_shard = open_cell(rx.rx_key, *first_parity, hash, text("A"), text("B"));
+    rx.receive_c0_fec(first_shard, 1);
+    auto* stored = const_cast<Cell576*>(rx.rx->c0_cell(1));
+    check(stored != nullptr, "stored C0 FEC source missing");
+    stored->back() ^= 1;
+    const auto incomplete = rx.recover_c0_fec(2);
+    stored->back() ^= 1;
+    check(!incomplete && !rx.rx->locked() && rx.rx->contiguous() == 1 &&
+          rx.c0_fec_rx.size() == 1, "incomplete C0 FEC degraded receive state");
+
+    const auto second_shard = open_cell(rx.rx_key, *second_parity, hash, text("A"), text("B"));
+    rx.receive_c0_fec(second_shard, 3);
+    auto repaired = rx.recover_c0_fec(4);
+    check(repaired.has_value(), "complete C0 FEC block was not recovered");
+    auto result = rx.rx->receive(rx.rx_key, hash, *repaired, 0, delivered);
+    check(result.status == ChainStatus::new_accept && rx.rx->contiguous() == 2,
+          "reconstructed C0 did not follow FrameChain path");
+    repaired = rx.recover_c0_fec(5);
+    check(repaired.has_value(), "remaining C0 FEC cell was not recovered");
+    result = rx.rx->receive(rx.rx_key, hash, *repaired, 0, delivered);
+    check(result.status == ChainStatus::new_accept && rx.rx->contiguous() == 3,
+          "final reconstructed C0 did not follow FrameChain path");
+}
 void rtt_not_poisoned_by_hol_retransmit() {
     PqBackend backend;
     DeepManager deep(backend, Role::initiator);
@@ -306,7 +351,8 @@ void secret_wipe_before_storage_release() {
 }
 int main() {
     try { run(); nack_burst(); nack_cooldown_and_pending(); epoch_cell_limit();
-          rto_and_window_boundaries(); rtt_not_poisoned_by_hol_retransmit();
+          rto_and_window_boundaries(); incomplete_c0_fec_does_not_degrade_epoch();
+          rtt_not_poisoned_by_hol_retransmit();
           rtt_uses_newest_clean_frame_once(); c0_loss_samples(); secret_wipe_before_storage_release(); }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

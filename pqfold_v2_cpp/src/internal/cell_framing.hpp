@@ -11,6 +11,13 @@ public:
 };
 using Cell576 = std::array<std::uint8_t, 576>;
 using Inner544 = std::array<std::uint8_t, 544>;
+inline constexpr std::uint8_t kActiveCellPhase = 0x22;
+inline constexpr std::size_t kC0AppMaxSize = 452;
+inline constexpr std::size_t kC0AppMaxSizeWithSack = 444;
+inline constexpr std::size_t kC0AppMaxSizeWithFec = 434;
+inline constexpr std::size_t kC0FecDataSize = 525;
+inline constexpr std::size_t kC0FecInnerDataOffset = 9;
+inline constexpr std::size_t kC0FecInnerTailOffset = 534;
 inline constexpr std::size_t kC0FecShardSize = 533;
 inline constexpr std::uint64_t kC0FecNonceDomain = std::uint64_t{1} << 63;
 struct FormatA {

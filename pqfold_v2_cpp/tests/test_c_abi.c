@@ -195,8 +195,12 @@ static int identity_export_import(void) {
     CHECK(pqfold_create(&cfg, &ctx) == PQFOLD_OK);
     CHECK(pqfold_export_identity(ctx, key, NULL, 0, &size) == PQFOLD_STATUS_BUFFER_TOO_SMALL);
     CHECK(size == PQFOLD_IDENTITY_BLOB_LEN);
+    memset(blob, 0xa5, sizeof(blob));
     CHECK(pqfold_export_identity(ctx, key, blob, size - 1, &size) == PQFOLD_STATUS_BUFFER_TOO_SMALL);
+    for (size_t i = 0; i < size - 1; ++i) CHECK(blob[i] == 0);
+    memset(blob, 0xa5, sizeof(blob));
     CHECK(pqfold_export_identity(ctx, NULL, blob, sizeof(blob), &size) == PQFOLD_STATUS_INVALID_ARG);
+    for (size_t i = 0; i < PQFOLD_IDENTITY_BLOB_LEN; ++i) CHECK(blob[i] == 0);
     CHECK(pqfold_export_identity(ctx, key, blob, sizeof(blob), &size) == PQFOLD_OK);
     CHECK(pqfold_import_identity(&cfg, key, blob, size, &copy) == PQFOLD_OK);
     CHECK(pqfold_get_identity(ctx, ed, pk) == PQFOLD_OK);

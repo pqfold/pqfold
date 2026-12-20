@@ -4,7 +4,7 @@
 
 This provisional inventory fingerprints the working-tree ABI v2 / HQC v5.1.0 /
 F01 snapshot of 41 critical source/header files: all `src/internal/*.cpp`,
-`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,891 lines.
+`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 7,557 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
 Windows checkout with CRLF conversion. They identify the source snapshot
 independently of changes outside the listed paths.
@@ -18,33 +18,33 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `include/pqfold_v2.h` | 153 | `1c8adda25b226162e7332d5d8a263a7273d03a66559484c661d97ca771587403` |
 | `src/internal/aead_siv.cpp` | 755 | `bc4ac146bcd65cbfb12779d4b845352ef665435653aa2d7062b2265febe661e8` |
 | `src/internal/aead_siv.hpp` | 33 | `80f747a4f0e615777be7cd94365a49e935841ccd53bfc54d00eb4b22238844b7` |
-| `src/internal/c_abi.cpp` | 364 | `83a862cd969a6c14e8eb260846ec97ed4e23665242a5e1ab65a49233279d81ca` |
-| `src/internal/cell_framing.cpp` | 270 | `0e3f6aba3512c7a9eab3b7cbe9bd13a17b106b78b3eb826381eba1113ad340ae` |
-| `src/internal/cell_framing.hpp` | 68 | `b4d037f6bc37f57c4eb97d5ef48621f516d7314304d2a3f8aad4cdbd656b2537` |
+| `src/internal/c_abi.cpp` | 367 | `8fc360d62062ed27b9bf4d1f863f33fafaad4e3e9b07b4c54bacfdfd74778e79` |
+| `src/internal/cell_framing.cpp` | 359 | `63069503ebcfd01c7ef2563e19b3df96c54c78595f2edf8b5769fe79f9dddc8b` |
+| `src/internal/cell_framing.hpp` | 75 | `e63acb2009e21d2eb8ba17579f59d5dff3dc684be3e491fbe01658e1b36c610b` |
 | `src/internal/combiner.cpp` | 154 | `f061a19cc8fb1a00dddb11ab97e2767b4a54f8f0300bb1cc1991509a6fa41302` |
 | `src/internal/combiner.hpp` | 28 | `363ad044fd28e8d4a45a3ee37c7712c0853b8bef236ff6bc4174e6db8ee06a0d` |
-| `src/internal/common.hpp` | 25 | `53faeaa328d1dd6a13e2bf6e8297cc3d5a4387e7352bc45aaa3451eff94b6861` |
+| `src/internal/common.hpp` | 36 | `9d8fe7a0f124251caa3390068fd9b4fcbdaa9fb1c1979ac7a709022fb59aa954` |
 | `src/internal/deep_manager.cpp` | 284 | `60888c4d4b41a5d6896fb7d8f08d9ab3672a2911024655be2ddc935dd4c80b3c` |
 | `src/internal/deep_manager.hpp` | 85 | `987163258f62753c7106643965da5db3c7ace7258409626b3187ab208444ba1c` |
 | `src/internal/duplex.cpp` | 216 | `6f61e1bb4172684f1db0311fae8e33b4ae06533db2a897154eb4a9ae643493f9` |
 | `src/internal/duplex.hpp` | 45 | `942ea48aa36a6cb28f1f58f0cb8439f6b0c69a8c7a2451a58f743ad47df11824` |
 | `src/internal/ecc_monocypher.cpp` | 88 | `a2484b3225652efa2f340e101ce5bb6c687f529bee38524ff2a5020c70ccf005` |
 | `src/internal/ecc_monocypher.hpp` | 20 | `dced441740f678e7edf2c3e36c8e1e23f8c1d2e3c811fcfd3a651c6d9e4e8473` |
-| `src/internal/epoch_state.cpp` | 426 | `890a73acda083f2bb8b06fba677cb70946aa1c62cf4d5ae28deb63cdbe3b704f` |
-| `src/internal/epoch_state.hpp` | 121 | `930e88d9ed218106e279ef41bbbbd19e5ed01358640f8b17404444674dc0d5e9` |
-| `src/internal/fec_manager.cpp` | 241 | `669df526ee4fb82cf52b6f764c7c21b28b8cfc4d2442d38809afa08cd8d3b36d` |
-| `src/internal/fec_manager.hpp` | 103 | `33512cdb60ccb90fb2362854cdc50c4e109f0f336d4d628dbbd46fd4394d2979` |
-| `src/internal/framechain.cpp` | 233 | `bcd79d327f083e64d6f5606b742e6871122d15e559c17473a1e26110559e5277` |
+| `src/internal/epoch_state.cpp` | 558 | `f0b56f3cd5ed4f5df6d0717a5e6b27a59490963fc9dcae38b2aa92be85789b6e` |
+| `src/internal/epoch_state.hpp` | 121 | `2d16d597c56fe077f16f1db2a36ce7563ccb716a6160e57ad61e167c62b8b1a2` |
+| `src/internal/fec_manager.cpp` | 246 | `3b090a45126dc39cacb13c13a6ca7f5b8760fa13f37b5de4dec59c5b1140546e` |
+| `src/internal/fec_manager.hpp` | 106 | `4686cdbc812845f6c3bfb94ef7b6bb02207fea3d0803fd6f827f9b64770f4fc6` |
+| `src/internal/framechain.cpp` | 267 | `2c11d70692bdf5ca843eea4d2f0e4c2d7567f2bf30077b99d27f1a96067c86dc` |
 | `src/internal/framechain.hpp` | 62 | `a22ef7f6e432c7efd29c382dcb61ec8ff0a5984db376fae339e81fbfab43a114` |
 | `src/internal/hash_kdf.cpp` | 28 | `c1efb4e52c429b390ac25289a8ff55c015c97f3229273c98c26491d6c7207438` |
 | `src/internal/hash_kdf.hpp` | 18 | `473b6b0182b9a89f2e462d807c94470df1d008d91c328fb84a0fcd750453e4d6` |
-| `src/internal/init_fsm.cpp` | 549 | `46d2c2780b811c44d881f8b4589ca36a28c1d121bdba2fc55e3d1d5688c32648` |
+| `src/internal/init_fsm.cpp` | 705 | `1ceb003a61554f6f86d0141113fea1e77c5dc4fcbcf16137abc0ba7dd387e72d` |
 | `src/internal/init_fsm.hpp` | 79 | `5a59cbe467681ac818733aa99867b0e78cdb0882af53b57be4751ba6570c673d` |
-| `src/internal/ir_fec.cpp` | 140 | `40b98f77aaca4a4ba26df0e186e06a93a19c1dfd2fb99d5a9dbc10632ec83d62` |
+| `src/internal/ir_fec.cpp` | 142 | `09ed59169f91ef42a59bb19e5a044451a0f19a8d7166f5dccc115fb9f74a5abf` |
 | `src/internal/ir_fec.hpp` | 16 | `a8ad5b4a6751fffe4902442e4e162e5166438f4f49252ce192025b64d5dd3e02` |
 | `src/internal/key_schedule.cpp` | 133 | `e530078569747eddb7f428b4830c7554d3d8876f3f8b866fb8e3004aae955a2b` |
 | `src/internal/key_schedule.hpp` | 25 | `f53970c3d166fc3be529a52621983abbf4d9336f89c928350affda170af94c79` |
-| `src/internal/node_fsm.cpp` | 1049 | `94ab855c9faaabb5337cd3ac48ae74d509d59f72aaa9841091ce4fe50c968aca` |
+| `src/internal/node_fsm.cpp` | 1273 | `a64cfccd6e21d3108a7ecdbba6d8c072138c1a1bf040d7132131d10116d56e3b` |
 | `src/internal/node_fsm.hpp` | 150 | `0d4393efda85bf9f6051a5417d576c8c52b89a573f833d363e76371fa47abefe` |
 | `src/internal/os_rng.cpp` | 64 | `5bb211b317f27a70f8022c3b9d5acc892154e2279cfd465acb3d8559c7ad958d` |
 | `src/internal/os_rng.hpp` | 15 | `2b852047d260ef18d6f84ac910c949ce962e7c99e0f0585672c77cf417138b12` |

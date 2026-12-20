@@ -1,4 +1,5 @@
 #include "ir_fec.hpp"
+#include "secure_wipe.hpp"
 
 #include <algorithm>
 #include <array>
@@ -108,6 +109,7 @@ void decode_shards(std::span<const ReadShard> shards, std::span<const unsigned> 
             throw std::invalid_argument("invalid or duplicate shard index");
         seen[indices[i]] = true;
     }
+    pqfold_v2::detail::WipeGuard workspace_guard(workspace);
     std::fill(workspace.begin(), workspace.end(), std::uint8_t{0});
     const auto entry = [&](unsigned row, unsigned col) -> std::uint8_t& {
         return workspace[static_cast<std::size_t>(row) * width + col];

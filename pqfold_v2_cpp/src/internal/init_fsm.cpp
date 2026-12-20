@@ -14,7 +14,8 @@
 namespace pqfold_v2 {
 namespace {
 void copy(Bytes in, std::span<std::uint8_t> out) {
-    if (in.size() != out.size()) throw std::invalid_argument("invalid INIT field length");
+    if (in.size() != out.size())
+        throw std::invalid_argument("invalid INIT field length");
     std::copy(in.begin(), in.end(), out.begin());
 }
 bool same(Bytes a, Bytes b) {
@@ -23,7 +24,7 @@ bool same(Bytes a, Bytes b) {
 bool equal32(Bytes a, Bytes b) {
     return a.size() == 32 && b.size() == 32 && crypto_verify32(a.data(), b.data()) == 0;
 }
-void check_next(PqBackend& backend, Bytes x, Bytes m) {
+void check_next(PqBackend &backend, Bytes x, Bytes m) {
     Key32 pk{}, sk{}, dh{};
     pqfold_v2::detail::WipeGuard guard(dh);
     copy(x, pk);
@@ -34,13 +35,16 @@ std::string fec_key(std::uint8_t kind, Bytes addr, std::uint32_t id, Bytes diges
     std::string key;
     key.reserve(9 + addr.size() + digest.size());
     key.push_back(static_cast<char>(kind));
-    for (int shift = 24; shift >= 0; shift -= 8) key.push_back(static_cast<char>(addr.size() >> shift));
-    key.append(reinterpret_cast<const char*>(addr.data()), addr.size());
-    for (int shift = 24; shift >= 0; shift -= 8) key.push_back(static_cast<char>(id >> shift));
-    if (!digest.empty()) key.append(reinterpret_cast<const char*>(digest.data()), digest.size());
+    for (int shift = 24; shift >= 0; shift -= 8)
+        key.push_back(static_cast<char>(addr.size() >> shift));
+    key.append(reinterpret_cast<const char *>(addr.data()), addr.size());
+    for (int shift = 24; shift >= 0; shift -= 8)
+        key.push_back(static_cast<char>(id >> shift));
+    if (!digest.empty())
+        key.append(reinterpret_cast<const char *>(digest.data()), digest.size());
     return key;
 }
-}
+} // namespace
 struct InitFSM::State {
     Key32 cookie_key{}, x0_sk{}, x1_sk{}, pre{}, hs_b{}, hs_a{}, mac_a{}, mac_b{}, hinit{};
     std::array<std::uint8_t, 3168> m0_sk{}, m1_sk{};
@@ -61,25 +65,34 @@ struct InitFSM::State {
     unsigned attempts = 0, cookie_retry_count = 0;
     std::size_t verify_count = 0;
     bool started = false, responder_state = false, locked = false, hs_erased = false, cookie_received = false;
-    explicit State(double value) : fec(value), alpha(value) {}
+    explicit State(double value) : fec(value), alpha(value) {
+    }
     ~State() {
         wipe_early();
         secure_zero(hs_a.data(), hs_a.size());
-        secure_zero(x1_sk.data(), x1_sk.size()); secure_zero(m1_sk.data(), m1_sk.size());
+        secure_zero(x1_sk.data(), x1_sk.size());
+        secure_zero(m1_sk.data(), m1_sk.size());
         secure_zero(cookie_key.data(), cookie_key.size());
     }
     void wipe_early() {
-        for (auto* key : {&x0_sk, &pre, &hs_b, &mac_a, &mac_b})
+        for (auto *key : {&x0_sk, &pre, &hs_b, &mac_a, &mac_b})
             secure_zero(key->data(), key->size());
         secure_zero(m0_sk.data(), m0_sk.size());
     }
-    InitFields fields(const Identity& id, Role role) const {
+    InitFields fields(const Identity &id, Role role) const {
         const Bytes a(core), b(b_prefix);
         return {role == Role::initiator ? Bytes(id.node_id) : Bytes(id.peer_id),
                 role == Role::initiator ? Bytes(id.peer_id) : Bytes(id.node_id),
-                a.subspan(0, 32), b.subspan(0, 32), a.subspan(32, 32), a.subspan(64, 1568),
-                b.subspan(32, 32), b.subspan(64, 1568), a.subspan(1632, 32), a.subspan(1664, 1568),
-                b.subspan(1632, 32), b.subspan(1664, 1568)};
+                a.subspan(0, 32),
+                b.subspan(0, 32),
+                a.subspan(32, 32),
+                a.subspan(64, 1568),
+                b.subspan(32, 32),
+                b.subspan(64, 1568),
+                a.subspan(1632, 32),
+                a.subspan(1664, 1568),
+                b.subspan(1632, 32),
+                b.subspan(1664, 1568)};
     }
 };
 Identity::Identity(Bytes node, Bytes peer, Bytes ed, Bytes mldsa, Bytes peer_ed, Bytes peer_mldsa)
@@ -88,57 +101,94 @@ Identity::Identity(Bytes node, Bytes peer, Bytes ed, Bytes mldsa, Bytes peer_ed,
     if (ed.size() != ed_seed.size() || mldsa.size() != mldsa_sk.size() ||
         peer_ed.size() != peer_ed_pk.size() || peer_mldsa.size() != peer_mldsa_pk.size())
         throw std::invalid_argument("invalid identity key size");
-    copy(peer_ed, peer_ed_pk); copy(peer_mldsa, peer_mldsa_pk);
-    copy(ed, ed_seed); copy(mldsa, mldsa_sk);
+    copy(peer_ed, peer_ed_pk);
+    copy(peer_mldsa, peer_mldsa_pk);
+    copy(ed, ed_seed);
+    copy(mldsa, mldsa_sk);
 }
-Identity::~Identity() { secure_zero(ed_seed.data(), ed_seed.size()); secure_zero(mldsa_sk.data(), mldsa_sk.size()); }
+Identity::~Identity() {
+    secure_zero(ed_seed.data(), ed_seed.size());
+    secure_zero(mldsa_sk.data(), mldsa_sk.size());
+}
 InitReady::~InitReady() {
-    for (auto* k : {&rk0, &hs_a, &x1_sk}) secure_zero(k->data(), k->size());
+    for (auto *k : {&rk0, &hs_a, &x1_sk})
+        secure_zero(k->data(), k->size());
     secure_zero(m1_sk.data(), m1_sk.size());
 }
-InitFSM::InitFSM(const Identity& id, PqBackend& backend, Role role, Bytes cookie,
-                 ExtraEntropyFn extra, void* ctx, double alpha)
-    : identity_(id), backend_(backend), role_(role), extra_(extra), extra_ctx_(ctx), s_(std::make_unique<State>(alpha)) {
-    if (role != Role::initiator && role != Role::responder) throw std::invalid_argument("invalid role");
+InitFSM::InitFSM(const Identity &id, PqBackend &backend, Role role, Bytes cookie, ExtraEntropyFn extra,
+                 void *ctx, double alpha)
+    : identity_(id), backend_(backend), role_(role), extra_(extra), extra_ctx_(ctx),
+      s_(std::make_unique<State>(alpha)) {
+    if (role != Role::initiator && role != Role::responder)
+        throw std::invalid_argument("invalid role");
     copy(cookie, s_->cookie_key);
 }
 InitFSM::~InitFSM() = default;
 std::unique_ptr<InitFSM> InitFSM::clone_for_test() const {
     return clone_for_test(identity_);
 }
-std::unique_ptr<InitFSM> InitFSM::clone_for_test(const Identity& identity) const {
+std::unique_ptr<InitFSM> InitFSM::clone_for_test(const Identity &identity) const {
     int secret_difference = crypto_verify32(identity_.ed_seed.data(), identity.ed_seed.data());
     for (std::size_t offset = 0; offset < identity.mldsa_sk.size(); offset += 32)
-        secret_difference |= crypto_verify32(identity_.mldsa_sk.data() + offset, identity.mldsa_sk.data() + offset);
+        secret_difference |=
+            crypto_verify32(identity_.mldsa_sk.data() + offset, identity.mldsa_sk.data() + offset);
     if (secret_difference != 0 || !same(identity_.node_id, identity.node_id) ||
         !same(identity_.peer_id, identity.peer_id) || identity_.peer_ed_pk != identity.peer_ed_pk ||
         identity_.peer_mldsa_pk != identity.peer_mldsa_pk)
         throw std::invalid_argument("clone identity mismatch");
-    auto result = std::make_unique<InitFSM>(identity, backend_, role_, s_->cookie_key, extra_, extra_ctx_, s_->alpha);
-    auto& d = *result->s_;
-    d.body = s_->body; d.auth_b = s_->auth_b; d.auth_a = s_->auth_a;
-    d.peer_addr = s_->peer_addr; d.validated_addr = s_->validated_addr;
-    d.cookie = s_->cookie; d.out_prefix = s_->out_prefix; d.retry = s_->retry;
+    auto result =
+        std::make_unique<InitFSM>(identity, backend_, role_, s_->cookie_key, extra_, extra_ctx_, s_->alpha);
+    auto &d = *result->s_;
+    d.body = s_->body;
+    d.auth_b = s_->auth_b;
+    d.auth_a = s_->auth_a;
+    d.peer_addr = s_->peer_addr;
+    d.validated_addr = s_->validated_addr;
+    d.cookie = s_->cookie;
+    d.out_prefix = s_->out_prefix;
+    d.retry = s_->retry;
     d.fec = std::move(*s_->fec.clone_for_test());
-    if (s_->outbound) d.outbound = s_->outbound->clone_for_test();
+    if (s_->outbound)
+        d.outbound = s_->outbound->clone_for_test();
     if (s_->result) {
         d.result = std::make_unique<InitReady>();
-        d.result->h_init2 = s_->result->h_init2; d.result->h0 = s_->result->h0;
-        d.result->rk0 = s_->result->rk0; d.result->hs_a = s_->result->hs_a;
-        d.result->x1_sk = s_->result->x1_sk; d.result->m1_sk = s_->result->m1_sk;
-        d.result->peer_x1 = s_->result->peer_x1; d.result->peer_m1 = s_->result->peer_m1;
+        d.result->h_init2 = s_->result->h_init2;
+        d.result->h0 = s_->result->h0;
+        d.result->rk0 = s_->result->rk0;
+        d.result->hs_a = s_->result->hs_a;
+        d.result->x1_sk = s_->result->x1_sk;
+        d.result->m1_sk = s_->result->m1_sk;
+        d.result->peer_x1 = s_->result->peer_x1;
+        d.result->peer_m1 = s_->result->peer_m1;
     }
-    d.nonces = s_->nonces; d.validated_init = s_->validated_init;
-    d.max_nonce = s_->max_nonce; d.last_retry = s_->last_retry; d.out_start = s_->out_start;
+    d.nonces = s_->nonces;
+    d.validated_init = s_->validated_init;
+    d.max_nonce = s_->max_nonce;
+    d.last_retry = s_->last_retry;
+    d.out_start = s_->out_start;
     d.cookie_retry_count = s_->cookie_retry_count;
-    d.last_tx_nonce = s_->last_tx_nonce; d.out_id = s_->out_id; d.out_kind = s_->out_kind;
-    d.attempts = s_->attempts; d.verify_count = s_->verify_count;
-    d.started = s_->started; d.responder_state = s_->responder_state;
-    d.locked = s_->locked; d.hs_erased = s_->hs_erased; d.cookie_received = s_->cookie_received;
-    d.x0_sk = s_->x0_sk; d.x1_sk = s_->x1_sk; d.pre = s_->pre;
-    d.hs_b = s_->hs_b; d.hs_a = s_->hs_a; d.mac_a = s_->mac_a; d.mac_b = s_->mac_b;
-    d.hinit = s_->hinit; d.m0_sk = s_->m0_sk; d.m1_sk = s_->m1_sk;
-    d.core = s_->core; d.b_prefix = s_->b_prefix;
+    d.last_tx_nonce = s_->last_tx_nonce;
+    d.out_id = s_->out_id;
+    d.out_kind = s_->out_kind;
+    d.attempts = s_->attempts;
+    d.verify_count = s_->verify_count;
+    d.started = s_->started;
+    d.responder_state = s_->responder_state;
+    d.locked = s_->locked;
+    d.hs_erased = s_->hs_erased;
+    d.cookie_received = s_->cookie_received;
+    d.x0_sk = s_->x0_sk;
+    d.x1_sk = s_->x1_sk;
+    d.pre = s_->pre;
+    d.hs_b = s_->hs_b;
+    d.hs_a = s_->hs_a;
+    d.mac_a = s_->mac_a;
+    d.mac_b = s_->mac_b;
+    d.hinit = s_->hinit;
+    d.m0_sk = s_->m0_sk;
+    d.m1_sk = s_->m1_sk;
+    d.core = s_->core;
+    d.b_prefix = s_->b_prefix;
     return result;
 }
 void InitFSM::random(std::string_view purpose, std::span<std::uint8_t> out) {
@@ -166,24 +216,32 @@ void InitFSM::make_init_a() {
     random("MLKEM_KEYGEN", seed);
     auto m0 = backend_.mlkem_keypair_derand(seed);
     pqfold_v2::detail::WipeGuard m0_guard(m0.second);
-    copy(m0.first, core.subspan(64, 1568)); copy(m0.second, s_->m0_sk);
+    copy(m0.first, core.subspan(64, 1568));
+    copy(m0.second, s_->m0_sk);
     random("X25519_KEYGEN", s_->x1_sk);
     copy(x25519_public_from_private(s_->x1_sk), core.subspan(1632, 32));
     random("MLKEM_KEYGEN", seed);
     auto m1 = backend_.mlkem_keypair_derand(seed);
     pqfold_v2::detail::WipeGuard m1_guard(m1.second);
-    copy(m1.first, core.subspan(1664, 1568)); copy(m1.second, s_->m1_sk);
+    copy(m1.first, core.subspan(1664, 1568));
+    copy(m1.second, s_->m1_sk);
 }
 void InitFSM::start_outbound(std::uint8_t kind, Bytes data, unsigned k, Bytes prefix, std::uint64_t now) {
-    if (prefix.size() != 52 && kind != 4) throw std::invalid_argument("invalid FEC prefix");
+    if (prefix.size() != 52 && kind != 4)
+        throw std::invalid_argument("invalid FEC prefix");
     auto outbound = std::make_unique<FecOutbound>(data, k, now, s_->fec.loss.p_hat());
     s_->out_prefix.fill(0);
-    if (kind != 4) copy(prefix, s_->out_prefix);
+    if (kind != 4)
+        copy(prefix, s_->out_prefix);
     s_->outbound = std::move(outbound);
-    s_->out_kind = kind; s_->out_start = now; s_->last_retry = now; s_->cookie_retry_count = 0;
+    s_->out_kind = kind;
+    s_->out_start = now;
+    s_->last_retry = now;
+    s_->cookie_retry_count = 0;
 }
 void InitFSM::connect(Bytes addr, std::uint64_t now) {
-    if (role_ != Role::initiator || s_->started || addr.empty()) throw std::invalid_argument("invalid connect");
+    if (role_ != Role::initiator || s_->started || addr.empty())
+        throw std::invalid_argument("invalid connect");
     s_->peer_addr.assign(addr.begin(), addr.end());
     make_init_a();
     std::array<std::uint8_t, 52> prefix{};
@@ -193,7 +251,7 @@ void InitFSM::connect(Bytes addr, std::uint64_t now) {
     s_->started = true;
 }
 namespace {
-PqBuffer make_auth(const Identity& id, PqBackend& backend, Bytes sig_input, Bytes mac) {
+PqBuffer make_auth(const Identity &id, PqBackend &backend, Bytes sig_input, Bytes mac) {
     const auto ed = ed25519_sign(id.ed_seed, sig_input);
     auto signature = backend.mldsa_sign(sig_input, id.mldsa_sk);
     PqBuffer out(4944);
@@ -201,17 +259,22 @@ PqBuffer make_auth(const Identity& id, PqBackend& backend, Bytes sig_input, Byte
     out.resize(len);
     return out;
 }
-bool verify_auth(const Identity& id, PqBackend& backend, Bytes encoded, Bytes sig_input,
-                 Bytes mac, std::size_t& count) {
+bool verify_auth(const Identity &id, PqBackend &backend, Bytes encoded, Bytes sig_input, Bytes mac,
+                 std::size_t &count) {
     AuthPlain auth;
-    try { auth = unpack_auth_plain(encoded); }
-    catch (const std::invalid_argument&) { return false; }
-    if (!same(auth.node_id, id.peer_id) || !ed25519_verify(id.peer_ed_pk, sig_input, auth.sig_ed)) return false;
+    try {
+        auth = unpack_auth_plain(encoded);
+    } catch (const std::invalid_argument &) {
+        return false;
+    }
+    if (!same(auth.node_id, id.peer_id) || !ed25519_verify(id.peer_ed_pk, sig_input, auth.sig_ed))
+        return false;
     ++count;
-    if (!backend.mldsa_verify(sig_input, auth.sig_mldsa, id.peer_mldsa_pk)) return false;
+    if (!backend.mldsa_verify(sig_input, auth.sig_mldsa, id.peer_mldsa_pk))
+        return false;
     return equal32(mac, auth.mac);
 }
-}
+} // namespace
 void InitFSM::make_init_b(Bytes core) {
     copy(core, s_->core);
     auto a = Bytes(s_->core);
@@ -223,8 +286,10 @@ void InitFSM::make_init_b(Bytes core) {
     pqfold_v2::detail::WipeGuard lg(long_seed);
     random("X25519_ENCAP", ephemeral);
     copy(x25519_public_from_private(ephemeral), b.subspan(32, 32));
-    Key32 x0{}; copy(a.subspan(32, 32), x0);
-    if (!x25519_dh(ephemeral, x0, dh)) throw std::invalid_argument("invalid InitA X25519");
+    Key32 x0{};
+    copy(a.subspan(32, 32), x0);
+    if (!x25519_dh(ephemeral, x0, dh))
+        throw std::invalid_argument("invalid InitA X25519");
     random("MLKEM_ENCAP", seed);
     auto encaps = backend_.mlkem_encaps_derand(a.subspan(64, 1568), seed);
     pqfold_v2::detail::WipeGuard enc_guard(encaps.second);
@@ -234,18 +299,23 @@ void InitFSM::make_init_b(Bytes core) {
     random("MLKEM_KEYGEN", long_seed);
     auto pair = backend_.mlkem_keypair_derand(long_seed);
     pqfold_v2::detail::WipeGuard pair_guard(pair.second);
-    copy(pair.first, b.subspan(1664, 1568)); copy(pair.second, s_->m1_sk);
+    copy(pair.first, b.subspan(1664, 1568));
+    copy(pair.second, s_->m1_sk);
     random("INIT_NONCE", b.first(32));
     const auto fields = s_->fields(identity_, role_);
     s_->hinit = compute_h_init2(fields);
     auto sx = normalize_x25519(dh, fields.ct_x0, fields.x0_a);
     pqfold_v2::detail::WipeGuard sx_guard(sx);
-    auto ss = combine_init(fields.ct_x0, sx, fields.ct_m0, encaps.second, s_->hinit, fields.x0_a, fields.m0_a);
+    auto ss =
+        combine_init(fields.ct_x0, sx, fields.ct_m0, encaps.second, s_->hinit, fields.x0_a, fields.m0_a);
     pqfold_v2::detail::WipeGuard ss_guard(ss);
     s_->pre = rk_pre0(ss, s_->hinit);
     auto keys = handshake_keys(s_->pre, s_->hinit);
     pqfold_v2::detail::WipeGuard keys_guard(keys);
-    s_->hs_b = keys[0]; s_->hs_a = keys[1]; s_->mac_b = keys[2]; s_->mac_a = keys[3];
+    s_->hs_b = keys[0];
+    s_->hs_a = keys[1];
+    s_->mac_b = keys[2];
+    s_->mac_a = keys[3];
     auto sig = std::make_unique<std::array<std::uint8_t, 7017>>();
     auto n = compute_sig_input_b(s_->hinit, fields, *sig);
     const auto mac = compute_mac_b(s_->mac_b, Bytes(*sig).first(n));
@@ -258,18 +328,21 @@ void InitFSM::make_init_b(Bytes core) {
     if (aes256_gcm_siv_seal(s_->hs_b, nonce, Bytes(aad).first(ad_len), s_->auth_b,
                             std::span(s_->body).subspan(3232)) != AeadStatus::ok)
         throw std::runtime_error("InitB seal failed");
-    secure_zero(s_->hs_b.data(), s_->hs_b.size()); secure_zero(s_->mac_b.data(), s_->mac_b.size());
+    secure_zero(s_->hs_b.data(), s_->hs_b.size());
+    secure_zero(s_->mac_b.data(), s_->mac_b.size());
     s_->responder_state = true;
 }
 bool InitFSM::consume_init_b(Bytes body) {
-    if (body.size() < 7988 || body.size() > 8192) return false;
+    if (body.size() < 7988 || body.size() > 8192)
+        return false;
     copy(body.first(3232), s_->b_prefix);
     const auto fields = s_->fields(identity_, role_);
     const auto hinit = compute_h_init2(fields);
     Key32 ct_x{}, dh{};
     pqfold_v2::detail::WipeGuard dg(dh);
     copy(fields.ct_x0, ct_x);
-    if (!x25519_dh(s_->x0_sk, ct_x, dh)) return false;
+    if (!x25519_dh(s_->x0_sk, ct_x, dh))
+        return false;
     auto sm = backend_.mlkem_decaps(fields.ct_m0, s_->m0_sk);
     pqfold_v2::detail::WipeGuard smg(sm);
     auto sx = normalize_x25519(dh, fields.ct_x0, fields.x0_a);
@@ -284,15 +357,20 @@ bool InitFSM::consume_init_b(Bytes body) {
     const auto aad_len = compute_init_b_auth_aad(hinit, identity_.peer_id, identity_.node_id, aad);
     auto auth_b = PqBuffer(body.size() - 3232 - 16);
     const auto nonce = compute_init_b_auth_nonce(hinit);
-    if (aes256_gcm_siv_open(keys[0], nonce, Bytes(aad).first(aad_len),
-                            body.subspan(3232), auth_b) != AeadStatus::ok) return false;
+    if (aes256_gcm_siv_open(keys[0], nonce, Bytes(aad).first(aad_len), body.subspan(3232), auth_b) !=
+        AeadStatus::ok)
+        return false;
     auto sig = std::make_unique<std::array<std::uint8_t, 7017>>();
     auto n = compute_sig_input_b(hinit, fields, *sig);
     auto mac_b = compute_mac_b(keys[2], Bytes(*sig).first(n));
     pqfold_v2::detail::WipeGuard mbg(mac_b);
-    if (!verify_auth(identity_, backend_, auth_b, Bytes(*sig).first(n), mac_b, s_->verify_count)) return false;
-    try { check_next(backend_, fields.x1_b, fields.m1_b); }
-    catch (const std::invalid_argument&) { return false; }
+    if (!verify_auth(identity_, backend_, auth_b, Bytes(*sig).first(n), mac_b, s_->verify_count))
+        return false;
+    try {
+        check_next(backend_, fields.x1_b, fields.m1_b);
+    } catch (const std::invalid_argument &) {
+        return false;
+    }
     n = compute_sig_input_a(hinit, fields, sha3_256(auth_b), *sig);
     auto mac_a = compute_mac_a(keys[3], Bytes(*sig).first(n));
     pqfold_v2::detail::WipeGuard mag(mac_a);
@@ -301,13 +379,17 @@ bool InitFSM::consume_init_b(Bytes body) {
     ready->h_init2 = hinit;
     ready->h0 = compute_h0(hinit, s_->core, body, auth_b, auth_a);
     ready->rk0 = rk0(pre, ready->h0);
-    ready->hs_a = keys[1]; ready->x1_sk = s_->x1_sk; ready->m1_sk = s_->m1_sk;
-    copy(fields.x1_b, ready->peer_x1); copy(fields.m1_b, ready->peer_m1);
+    ready->hs_a = keys[1];
+    ready->x1_sk = s_->x1_sk;
+    ready->m1_sk = s_->m1_sk;
+    copy(fields.x1_b, ready->peer_x1);
+    copy(fields.m1_b, ready->peer_m1);
     s_->hinit = hinit;
     s_->auth_a = std::move(auth_a);
     s_->result = std::move(ready);
     s_->wipe_early();
-    secure_zero(s_->x1_sk.data(), s_->x1_sk.size()); secure_zero(s_->m1_sk.data(), s_->m1_sk.size());
+    secure_zero(s_->x1_sk.data(), s_->x1_sk.size());
+    secure_zero(s_->m1_sk.data(), s_->m1_sk.size());
     return true;
 }
 bool InitFSM::consume_confirm(Bytes auth) {
@@ -316,28 +398,42 @@ bool InitFSM::consume_confirm(Bytes auth) {
     const auto n = compute_sig_input_a(s_->hinit, fields, sha3_256(s_->auth_b), *sig);
     auto mac = compute_mac_a(s_->mac_a, Bytes(*sig).first(n));
     pqfold_v2::detail::WipeGuard mg(mac);
-    if (!verify_auth(identity_, backend_, auth, Bytes(*sig).first(n), mac, s_->verify_count)) return false;
+    if (!verify_auth(identity_, backend_, auth, Bytes(*sig).first(n), mac, s_->verify_count))
+        return false;
     auto ready = std::make_unique<InitReady>();
     ready->h_init2 = s_->hinit;
     ready->h0 = compute_h0(s_->hinit, s_->core, s_->body, s_->auth_b, auth);
     ready->rk0 = rk0(s_->pre, ready->h0);
-    ready->hs_a = s_->hs_a; ready->x1_sk = s_->x1_sk; ready->m1_sk = s_->m1_sk;
-    copy(fields.x1_a, ready->peer_x1); copy(fields.m1_a, ready->peer_m1);
+    ready->hs_a = s_->hs_a;
+    ready->x1_sk = s_->x1_sk;
+    ready->m1_sk = s_->m1_sk;
+    copy(fields.x1_a, ready->peer_x1);
+    copy(fields.m1_a, ready->peer_m1);
     s_->result = std::move(ready);
     s_->wipe_early();
     secure_zero(s_->hs_a.data(), s_->hs_a.size());
-    secure_zero(s_->x1_sk.data(), s_->x1_sk.size()); secure_zero(s_->m1_sk.data(), s_->m1_sk.size());
+    secure_zero(s_->x1_sk.data(), s_->x1_sk.size());
+    secure_zero(s_->m1_sk.data(), s_->m1_sk.size());
     return true;
 }
-std::optional<Cell576> InitFSM::poll(std::uint64_t now, NextNonceFn nonce, void* ctx) {
-    if (s_->retry) { auto result = s_->retry; s_->retry.reset(); return result; }
-    if (!s_->outbound) return {};
-    if (now < s_->out_start || now < s_->last_retry) throw std::invalid_argument("invalid INIT time");
-    if (now - s_->out_start >= 10000) throw FecTimeout("INIT delivery deadline exceeded");
+std::optional<Cell576> InitFSM::poll(std::uint64_t now, NextNonceFn nonce, void *ctx) {
+    if (s_->retry) {
+        auto result = s_->retry;
+        s_->retry.reset();
+        return result;
+    }
+    if (!s_->outbound)
+        return {};
+    if (now < s_->out_start || now < s_->last_retry)
+        throw std::invalid_argument("invalid INIT time");
+    if (now - s_->out_start >= 10000)
+        throw FecTimeout("INIT delivery deadline exceeded");
     const bool awaiting_cookie = s_->out_kind == 2 && !s_->cookie_received;
     constexpr std::array<unsigned, 4> cookie_retry_ms{50, 75, 110, 160};
-    const auto retry_ms = awaiting_cookie ?
-        cookie_retry_ms[std::min<std::size_t>(s_->cookie_retry_count, cookie_retry_ms.size() - 1)] : 40u;
+    const auto retry_ms =
+        awaiting_cookie
+            ? cookie_retry_ms[std::min<std::size_t>(s_->cookie_retry_count, cookie_retry_ms.size() - 1)]
+            : 40u;
     if (!s_->outbound->pending() && now - s_->last_retry >= retry_ms) {
         s_->outbound->request(awaiting_cookie ? 1 : 3, now, now);
         s_->last_retry = now;
@@ -348,28 +444,35 @@ std::optional<Cell576> InitFSM::poll(std::uint64_t now, NextNonceFn nonce, void*
         throw std::invalid_argument("missing INIT nonce generator or handshake key");
     std::array<std::uint8_t, 512> shard{};
     const auto index = s_->outbound->next_shard(now, shard);
-    if (!index) return {};
+    if (!index)
+        return {};
     if (s_->out_kind == 2 || s_->out_kind == 3) {
         FormatA a{};
         a.direction = s_->out_kind == 2 ? 1 : 2;
-        a.kind = s_->out_kind; a.msg_id = s_->out_id; a.index = static_cast<std::uint8_t>(*index);
+        a.kind = s_->out_kind;
+        a.msg_id = s_->out_id;
+        a.index = static_cast<std::uint8_t>(*index);
         a.k = static_cast<std::uint8_t>(s_->outbound->k());
         a.orig_len = static_cast<std::uint32_t>(s_->outbound->orig_len());
-        a.prefix = s_->out_prefix; a.shard = shard;
+        a.prefix = s_->out_prefix;
+        a.shard = shard;
         return pack_format_a(a);
     }
     auto inner = pack_fec(4, s_->out_id, static_cast<std::uint8_t>(*index), 10,
                           static_cast<std::uint32_t>(s_->outbound->orig_len()), shard);
     pqfold_v2::detail::WipeGuard guard(inner);
     const auto value = nonce(ctx);
-    if (!value || value <= s_->last_tx_nonce) throw std::invalid_argument("reused INIT nonce");
+    if (!value || value <= s_->last_tx_nonce)
+        throw std::invalid_argument("reused INIT nonce");
     s_->last_tx_nonce = value;
-    return seal_cell(s_->result->hs_a, 0x21, 1, 0, value, s_->hinit,
-                     identity_.node_id, identity_.peer_id, inner);
+    return seal_cell(s_->result->hs_a, 0x21, 1, 0, value, s_->hinit, identity_.node_id, identity_.peer_id,
+                     inner);
 }
 InitStatus InitFSM::receive_open(std::span<const std::uint8_t, 576> cell, Bytes addr, std::uint64_t now) {
-    if (s_->locked) return InitStatus::fork_locked;
-    if (addr.empty()) throw std::invalid_argument("empty INIT address");
+    if (s_->locked)
+        return InitStatus::fork_locked;
+    if (addr.empty())
+        throw std::invalid_argument("empty INIT address");
     const auto info = unpack_format_a(cell);
     if (role_ == Role::initiator && !same(addr, s_->peer_addr))
         throw std::invalid_argument("unexpected INIT address");
@@ -395,10 +498,12 @@ InitStatus InitFSM::receive_open(std::span<const std::uint8_t, 576> cell, Bytes 
     }
     Bytes digest;
     if (info.kind == 2) {
-        if (role_ != Role::responder) throw std::invalid_argument("unexpected InitA");
+        if (role_ != Role::responder)
+            throw std::invalid_argument("unexpected InitA");
         digest = Bytes(info.prefix).subspan(20, 32);
         const auto bucket64 = now / 60000;
-        if (bucket64 > std::numeric_limits<std::uint32_t>::max()) throw std::overflow_error("cookie bucket exhausted");
+        if (bucket64 > std::numeric_limits<std::uint32_t>::max())
+            throw std::overflow_error("cookie bucket exhausted");
         const auto bucket = static_cast<std::uint32_t>(bucket64);
         const auto supplied = static_cast<std::uint32_t>(wire::get(Bytes(info.prefix).first(4)));
         PqBuffer scratch(addr.size() + 128);
@@ -409,7 +514,9 @@ InitStatus InitFSM::receive_open(std::span<const std::uint8_t, 576> cell, Bytes 
         }
         if (!valid) {
             FormatA retry{};
-            retry.direction = 2; retry.kind = 1; retry.msg_id = info.msg_id;
+            retry.direction = 2;
+            retry.kind = 1;
+            retry.msg_id = info.msg_id;
             auto value = compute_cookie(s_->cookie_key, bucket, addr, info.msg_id, digest, scratch);
             std::copy(value.begin(), value.end(), retry.prefix.begin());
             s_->retry = pack_format_a(retry);
@@ -418,28 +525,38 @@ InitStatus InitFSM::receive_open(std::span<const std::uint8_t, 576> cell, Bytes 
         auto key = fec_key(2, addr, info.msg_id, digest);
         if (s_->validated_init && *s_->validated_init != key)
             throw std::invalid_argument("conflicting cookie-validated InitA");
-        if (s_->responder_state || s_->result) return InitStatus::duplicate;
+        if (s_->responder_state || s_->result)
+            return InitStatus::duplicate;
         s_->validated_init = key;
         s_->validated_addr.assign(addr.begin(), addr.end());
     } else {
-        if (role_ != Role::initiator || !s_->started) throw std::invalid_argument("unexpected InitB");
-        if (s_->result) return InitStatus::duplicate;
+        if (role_ != Role::initiator || !s_->started)
+            throw std::invalid_argument("unexpected InitB");
+        if (s_->result)
+            return InitStatus::duplicate;
         digest = Bytes(info.prefix).first(32);
     }
     const auto key = fec_key(info.kind, addr, info.msg_id, digest);
-    auto& entry = s_->fec.open(key, info.k, info.orig_len, now, true);
-    struct Context { InitFSM* self; Bytes digest; std::uint8_t kind; } context{this, digest, info.kind};
-    auto validate = [](Bytes payload, void* raw) {
-        auto& c = *static_cast<Context*>(raw);
-        if (!equal32(sha3_256(payload), c.digest)) return false;
+    auto &entry = s_->fec.open(key, info.k, info.orig_len, now, true);
+    struct Context {
+        InitFSM *self;
+        Bytes digest;
+        std::uint8_t kind;
+    } context{this, digest, info.kind};
+    auto validate = [](Bytes payload, void *raw) {
+        auto &c = *static_cast<Context *>(raw);
+        if (!equal32(sha3_256(payload), c.digest))
+            return false;
         return c.kind == 2 || c.self->consume_init_b(payload);
     };
     auto data = entry.add(info.index, info.shard, now, validate, &context);
     s_->attempts = entry.attempts();
     const auto exhausted = entry.exhausted();
-    if (data || exhausted) s_->fec.finish(key, now, data.has_value());
+    if (data || exhausted)
+        s_->fec.finish(key, now, data.has_value());
     if (!data) {
-        if (exhausted) throw std::invalid_argument("INIT FEC validation attempts exhausted");
+        if (exhausted)
+            throw std::invalid_argument("INIT FEC validation attempts exhausted");
         return InitStatus::pending;
     }
     if (info.kind == 2) {
@@ -455,11 +572,12 @@ InitStatus InitFSM::receive_open(std::span<const std::uint8_t, 576> cell, Bytes 
     return InitStatus::provisional;
 }
 InitStatus InitFSM::receive_confirm(std::span<const std::uint8_t, 576> cell, Bytes addr, std::uint64_t now) {
-    if (s_->locked) return InitStatus::fork_locked;
-    if (role_ != Role::responder || (!s_->responder_state && !s_->result) ||
-        s_->hs_erased || !same(addr, s_->validated_addr) || cell[0] != 0x21)
+    if (s_->locked)
+        return InitStatus::fork_locked;
+    if (role_ != Role::responder || (!s_->responder_state && !s_->result) || s_->hs_erased ||
+        !same(addr, s_->validated_addr) || cell[0] != 0x21)
         throw std::invalid_argument("unexpected InitConfirmA");
-    const auto& key = s_->result ? s_->result->hs_a : s_->hs_a;
+    const auto &key = s_->result ? s_->result->hs_a : s_->hs_a;
     auto inner = open_cell(key, cell, s_->hinit, identity_.peer_id, identity_.node_id);
     pqfold_v2::detail::WipeGuard guard(inner.raw);
     const auto nonce = wire::get(cell.subspan(6, 8));
@@ -471,60 +589,93 @@ InitStatus InitFSM::receive_confirm(std::span<const std::uint8_t, 576> cell, Byt
         }
         return InitStatus::duplicate;
     }
-    if (s_->max_nonce > nonce && s_->max_nonce - nonce > 255) return InitStatus::too_old;
+    if (s_->max_nonce > nonce && s_->max_nonce - nonce > 255)
+        return InitStatus::too_old;
     s_->nonces.emplace(nonce, Cell576{});
     std::copy(cell.begin(), cell.end(), s_->nonces.at(nonce).begin());
     s_->max_nonce = std::max(s_->max_nonce, nonce);
     while (!s_->nonces.empty() && s_->max_nonce - s_->nonces.begin()->first > 255)
         s_->nonces.erase(s_->nonces.begin());
-    if (s_->result) return InitStatus::duplicate;
+    if (s_->result)
+        return InitStatus::duplicate;
     const auto fec_id = fec_key(4, addr, inner.msg_id());
-    auto& entry = s_->fec.open(fec_id, inner.k(), inner.orig_len(), now, true);
-    auto validate = [](Bytes payload, void* raw) {
-        return static_cast<InitFSM*>(raw)->consume_confirm(payload);
+    auto &entry = s_->fec.open(fec_id, inner.k(), inner.orig_len(), now, true);
+    auto validate = [](Bytes payload, void *raw) {
+        return static_cast<InitFSM *>(raw)->consume_confirm(payload);
     };
     const auto shard = inner.shard();
-    auto data = entry.add(inner.shard_idx(), std::span<const std::uint8_t, 512>(shard.data(), 512),
-                          now, validate, this);
+    auto data = entry.add(inner.shard_idx(), std::span<const std::uint8_t, 512>(shard.data(), 512), now,
+                          validate, this);
     s_->attempts = entry.attempts();
     const auto exhausted = entry.exhausted();
-    if (data || exhausted) s_->fec.finish(fec_id, now, data.has_value());
+    if (data || exhausted)
+        s_->fec.finish(fec_id, now, data.has_value());
     if (!data) {
-        if (exhausted) throw std::invalid_argument("INIT FEC validation attempts exhausted");
+        if (exhausted)
+            throw std::invalid_argument("INIT FEC validation attempts exhausted");
         return InitStatus::pending;
     }
     s_->responder_state = false;
     s_->outbound.reset();
     return InitStatus::ready;
 }
-void InitFSM::stop_confirm() { if (s_->out_kind == 4) s_->outbound.reset(); }
+void InitFSM::stop_confirm() {
+    if (s_->out_kind == 4)
+        s_->outbound.reset();
+}
 void InitFSM::erase_handshake_key() {
-    if (!s_->result && !s_->responder_state) throw std::invalid_argument("handshake key not established");
+    if (!s_->result && !s_->responder_state)
+        throw std::invalid_argument("handshake key not established");
     stop_confirm();
     secure_zero(s_->hs_a.data(), s_->hs_a.size());
-    if (s_->result) secure_zero(s_->result->hs_a.data(), s_->result->hs_a.size());
+    if (s_->result)
+        secure_zero(s_->result->hs_a.data(), s_->result->hs_a.size());
     s_->hs_erased = true;
 }
-const InitReady* InitFSM::ready() const { return s_->result.get(); }
-std::size_t InitFSM::active_fec() const { return s_->fec.active(); }
-unsigned InitFSM::last_attempts() const { return s_->attempts; }
-std::size_t InitFSM::mldsa_verify_count() const { return s_->verify_count; }
-bool InitFSM::fork_locked() const { return s_->locked; }
+const InitReady *InitFSM::ready() const {
+    return s_->result.get();
+}
+std::size_t InitFSM::active_fec() const {
+    return s_->fec.active();
+}
+unsigned InitFSM::last_attempts() const {
+    return s_->attempts;
+}
+std::size_t InitFSM::mldsa_verify_count() const {
+    return s_->verify_count;
+}
+bool InitFSM::fork_locked() const {
+    return s_->locked;
+}
 bool InitFSM::is_validated_addr(Bytes addr) const {
     return role_ == Role::responder && s_->validated_init && same(addr, s_->validated_addr);
 }
-bool InitFSM::hs_a_cached() const { return !s_->hs_erased && (s_->result || s_->responder_state); }
-double InitFSM::p_hat() const { return s_->fec.loss.p_hat(); }
-bool InitFSM::has_outbound_or_retry() const { return s_->outbound || s_->retry.has_value(); }
-bool InitFSM::has_retry() const { return s_->retry.has_value(); }
-void InitFSM::discard_retry() { s_->retry.reset(); }
-bool InitFSM::responder_active() const { return role_ == Role::responder && s_->responder_state; }
+bool InitFSM::hs_a_cached() const {
+    return !s_->hs_erased && (s_->result || s_->responder_state);
+}
+double InitFSM::p_hat() const {
+    return s_->fec.loss.p_hat();
+}
+bool InitFSM::has_outbound_or_retry() const {
+    return s_->outbound || s_->retry.has_value();
+}
+bool InitFSM::has_retry() const {
+    return s_->retry.has_value();
+}
+void InitFSM::discard_retry() {
+    s_->retry.reset();
+}
+bool InitFSM::responder_active() const {
+    return role_ == Role::responder && s_->responder_state;
+}
 std::uint64_t InitFSM::responder_started_ms() const {
-    if (!responder_active()) throw std::invalid_argument("responder handshake not active");
+    if (!responder_active())
+        throw std::invalid_argument("responder handshake not active");
     return s_->out_start;
 }
 void InitFSM::abort_responder() {
-    if (!responder_active()) throw std::invalid_argument("responder handshake not active");
+    if (!responder_active())
+        throw std::invalid_argument("responder handshake not active");
     s_->outbound.reset();
     s_->retry.reset();
     s_->fec = FecManager(s_->alpha);
@@ -539,11 +690,16 @@ void InitFSM::abort_responder() {
     s_->body.clear();
     s_->auth_b.clear();
 }
-std::uint64_t InitFSM::max_hs_nonce() const { return s_->max_nonce; }
+std::uint64_t InitFSM::max_hs_nonce() const {
+    return s_->max_nonce;
+}
 std::vector<Cell576> InitFSM::handshake_nonce_cells() const {
     std::vector<Cell576> cells;
     cells.reserve(s_->nonces.size());
-    for (const auto& [nonce, cell] : s_->nonces) { (void)nonce; cells.push_back(cell); }
+    for (const auto &[nonce, cell] : s_->nonces) {
+        (void)nonce;
+        cells.push_back(cell);
+    }
     return cells;
 }
-}
+} // namespace pqfold_v2

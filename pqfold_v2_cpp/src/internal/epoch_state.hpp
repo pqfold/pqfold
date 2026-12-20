@@ -55,7 +55,7 @@ struct EpochState {
     struct C0FecRx {
         std::uint64_t started;
         std::uint8_t mask = 0;
-        std::array<std::array<std::uint8_t, kC0FecShardSize>, 4> shards{};
+        std::array<std::array<std::uint8_t, kC0FecShardSize>, kC0FecParityShardMax> shards{};
     };
     EpochState(std::uint32_t generation, Bytes rk, Bytes h0, Bytes sender, Bytes receiver,
                std::uint8_t direction, double alpha);
