@@ -22,7 +22,7 @@ Third-party libraries, test vectors, and tooling are not relicensed by an
 OEM agreement. They remain subject to their own notices and terms listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
 [sbom.cdx.json](docs/audit_pack/sbom.cdx.json). The exact core inventory is
-the 41-file, 6,462-line scope in
+the 41-file, 6,891-line scope in
 [AUDIT_SCOPE.md](docs/audit_pack/AUDIT_SCOPE.md).
 
 ## One-time OEM rates

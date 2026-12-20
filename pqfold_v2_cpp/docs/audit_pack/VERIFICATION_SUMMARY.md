@@ -3,6 +3,24 @@
 
 # P4D verification summary
 
+## v2.2.0 core snapshot `6d227e5`
+
+The 41 core files at `6d227e5761de5066d32de2420c812444c4469c87` match
+[AUDIT_SCOPE.md](AUDIT_SCOPE.md): 41/41 SHA-256 fingerprints and 6,891
+lines. Linux x86_64 Docker verification passed 36/36 CTests, the two sans-IO
+examples, and the offline Rust test; the first x86 run exposed an overly
+strict roaming duplicate-status assertion and the corrected rerun passed.
+ARM64/QEMU passed 7/7 selected tests; a direct AEAD test printed `(ARMv8
+hardware)` under emulation. Both builds checked exactly 13 dynamic exports.
+KAT and Python/C++ interoperability passed. Physical ARM64 remains open.
+
+The v2.2 Arena used this core, five profiles, 10 trials per system, a 65,536
+byte stream, overlayfs and lease 64. PQ-Fold f0 and f20 each completed
+50/50. Failed comparator trials are retained, and latency percentiles cover
+only successful trials. See [v2.2.0 release notes](../RELEASE_NOTES_V2_2_0.md)
+for the results and limitations. The raw JSONL and summary are external
+release evidence, not included in the repository.
+
 ## Dependency and regression verification at `2bb5382`
 
 The five files vendored under `third_party/monocypher/` match upstream

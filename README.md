@@ -13,17 +13,35 @@ post-quantum streams (`X25519 + ML-KEM-1024 + HQC-5 v5.1.0`, `ML-DSA-87`,
 `AES-256-GCM-SIV`) under channel and host conditions where standard TLS 1.3
 and QUIC degrade or stall:
 
-- **Severe & bursty packet loss:** 100% completion (`15/15`) at 40% symmetric
-  loss and `gemodel` burst loss in the reproducible `netem_demo` reliable-stream
-  suite, using fixed 576-byte cells and IR-RS FEC on handshake/control/DeepKEM.
-  In `v2.1.0`, application `C0` delivery uses ARQ retransmission; adaptive
-  data-plane FEC is planned for `v2.2`.
+- **Severe & bursty packet loss:** PQ-Fold f0 and f20 each completed 50/50
+  transfers across the five v2.2 Arena profiles, including 40% symmetric loss
+  and burst loss. The data plane uses adaptive C0 FEC and selective repair.
 - **Endpoint IP/port mobility (`F01`):** authenticated peer-address migration
   with a 3× anti-amplification cap without renegotiating a full PQ handshake.
 - **Clone- and rollback-sensitive deployments:** `FrameChain` fork detection
   (`FORK_LOCKED`) with monotonic lease-counter storage (`PQFMST02`) and a
   reference `TPM 2.0 NV` backend (real hypervisor snapshot and physical TPM
   testing remain open under `R21`).
+
+<!-- ARENA_V22_START -->
+## Arena v2.2 (`6d227e5`)
+
+![Arena v2.2 completion and p95 latency](pqfold_v2_cpp/docs/assets/arena-v22-comparison.svg)
+
+| Profile | PQ-Fold f0 | PQ-Fold f20 | PQ-TLS | PQ-QUIC | WireGuard/TCP |
+|---|---|---|---|---|---|
+| 0% | 10/10; 256.67; 2.44x | 10/10; 351.49; 4.11x | 10/10; 128.19; 1.31x | 10/10; 351.82; 1.42x | 10/10; 104.25; 1.19x |
+| 15% | 10/10; 798.17; 3.43x | 10/10; 793.82; 3.74x | 10/10; 2827.64; 1.53x | 10/10; 6789.31; 1.71x | 10/10; 15759.36; 1.39x |
+| 30% | 10/10; 1315.91; 4.58x | 10/10; 1636.50; 5.27x | 6/10; 49740.95; 1.91x | 10/10; 27385.55; 2.08x | 5/10; 60607.99; 1.66x |
+| 40% | 10/10; 2929.82; 6.01x | 10/10; 3134.18; 6.84x | 0/10; n/a; n/a | 4/10; 44061.20; 2.51x | 0/10; n/a; n/a |
+| gemodel | 10/10; 1233.97; 4.32x | 10/10; 1538.84; 4.66x | 9/10; 20717.82; 1.66x | 8/10; 7402.36; 1.85x | 9/10; 8251.22; 1.42x |
+
+Each cell is **completion; p95 milliseconds; median wire ratio**. Percentiles and wire ratios cover successful trials only; p95 is nearest-rank. Wire ratio is total endpoint transmitted bytes divided by the 65,536-byte payload. PQ-Fold f0 and f20 each completed **50/50** trials. The 250-trial matrix used Docker Desktop/WSL2, overlayfs and lease 64; it is a bounded system comparison, not Internet performance or equivalent security. WireGuard/TCP uses classical X25519, not a PQ KEM.
+
+For selected loss cases, p95 is 3.6x lower for f20 than PQ-TLS at 15% (793.82 vs 2827.64 ms; both 10/10) and 46.1x lower for f0 than WireGuard/TCP at 30% (1315.91 vs 60607.99 ms; 10/10 vs 5/10). These are conditional comparisons, not a universal speedup; at 0% PQ-TLS and WireGuard/TCP have lower p95. The C11 ABI v2 is frozen at 13 exported functions.
+
+Details and open gates: [v2.2.0 release notes](pqfold_v2_cpp/docs/RELEASE_NOTES_V2_2_0.md).
+<!-- ARENA_V22_END -->
 
 ## Local channel simulator
 
@@ -83,7 +101,7 @@ points outside the standalone tree; supply this option explicitly.
 
 ## Current status & caveats
 
-No independent external audit has been completed. The v2.1.0 profile uses
+No independent external audit has been completed. The v2.2.0 profile uses
 liboqs `0.17.0`, HQC-5 `v5.1.0`, ML-KEM-1024, and ML-DSA-87, with 0 custom
 cryptographic primitives in the core. Independent audits R02/R10 remain open;
 physical ARM64 R19 and real KVM/TPM R21 remain open, and S16 remains open.

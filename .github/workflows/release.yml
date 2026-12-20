@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-name: PQ-Fold v2.1.0 release preparation
+name: PQ-Fold v2.2.0 release preparation
 
 on:
   push:
@@ -12,7 +12,7 @@ on:
       tag_ref:
         description: Existing version tag to verify and package
         required: true
-        default: v2.1.0
+        default: v2.2.0
         type: string
       run_attestation:
         description: Request provenance attestation (requires repository support)
@@ -49,8 +49,8 @@ jobs:
           if bom.get("bomFormat") != "CycloneDX" or bom.get("specVersion") != "1.5":
               raise SystemExit("SBOM must use CycloneDX 1.5")
           component = bom.get("metadata", {}).get("component", {})
-          if component.get("version") != "2.1.0":
-              raise SystemExit("SBOM root version must be 2.1.0")
+          if component.get("version") != "2.2.0":
+              raise SystemExit("SBOM root version must be 2.2.0")
           if {"expression": "AGPL-3.0-or-later"} not in component.get("licenses", []):
               raise SystemExit("SBOM root license must be AGPL-3.0-or-later")
           if "nlm" in bom_path.read_text(encoding="utf-8").lower():
@@ -64,7 +64,7 @@ jobs:
               base / "scripts/build_release_bundle.py",
               base / "tests/test_release_bundle.py",
               pathlib.Path(".github/workflows/release.yml"),
-              base / "docs/RELEASE_NOTES_V2_1_0.md",
+              base / "docs/RELEASE_NOTES_V2_2_0.md",
               base / "docs/audit_pack/AUDIT_SCOPE.md",
               base / "docs/audit_pack/VERIFICATION_SUMMARY.md",
               base / "docs/V2_1_RELEASE_CHECKLIST.md",
@@ -83,8 +83,8 @@ jobs:
           rows = re.findall(pattern, scope, re.MULTILINE)
           if len(rows) != 41 or len({row[0] for row in rows}) != 41:
               raise SystemExit("expected 41 distinct core inventory entries")
-          if sum(int(row[1]) for row in rows) != 6462:
-              raise SystemExit("core inventory line count must be 6462")
+          if sum(int(row[1]) for row in rows) != 6891:
+              raise SystemExit("core inventory line count must be 6891")
           for name, count, expected in rows:
               blob = subprocess.run(
                   ["git", "show", f"HEAD:pqfold_v2_cpp/{name}"],
@@ -96,14 +96,14 @@ jobs:
                   or (base / name).read_bytes() != blob
               ):
                   raise SystemExit(f"fingerprint mismatch: {name}")
-          print("41/41 Git and working-tree source fingerprints match; 6462 LOC")
+          print("41/41 Git and working-tree source fingerprints match; 6891 LOC")
           PY
 
       - name: Build and run Linux x86_64 verification
-        run: docker build --tag pqfold-v210-verify:x86_64 --target verify -f pqfold_v2_cpp/Dockerfile.verify .
+        run: docker build --tag pqfold-v220-verify:x86_64 --target verify -f pqfold_v2_cpp/Dockerfile.verify .
 
       - name: Build and run Linux ARM64/QEMU verification
-        run: docker build --tag pqfold-v210-verify:arm64 --target arm64-verify -f pqfold_v2_cpp/Dockerfile.verify .
+        run: docker build --tag pqfold-v220-verify:arm64 --target arm64-verify -f pqfold_v2_cpp/Dockerfile.verify .
 
       - name: Run deterministic release-bundle tests
         run: python3 -m unittest discover -s pqfold_v2_cpp/tests -p test_release_bundle.py -v
@@ -112,7 +112,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          for image in pqfold-v210-verify:x86_64 pqfold-v210-verify:arm64; do
+          for image in pqfold-v220-verify:x86_64 pqfold-v220-verify:arm64; do
             if docker image inspect "$image" >/dev/null 2>&1; then
               docker image rm "$image"
             fi
@@ -185,7 +185,7 @@ jobs:
             --draft \
             --verify-tag \
             --title "$RELEASE_TAG" \
-            --notes-file pqfold_v2_cpp/docs/RELEASE_NOTES_V2_1_0.md \
+            --notes-file pqfold_v2_cpp/docs/RELEASE_NOTES_V2_2_0.md \
             "$RUNNER_TEMP"/release-bundle/*
 
   attest:

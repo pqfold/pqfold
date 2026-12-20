@@ -1,11 +1,11 @@
 <!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# PQ-Fold v2.1.0 AppSec brief
+# PQ-Fold v2.2.0 AppSec brief
 
 ## Cryptographic and implementation profile
 
-PQ-Fold v2.1.0 uses X25519, ML-KEM-1024, HQC-5 v5.1.0, ML-DSA-87,
+PQ-Fold v2.2.0 uses X25519, ML-KEM-1024, HQC-5 v5.1.0, ML-DSA-87,
 AES-256-GCM-SIV, SHA-256, SHA-3, and Ed25519 through the standard integrated
 implementations. The core contains 0 custom cryptographic primitives. The
 3-KEM composition is protocol construction, not a claim of an independently
@@ -13,7 +13,7 @@ verified combiner proof.
 
 The delivery boundary is a C11 sans-I/O API: no sockets, threads, TUN devices,
 or network state machines are exposed inside the 41-file core. The core is
-the exact 41-file/6,462-line inventory in
+the exact 41-file/6,891-line inventory in
 [AUDIT_SCOPE.md](AUDIT_SCOPE.md), and `pqfold_v2.h` exposes exactly 13
 `pqfold_*` C exports.
 

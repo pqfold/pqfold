@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="675" viewBox="0 0 1400 675" role="img" aria-labelledby="title description">
+<title id="title">PQ-Fold Arena v2.2 completion and p95 latency</title>
+<desc id="description">Five systems and five loss profiles; latency is logarithmic and includes only completed trials. Cross marks indicate no successful trials.</desc>
+<rect width="1400" height="675" fill="#101827"/>
+<g font-family="sans-serif" fill="#f3f6fb">
+<text x="50" y="46" font-size="26" font-weight="bold">Arena v2.2: completion and p95 latency</text>
+<text x="50" y="72" font-size="15" fill="#c5d0df">64 KiB, 10 trials per system/profile, overlayfs lease 64, core 6d227e5</text>
+<rect x="65" y="150" width="600" height="425" rx="8" fill="#192638" stroke="#45566e"/>
+<text x="83" y="180" font-size="20" font-weight="bold">A  Completion rate (%)</text>
+<rect x="735" y="150" width="600" height="425" rx="8" fill="#192638" stroke="#45566e"/>
+<text x="753" y="180" font-size="20" font-weight="bold">B  p95 latency (ms, log scale)</text>
+<circle cx="65" cy="110" r="7" fill="#4cc9f0"/><text x="79" y="115" font-size="16">PQ-Fold f0</text>
+<circle cx="265" cy="110" r="7" fill="#80ed99"/><text x="279" y="115" font-size="16">PQ-Fold f20</text>
+<circle cx="485" cy="110" r="7" fill="#ffd166"/><text x="499" y="115" font-size="16">PQ-TLS</text>
+<circle cx="670" cy="110" r="7" fill="#f78c6b"/><text x="684" y="115" font-size="16">PQ-QUIC</text>
+<circle cx="860" cy="110" r="7" fill="#d4a5ff"/><text x="874" y="115" font-size="16">WireGuard/TCP</text>
+<line x1="139" y1="500.00" x2="630" y2="500.00" stroke="#425269" stroke-width="1"/>
+<text x="129" y="505.00" text-anchor="end" font-size="14" fill="#c5d0df">0</text>
+<line x1="139" y1="441.00" x2="630" y2="441.00" stroke="#425269" stroke-width="1"/>
+<text x="129" y="446.00" text-anchor="end" font-size="14" fill="#c5d0df">20</text>
+<line x1="139" y1="382.00" x2="630" y2="382.00" stroke="#425269" stroke-width="1"/>
+<text x="129" y="387.00" text-anchor="end" font-size="14" fill="#c5d0df">40</text>
+<line x1="139" y1="323.00" x2="630" y2="323.00" stroke="#425269" stroke-width="1"/>
+<text x="129" y="328.00" text-anchor="end" font-size="14" fill="#c5d0df">60</text>
+<line x1="139" y1="264.00" x2="630" y2="264.00" stroke="#425269" stroke-width="1"/>
+<text x="129" y="269.00" text-anchor="end" font-size="14" fill="#c5d0df">80</text>
+<line x1="139" y1="205.00" x2="630" y2="205.00" stroke="#425269" stroke-width="1"/>
+<text x="129" y="210.00" text-anchor="end" font-size="14" fill="#c5d0df">100</text>
+<text x="189" y="538" text-anchor="middle" font-size="15">0%</text>
+<circle cx="163" cy="205.00" r="5.5" fill="#4cc9f0" stroke="#101827" stroke-width="1"><title>0%, PQ-Fold f0: 10/10, p95 256.67 ms</title></circle>
+<circle cx="176" cy="205.00" r="5.5" fill="#80ed99" stroke="#101827" stroke-width="1"><title>0%, PQ-Fold f20: 10/10, p95 351.49 ms</title></circle>
+<circle cx="189" cy="205.00" r="5.5" fill="#ffd166" stroke="#101827" stroke-width="1"><title>0%, PQ-TLS: 10/10, p95 128.19 ms</title></circle>
+<circle cx="202" cy="205.00" r="5.5" fill="#f78c6b" stroke="#101827" stroke-width="1"><title>0%, PQ-QUIC: 10/10, p95 351.82 ms</title></circle>
+<circle cx="215" cy="205.00" r="5.5" fill="#d4a5ff" stroke="#101827" stroke-width="1"><title>0%, WireGuard/TCP: 10/10, p95 104.25 ms</title></circle>
+<text x="287" y="538" text-anchor="middle" font-size="15">15%</text>
+<circle cx="261" cy="205.00" r="5.5" fill="#4cc9f0" stroke="#101827" stroke-width="1"><title>15%, PQ-Fold f0: 10/10, p95 798.17 ms</title></circle>
+<circle cx="274" cy="205.00" r="5.5" fill="#80ed99" stroke="#101827" stroke-width="1"><title>15%, PQ-Fold f20: 10/10, p95 793.82 ms</title></circle>
+<circle cx="287" cy="205.00" r="5.5" fill="#ffd166" stroke="#101827" stroke-width="1"><title>15%, PQ-TLS: 10/10, p95 2827.64 ms</title></circle>
+<circle cx="300" cy="205.00" r="5.5" fill="#f78c6b" stroke="#101827" stroke-width="1"><title>15%, PQ-QUIC: 10/10, p95 6789.31 ms</title></circle>
+<circle cx="313" cy="205.00" r="5.5" fill="#d4a5ff" stroke="#101827" stroke-width="1"><title>15%, WireGuard/TCP: 10/10, p95 15759.36 ms</title></circle>
+<text x="385" y="538" text-anchor="middle" font-size="15">30%</text>
+<circle cx="359" cy="205.00" r="5.5" fill="#4cc9f0" stroke="#101827" stroke-width="1"><title>30%, PQ-Fold f0: 10/10, p95 1315.91 ms</title></circle>
+<circle cx="372" cy="205.00" r="5.5" fill="#80ed99" stroke="#101827" stroke-width="1"><title>30%, PQ-Fold f20: 10/10, p95 1636.50 ms</title></circle>
+<circle cx="385" cy="323.00" r="5.5" fill="#ffd166" stroke="#101827" stroke-width="1"><title>30%, PQ-TLS: 6/10, p95 49740.95 ms</title></circle>
+<circle cx="398" cy="205.00" r="5.5" fill="#f78c6b" stroke="#101827" stroke-width="1"><title>30%, PQ-QUIC: 10/10, p95 27385.55 ms</title></circle>
+<circle cx="411" cy="352.50" r="5.5" fill="#d4a5ff" stroke="#101827" stroke-width="1"><title>30%, WireGuard/TCP: 5/10, p95 60607.99 ms</title></circle>
+<text x="483" y="538" text-anchor="middle" font-size="15">40%</text>
+<circle cx="457" cy="205.00" r="5.5" fill="#4cc9f0" stroke="#101827" stroke-width="1"><title>40%, PQ-Fold f0: 10/10, p95 2929.82 ms</title></circle>
+<circle cx="470" cy="205.00" r="5.5" fill="#80ed99" stroke="#101827" stroke-width="1"><title>40%, PQ-Fold f20: 10/10, p95 3134.18 ms</title></circle>
+<circle cx="483" cy="500.00" r="5.5" fill="#ffd166" stroke="#101827" stroke-width="1"><title>40%, PQ-TLS: 0/10, p95 not available</title></circle>
+<circle cx="496" cy="382.00" r="5.5" fill="#f78c6b" stroke="#101827" stroke-width="1"><title>40%, PQ-QUIC: 4/10, p95 44061.20 ms</title></circle>
+<circle cx="509" cy="500.00" r="5.5" fill="#d4a5ff" stroke="#101827" stroke-width="1"><title>40%, WireGuard/TCP: 0/10, p95 not available</title></circle>
+<text x="581" y="538" text-anchor="middle" font-size="15">gemodel</text>
+<circle cx="555" cy="205.00" r="5.5" fill="#4cc9f0" stroke="#101827" stroke-width="1"><title>gemodel, PQ-Fold f0: 10/10, p95 1233.97 ms</title></circle>
+<circle cx="568" cy="205.00" r="5.5" fill="#80ed99" stroke="#101827" stroke-width="1"><title>gemodel, PQ-Fold f20: 10/10, p95 1538.84 ms</title></circle>
+<circle cx="581" cy="234.50" r="5.5" fill="#ffd166" stroke="#101827" stroke-width="1"><title>gemodel, PQ-TLS: 9/10, p95 20717.82 ms</title></circle>
+<circle cx="594" cy="264.00" r="5.5" fill="#f78c6b" stroke="#101827" stroke-width="1"><title>gemodel, PQ-QUIC: 8/10, p95 7402.36 ms</title></circle>
+<circle cx="607" cy="234.50" r="5.5" fill="#d4a5ff" stroke="#101827" stroke-width="1"><title>gemodel, WireGuard/TCP: 9/10, p95 8251.22 ms</title></circle>
+<line x1="809" y1="500.00" x2="1300" y2="500.00" stroke="#425269" stroke-width="1"/>
+<text x="799" y="505.00" text-anchor="end" font-size="14" fill="#c5d0df">100</text>
+<line x1="809" y1="401.67" x2="1300" y2="401.67" stroke="#425269" stroke-width="1"/>
+<text x="799" y="406.67" text-anchor="end" font-size="14" fill="#c5d0df">1,000</text>
+<line x1="809" y1="303.33" x2="1300" y2="303.33" stroke="#425269" stroke-width="1"/>
+<text x="799" y="308.33" text-anchor="end" font-size="14" fill="#c5d0df">10,000</text>
+<line x1="809" y1="205.00" x2="1300" y2="205.00" stroke="#425269" stroke-width="1"/>
+<text x="799" y="210.00" text-anchor="end" font-size="14" fill="#c5d0df">100,000</text>
+<text x="859" y="538" text-anchor="middle" font-size="15">0%</text>
+<circle cx="833" cy="459.74" r="5.5" fill="#4cc9f0" stroke="#101827" stroke-width="1"><title>0%, PQ-Fold f0: 10/10, p95 256.67 ms</title></circle>
+<circle cx="846" cy="446.32" r="5.5" fill="#80ed99" stroke="#101827" stroke-width="1"><title>0%, PQ-Fold f20: 10/10, p95 351.49 ms</title></circle>
+<circle cx="859" cy="489.39" r="5.5" fill="#ffd166" stroke="#101827" stroke-width="1"><title>0%, PQ-TLS: 10/10, p95 128.19 ms</title></circle>
+<circle cx="872" cy="446.28" r="5.5" fill="#f78c6b" stroke="#101827" stroke-width="1"><title>0%, PQ-QUIC: 10/10, p95 351.82 ms</title></circle>
+<circle cx="885" cy="498.22" r="5.5" fill="#d4a5ff" stroke="#101827" stroke-width="1"><title>0%, WireGuard/TCP: 10/10, p95 104.25 ms</title></circle>
+<text x="957" y="538" text-anchor="middle" font-size="15">15%</text>
+<circle cx="931" cy="411.29" r="5.5" fill="#4cc9f0" stroke="#101827" stroke-width="1"><title>15%, PQ-Fold f0: 10/10, p95 798.17 ms</title></circle>
+<circle cx="944" cy="411.53" r="5.5" fill="#80ed99" stroke="#101827" stroke-width="1"><title>15%, PQ-Fold f20: 10/10, p95 793.82 ms</title></circle>
+<circle cx="957" cy="357.28" r="5.5" fill="#ffd166" stroke="#101827" stroke-width="1"><title>15%, PQ-TLS: 10/10, p95 2827.64 ms</title></circle>
+<circle cx="970" cy="319.87" r="5.5" fill="#f78c6b" stroke="#101827" stroke-width="1"><title>15%, PQ-QUIC: 10/10, p95 6789.31 ms</title></circle>
+<circle cx="983" cy="283.91" r="5.5" fill="#d4a5ff" stroke="#101827" stroke-width="1"><title>15%, WireGuard/TCP: 10/10, p95 15759.36 ms</title></circle>
+<text x="1055" y="538" text-anchor="middle" font-size="15">30%</text>
+<circle cx="1029" cy="389.94" r="5.5" fill="#4cc9f0" stroke="#101827" stroke-width="1"><title>30%, PQ-Fold f0: 10/10, p95 1315.91 ms</title></circle>
+<circle cx="1042" cy="380.63" r="5.5" fill="#80ed99" stroke="#101827" stroke-width="1"><title>30%, PQ-Fold f20: 10/10, p95 1636.50 ms</title></circle>
+<circle cx="1055" cy="234.82" r="5.5" fill="#ffd166" stroke="#101827" stroke-width="1"><title>30%, PQ-TLS: 6/10, p95 49740.95 ms</title></circle>
+<circle cx="1068" cy="260.31" r="5.5" fill="#f78c6b" stroke="#101827" stroke-width="1"><title>30%, PQ-QUIC: 10/10, p95 27385.55 ms</title></circle>
+<circle cx="1081" cy="226.38" r="5.5" fill="#d4a5ff" stroke="#101827" stroke-width="1"><title>30%, WireGuard/TCP: 5/10, p95 60607.99 ms</title></circle>
+<text x="1153" y="538" text-anchor="middle" font-size="15">40%</text>
+<circle cx="1127" cy="355.76" r="5.5" fill="#4cc9f0" stroke="#101827" stroke-width="1"><title>40%, PQ-Fold f0: 10/10, p95 2929.82 ms</title></circle>
+<circle cx="1140" cy="352.88" r="5.5" fill="#80ed99" stroke="#101827" stroke-width="1"><title>40%, PQ-Fold f20: 10/10, p95 3134.18 ms</title></circle>
+<g stroke="#ffd166" stroke-width="2.5"><title>40%, PQ-TLS: 0/10, p95 not available</title><line x1="1148" y1="493" x2="1158" y2="503"/><line x1="1158" y1="493" x2="1148" y2="503"/></g>
+<circle cx="1166" cy="240.00" r="5.5" fill="#f78c6b" stroke="#101827" stroke-width="1"><title>40%, PQ-QUIC: 4/10, p95 44061.20 ms</title></circle>
+<g stroke="#d4a5ff" stroke-width="2.5"><title>40%, WireGuard/TCP: 0/10, p95 not available</title><line x1="1174" y1="493" x2="1184" y2="503"/><line x1="1184" y1="493" x2="1174" y2="503"/></g>
+<text x="1251" y="538" text-anchor="middle" font-size="15">gemodel</text>
+<circle cx="1225" cy="392.69" r="5.5" fill="#4cc9f0" stroke="#101827" stroke-width="1"><title>gemodel, PQ-Fold f0: 10/10, p95 1233.97 ms</title></circle>
+<circle cx="1238" cy="383.26" r="5.5" fill="#80ed99" stroke="#101827" stroke-width="1"><title>gemodel, PQ-Fold f20: 10/10, p95 1538.84 ms</title></circle>
+<circle cx="1251" cy="272.23" r="5.5" fill="#ffd166" stroke="#101827" stroke-width="1"><title>gemodel, PQ-TLS: 9/10, p95 20717.82 ms</title></circle>
+<circle cx="1264" cy="316.18" r="5.5" fill="#f78c6b" stroke="#101827" stroke-width="1"><title>gemodel, PQ-QUIC: 8/10, p95 7402.36 ms</title></circle>
+<circle cx="1277" cy="311.54" r="5.5" fill="#d4a5ff" stroke="#101827" stroke-width="1"><title>gemodel, WireGuard/TCP: 9/10, p95 8251.22 ms</title></circle>
+<text x="65" y="615" font-size="15" fill="#c5d0df">Each dot represents one system; crosses on the p95 panel mean no successful trials.</text>
+<text x="65" y="640" font-size="15" fill="#c5d0df">p95 uses successful trials only; bounded local simulation, not an equivalent-security comparison.</text>
+</g></svg>
