@@ -181,12 +181,17 @@ jobs:
           RELEASE_TAG: ${{ steps.release-meta.outputs.tag_ref }}
         shell: bash
         run: |
+          mapfile -t RELEASE_FILES < <(find "$RUNNER_TEMP/release-bundle" -type f | sort)
+          if ((${#RELEASE_FILES[@]} == 0)); then
+            echo "Release bundle contains no regular files" >&2
+            exit 1
+          fi
           gh release create "$RELEASE_TAG" \
             --draft \
             --verify-tag \
             --title "$RELEASE_TAG" \
             --notes-file pqfold_v2_cpp/docs/RELEASE_NOTES_V2_2_0.md \
-            "$RUNNER_TEMP"/release-bundle/*
+            "${RELEASE_FILES[@]}"
 
   attest:
     needs: package
