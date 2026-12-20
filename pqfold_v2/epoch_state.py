@@ -28,6 +28,7 @@ class EpochState:
         self.fast_pending = {}
         self.sent_sack = {}
         self.last_gap_ack_ms = self.gap_ack_due_ms = None
+        self.last_dup_ack_ms = self.dup_ack_retry = None
         self.rto_ms = 100
         self.srtt_ms = self.rttvar_ms = None
         self.app = deque()
@@ -87,6 +88,7 @@ class EpochState:
         elicits_ack = bool(data or self.nack[1] or deep_id != NO_DEEP_BINDING or
                            self.peer_digest != self.sent_digest)
         self.sent_digest = self.peer_digest
+        self.dup_ack_retry = None
         self.unacked[seq] = [cell, None, elicits_ack]
         self.sent_sack[seq] = sack_mask
         if sack_mask or not self.rx.sack_mask():

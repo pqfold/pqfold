@@ -4,7 +4,7 @@
 
 This provisional inventory fingerprints the working-tree ABI v2 / HQC v5.1.0 /
 F01 snapshot of 41 critical source/header files: all `src/internal/*.cpp`,
-`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,885 lines.
+`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,891 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
 Windows checkout with CRLF conversion. They identify the source snapshot
 independently of changes outside the listed paths.
@@ -23,14 +23,14 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/cell_framing.hpp` | 68 | `b4d037f6bc37f57c4eb97d5ef48621f516d7314304d2a3f8aad4cdbd656b2537` |
 | `src/internal/combiner.cpp` | 154 | `f061a19cc8fb1a00dddb11ab97e2767b4a54f8f0300bb1cc1991509a6fa41302` |
 | `src/internal/combiner.hpp` | 28 | `363ad044fd28e8d4a45a3ee37c7712c0853b8bef236ff6bc4174e6db8ee06a0d` |
-| `src/internal/common.hpp` | 26 | `42c632eb55a8191c2220396625ce427e6551ca3701ebd68257fc74ea788516eb` |
+| `src/internal/common.hpp` | 25 | `53faeaa328d1dd6a13e2bf6e8297cc3d5a4387e7352bc45aaa3451eff94b6861` |
 | `src/internal/deep_manager.cpp` | 284 | `60888c4d4b41a5d6896fb7d8f08d9ab3672a2911024655be2ddc935dd4c80b3c` |
 | `src/internal/deep_manager.hpp` | 85 | `987163258f62753c7106643965da5db3c7ace7258409626b3187ab208444ba1c` |
 | `src/internal/duplex.cpp` | 216 | `6f61e1bb4172684f1db0311fae8e33b4ae06533db2a897154eb4a9ae643493f9` |
 | `src/internal/duplex.hpp` | 45 | `942ea48aa36a6cb28f1f58f0cb8439f6b0c69a8c7a2451a58f743ad47df11824` |
 | `src/internal/ecc_monocypher.cpp` | 88 | `a2484b3225652efa2f340e101ce5bb6c687f529bee38524ff2a5020c70ccf005` |
 | `src/internal/ecc_monocypher.hpp` | 20 | `dced441740f678e7edf2c3e36c8e1e23f8c1d2e3c811fcfd3a651c6d9e4e8473` |
-| `src/internal/epoch_state.cpp` | 426 | `b71c72158fb31eafdc8674988ade5ab36737e1bafe13b19b1531ac77c8905427` |
+| `src/internal/epoch_state.cpp` | 426 | `890a73acda083f2bb8b06fba677cb70946aa1c62cf4d5ae28deb63cdbe3b704f` |
 | `src/internal/epoch_state.hpp` | 121 | `930e88d9ed218106e279ef41bbbbd19e5ed01358640f8b17404444674dc0d5e9` |
 | `src/internal/fec_manager.cpp` | 241 | `669df526ee4fb82cf52b6f764c7c21b28b8cfc4d2442d38809afa08cd8d3b36d` |
 | `src/internal/fec_manager.hpp` | 103 | `33512cdb60ccb90fb2362854cdc50c4e109f0f336d4d628dbbd46fd4394d2979` |
@@ -44,7 +44,7 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/ir_fec.hpp` | 16 | `a8ad5b4a6751fffe4902442e4e162e5166438f4f49252ce192025b64d5dd3e02` |
 | `src/internal/key_schedule.cpp` | 133 | `e530078569747eddb7f428b4830c7554d3d8876f3f8b866fb8e3004aae955a2b` |
 | `src/internal/key_schedule.hpp` | 25 | `f53970c3d166fc3be529a52621983abbf4d9336f89c928350affda170af94c79` |
-| `src/internal/node_fsm.cpp` | 1042 | `1d82a97b9650b08daa1eb53b5b83d01ea83931bd6d6695c55e0afe864c031f38` |
+| `src/internal/node_fsm.cpp` | 1049 | `94ab855c9faaabb5337cd3ac48ae74d509d59f72aaa9841091ce4fe50c968aca` |
 | `src/internal/node_fsm.hpp` | 150 | `0d4393efda85bf9f6051a5417d576c8c52b89a573f833d363e76371fa47abefe` |
 | `src/internal/os_rng.cpp` | 64 | `5bb211b317f27a70f8022c3b9d5acc892154e2279cfd465acb3d8559c7ad958d` |
 | `src/internal/os_rng.hpp` | 15 | `2b852047d260ef18d6f84ac910c949ce962e7c99e0f0585672c77cf417138b12` |

@@ -493,6 +493,43 @@ class Interoperability(unittest.TestCase):
         self.assertGreater(link.reordered, 0)
         self.assertTrue(all(1 <= delay <= 8 for delay in link.delays))
 
+    def test_python_replies_to_duplicate_pure_ack(self):
+        link = self.make_link(True, "STRICT_WAIT_ACK")
+        link.handshake()
+        for _ in range(100):
+            link.step()
+        link.py.send(b"probe", link.now)
+        for _ in range(20):
+            cell = link.py.tx_cell(link.now)
+            if cell is None:
+                link.now += 1
+                continue
+            inner = framing.open_cell(link.py.epoch.tx_key, cell, link.py.h0, PY_ID, CPP_ID)
+            status = link.driver.rx(cell, link.now)
+            self.assertNotEqual(status, FORK_LOCKED)
+            if inner["kind"] == 1 and inner["app_payload"] == b"probe":
+                self.assertEqual(status, 0)
+                break
+        else:
+            self.fail("Python application cell missing")
+        link.now += 20
+        ack = link.driver.tx(link.now)
+        self.assertIsNotNone(ack)
+        inner = framing.open_cell(link.py.epoch.rx_key, ack, link.py.h0, CPP_ID, PY_ID)
+        self.assertEqual((inner["kind"], inner["app_payload"]), (1, b""))
+        self.assertEqual(link.py.rx_cell(ack, CPP_ADDR, link.now), "NEW_ACCEPT")
+        response = link.py.tx_cell(link.now)
+        self.assertIsNotNone(response)
+        self.assertEqual(link.driver.rx(response, link.now), 0)
+        self.assertEqual(link.py.rx_cell(ack, CPP_ADDR, link.now), "DUPLICATE")
+        self.assertEqual(link.py.tx_cell(link.now), response)
+        link.now += 24
+        self.assertEqual(link.py.rx_cell(ack, CPP_ADDR, link.now), "DUPLICATE")
+        self.assertIsNone(link.py.tx_cell(link.now))
+        link.now += 1
+        self.assertEqual(link.py.rx_cell(ack, CPP_ADDR, link.now), "DUPLICATE")
+        self.assertEqual(link.py.tx_cell(link.now), response)
+
     def test_c0_fec_python_to_cpp(self):
         link = self.make_link(True, "STRICT_WAIT_ACK")
         link.handshake()

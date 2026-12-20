@@ -357,8 +357,24 @@ class PQFoldNode:
         if status == FORK_LOCKED:
             return self._lock()
         if status == DUPLICATE:
-            if inner["kind"] == 1 and inner["app_payload"]:
-                epoch.urgent = True
+            if (inner["kind"] == 1 and (epoch.last_dup_ack_ms is None or
+                                        now_ms - epoch.last_dup_ack_ms >= 25)):
+                epoch.last_dup_ack_ms = now_ms
+                epoch.dup_ack_retry = None
+                sack = epoch.rx.sack_mask()
+                if (not epoch.nack[1] and self.deep.pending_ack == NO_DEEP_BINDING and
+                        epoch.peer_digest == epoch.sent_digest):
+                    for seq, (ack_cell, last, eliciting) in reversed(epoch.unacked.items()):
+                        if last is None or eliciting or seq in epoch.sacked or epoch.sent_sack[seq] != sack:
+                            continue
+                        ack = framing.open_cell(epoch.tx_key, ack_cell, self.h0,
+                                                identity.node_id, identity.peer_id)
+                        if (ack["peer_rx_ack"] == epoch.rx.contiguous and
+                                ack["contrib_ack_digest"] == epoch.peer_digest):
+                            epoch.dup_ack_retry = (seq, epoch.rx.contiguous, epoch.peer_digest, sack)
+                            break
+                if epoch.dup_ack_retry is None:
+                    epoch.urgent = True
             return status
         if status != NEW_ACCEPT:
             return status
@@ -614,6 +630,24 @@ class PQFoldNode:
                 epoch.urgent = False
                 epoch.mark_sent(epoch.tx_seq, now_ms)
                 return cell
+            if epoch.dup_ack_retry is not None:
+                seq, rx_ack, digest, sack = epoch.dup_ack_retry
+                epoch.dup_ack_retry = None
+                entry = epoch.unacked.get(seq)
+                if (entry is not None and entry[1] is not None and not entry[2] and
+                        seq not in epoch.sacked and rx_ack == epoch.rx.contiguous and
+                        digest == epoch.peer_digest == epoch.sent_digest and
+                        sack == epoch.rx.sack_mask() and not epoch.nack[1] and
+                        self.deep.pending_ack == NO_DEEP_BINDING):
+                    epoch.mark_sent(seq, now_ms)
+                    epoch.last_dup_ack_ms = now_ms
+                    return entry[0]
+                epoch.urgent = True
+                if len(epoch.unacked) < 64:
+                    _, cell = epoch.make_c0(b"", self.deep, self.config.monotonic_cb)
+                    epoch.urgent = False
+                    epoch.mark_sent(epoch.tx_seq, now_ms)
+                    return cell
             cooldown = max(25, epoch.srtt_ms or 25)
             for seq, higher in sorted(epoch.fast_pending.items()):
                 cell, last, _ = epoch.unacked[seq]

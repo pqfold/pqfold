@@ -289,7 +289,10 @@ limited to twice the smoothed RTT plus the ACK delay, clamped to 80..2000 ms
 (100 ms when no RTT is available). These are local scheduling rules, not a
 change to the wire format.
 If the receiver already has that cell, return `DUPLICATE`, without redelivery
-or a fork; if the original was lost, process its first arrival normally.
+or a fork. Schedule an immediate ACK for authenticated duplicate C0 cells,
+including pure ACKs, with a 25 ms per-epoch cooldown; reuse an outstanding
+matching pure ACK when possible. If the original was lost, process its first
+arrival normally.
 Entries older than the retained replay window are rejected as too old.
 An IR_FEC_SHARD retransmission instead uses a newly allocated `cell_nonce`
 and freshly authenticated cell.

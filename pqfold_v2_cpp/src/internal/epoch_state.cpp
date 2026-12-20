@@ -254,7 +254,7 @@ std::optional<Cell576> EpochState::poll_c0_fec() {
         const auto in_flight = std::count_if(unacked.begin(), unacked.end(), [](const auto& entry) {
             return entry.second.last_sent && !entry.second.selectively_acked;
         });
-        if (in_flight >= kC0WindowMax) return {};
+        if (static_cast<std::size_t>(in_flight) >= kC0WindowMax) return {};
         if (nonce >= kMaxEpochCells) throw std::overflow_error("epoch cell limit reached");
         auto inner = pack_c0_fec(item.base, item.k, item.index, item.shard);
         pqfold_v2::detail::WipeGuard guard(inner);

@@ -389,7 +389,8 @@ static int roaming_pacing(void) {
                     if (probes < 3) continue;
                     challenge_sent = 1;
                 }
-                CHECK(pqfold_rx_cell(b, cell, addr_a, sizeof(addr_a) - 1, now) == PQFOLD_OK);
+                status = pqfold_rx_cell(b, cell, addr_a, sizeof(addr_a) - 1, now);
+                CHECK(status == PQFOLD_OK || status == PQFOLD_STATUS_DUPLICATE);
             } else CHECK(status == PQFOLD_STATUS_NO_DATA);
             status = pqfold_tx_cell_to(b, cell, destination, sizeof(destination), &destination_len, now);
             if (status == PQFOLD_OK) {

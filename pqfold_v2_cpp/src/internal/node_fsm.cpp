@@ -494,9 +494,8 @@ RxStatus NodeFsm::receive_active(EpochState& e, std::span<const std::uint8_t, 57
     wipe.len = result.delivered;
     pqfold_v2::detail::WipeGuard result_guard(result.inner.raw);
     if (result.status == ChainStatus::fork_locked) return lock();
-    if (result.status == ChainStatus::duplicate && result.inner.kind == 1 && !result.inner.app().empty()) {
-        const auto interval = std::clamp(e.rto_ms / 2, kDupAckMinMs, kDupAckMaxMs);
-        if (!e.last_dup_ack_ms || now - *e.last_dup_ack_ms >= interval) {
+    if (result.status == ChainStatus::duplicate && result.inner.kind == 1) {
+        if (!e.last_dup_ack_ms || now - *e.last_dup_ack_ms >= kDupAckCooldownMs) {
             e.last_dup_ack_ms = now;
             bool reused = false;
             if (e.last_acked_rx_contiguous == e.rx->contiguous() && e.peer_digest == e.sent_digest &&
@@ -513,7 +512,7 @@ RxStatus NodeFsm::receive_active(EpochState& e, std::span<const std::uint8_t, 57
                     }
                 }
             }
-            if (!reused) schedule_ack(e, now);
+            if (!reused) e.urgent = true;
         }
     }
     if (result.status != ChainStatus::new_accept) return chain_status(result.status);
@@ -847,6 +846,14 @@ std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
                 e.last_dup_ack_ms = now;
                 e.rtx_cursor_seq = it->first;
                 return it->second.cell;
+            }
+            e.urgent = true;
+            if (e.unacked.size() < kC0WindowMax) {
+                auto [seq, cell] = e.make_c0({}, *deep_, config_.monotonic_cb,
+                                             config_.monotonic_ctx);
+                e.urgent = false;
+                e.mark_sent(seq, now);
+                return cell;
             }
         }
         const auto cooldown = static_cast<std::uint64_t>(

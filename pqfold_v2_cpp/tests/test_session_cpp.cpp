@@ -1776,6 +1776,92 @@ void delayed_ack_not_blocked_by_app_queue() {
     check(inner.kind == 1 && inner.app().empty() && inner.peer_rx_ack == trigger.c0_seq,
           "delayed ACK did not carry the fresh receive acknowledgement");
 }
+void duplicate_pure_ack_is_answered() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    f.a->send(text("probe"), f.now);
+    const auto app = f.a->tx_cell(f.now);
+    check(app && !f.a->inspect_outgoing_for_test(*app).app().empty() &&
+          f.b->rx_cell(*app, text("A"), f.now) == RxStatus::new_accept, "duplicate ACK setup failed");
+    f.now += 20;
+    const auto ack = f.b->tx_cell(f.now);
+    check(ack && f.b->inspect_outgoing_for_test(*ack).kind == 1 &&
+          f.b->inspect_outgoing_for_test(*ack).app().empty() &&
+          f.a->rx_cell(*ack, text("B"), f.now) == RxStatus::new_accept, "pure ACK setup failed");
+    check(f.a->rx_cell(*ack, text("B"), f.now) == RxStatus::duplicate,
+          "pure ACK duplicate not recognized");
+    const auto response = f.a->tx_cell(f.now);
+    check(response && f.a->inspect_outgoing_for_test(*response).kind == 1 &&
+          f.a->inspect_outgoing_for_test(*response).app().empty() &&
+          f.b->rx_cell(*response, text("A"), f.now) == RxStatus::new_accept,
+          "duplicate pure ACK did not trigger an immediate ACK");
+    f.now += 24;
+    check(f.a->rx_cell(*ack, text("B"), f.now) == RxStatus::duplicate &&
+          !f.a->tx_cell(f.now), "duplicate ACK cooldown was not enforced");
+    ++f.now;
+    check(f.a->rx_cell(*ack, text("B"), f.now) == RxStatus::duplicate,
+          "duplicate ACK after cooldown was not recognized");
+    const auto retry = f.a->tx_cell(f.now);
+    check(retry && *retry == *response, "duplicate ACK did not reuse the previous response");
+    auto corrupt = *ack;
+    corrupt[50] ^= 1;
+    ++f.now;
+    check(f.a->rx_cell(corrupt, text("B"), f.now) == RxStatus::rejected &&
+          !f.a->tx_cell(f.now), "unauthenticated duplicate triggered an ACK");
+    f.now += 24;
+    check(f.a->rx_cell(*ack, text("B"), f.now) == RxStatus::duplicate,
+          "duplicate ACK before receive advance was not recognized");
+    f.b->send(text("new-data"), f.now);
+    const auto new_data = f.b->tx_cell(f.now);
+    check(new_data && !f.b->inspect_outgoing_for_test(*new_data).app().empty() &&
+          f.a->rx_cell(*new_data, text("B"), f.now) == RxStatus::new_accept,
+          "receive advance setup failed");
+    const auto fresh_ack = f.a->tx_cell(f.now);
+    check(fresh_ack && f.a->inspect_outgoing_for_test(*fresh_ack).peer_rx_ack ==
+          f.b->inspect_outgoing_for_test(*new_data).c0_seq,
+          "invalidated duplicate ACK retry did not generate a fresh ACK immediately");
+}
+void duplicate_buffered_ack_is_answered() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    std::array<Cell576, 2> acks{};
+    for (auto& ack : acks) {
+        f.a->send(text("x"), f.now);
+        bool delivered = false;
+        for (unsigned attempt = 0; attempt < 20 && !delivered; ++attempt) {
+            const auto cell = f.a->tx_cell(f.now);
+            if (!cell) { ++f.now; continue; }
+            const auto inner = f.a->inspect_outgoing_for_test(*cell);
+            const auto status = f.b->rx_cell(*cell, text("A"), f.now);
+            check(status != RxStatus::fork_locked, "buffered duplicate setup forked");
+            if (inner.kind == 1 && !inner.app().empty()) {
+                check(status == RxStatus::new_accept, "buffered duplicate application cell rejected");
+                delivered = true;
+            }
+        }
+        check(delivered, "buffered duplicate application cell missing");
+        f.now += 20;
+        const auto response = f.b->tx_cell(f.now);
+        check(response && f.b->inspect_outgoing_for_test(*response).kind == 1 &&
+              f.b->inspect_outgoing_for_test(*response).app().empty(), "buffered ACK missing");
+        ack = *response;
+        ++f.now;
+    }
+    const auto first = f.b->inspect_outgoing_for_test(acks[0]).c0_seq;
+    const auto second = f.b->inspect_outgoing_for_test(acks[1]).c0_seq;
+    check(second == first + 1 &&
+          f.a->rx_cell(acks[1], text("B"), f.now) == RxStatus::new_accept &&
+          f.a->info().c0_rx_contiguous < second, "out-of-order ACK was not buffered");
+    const auto response = f.a->tx_cell(f.now);
+    check(response && f.a->inspect_outgoing_for_test(*response).sack_mask(),
+          "out-of-order ACK did not generate SACK");
+    check(f.a->rx_cell(acks[1], text("B"), f.now) == RxStatus::duplicate,
+          "buffered duplicate not recognized");
+    const auto retry = f.a->tx_cell(f.now);
+    check(retry && *retry == *response, "buffered duplicate did not trigger an immediate ACK");
+}
 void duplicate_ack_storm_recovers() {
     unsigned calls = 0;
     auto callback = [](void* raw, std::uint32_t, std::uint64_t) {
@@ -2237,6 +2323,8 @@ int main() {
         path_rejects_bad_response();
         deterministic_pacing_and_chaff();
         delayed_ack_not_blocked_by_app_queue();
+        duplicate_pure_ack_is_answered();
+        duplicate_buffered_ack_is_answered();
         duplicate_ack_storm_recovers();
         consecutive_ack_losses_bidirectional();
         retransmit_rotation();
