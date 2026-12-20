@@ -80,8 +80,6 @@ void NodeFsm::clear_secrets() {
     if (rx_scratch_) secure_zero(rx_scratch_->data(), rx_scratch_->size());
     secure_zero(m_sk_.data(), m_sk_.size());
     secure_zero(peer_m_.data(), peer_m_.size());
-    if (nlm_state_) nlm512_clear(*nlm_state_);
-    nlm_state_.reset();
 }
 RxStatus NodeFsm::lock() {
     state_ = NodeState::fork_locked;
@@ -102,7 +100,7 @@ std::unique_ptr<NodeFsm> NodeFsm::clone_for_test() const {
     result->init_retry_addr_ = init_retry_addr_;
     result->pending_roam_ = pending_roam_; result->path_responses_ = path_responses_;
     result->x_sk_ = x_sk_; result->m_sk_ = m_sk_; result->peer_x_ = peer_x_; result->peer_m_ = peer_m_;
-    result->nlm_state_ = nlm_state_; result->ready_time_ = ready_time_; result->own_deep_ = own_deep_;
+    result->ready_time_ = ready_time_; result->own_deep_ = own_deep_;
     result->next_msg_id_ = next_msg_id_; result->app_sent_ = app_sent_;
     result->last_tx_ms_ = last_tx_ms_;
     result->last_now_ms_ = last_now_ms_;
@@ -218,8 +216,6 @@ void NodeFsm::expire(std::uint64_t now) {
     if (init_timed_out_) {
         epoch_.reset(); early_.clear();
         secure_zero(x_sk_.data(), x_sk_.size()); secure_zero(m_sk_.data(), m_sk_.size());
-        if (nlm_state_) nlm512_clear(*nlm_state_);
-        nlm_state_.reset();
         throw FecTimeout("INIT confirmation deadline exceeded");
     }
     try_commit_pending(now);
@@ -238,7 +234,6 @@ void NodeFsm::prepare(Bytes addr, std::uint64_t now) {
         const auto cells = init_->handshake_nonce_cells();
         epoch_->rx->import_handshake_nonces(ready->hs_a, hinit_, cells, init_->max_hs_nonce());
     }
-    if (config_.enable_nlm512) nlm_state_ = nlm512_init(h0_, ready->rk0);
     ready_time_ = now;
 }
 void NodeFsm::send(Bytes data, std::uint64_t now) {
@@ -306,7 +301,7 @@ void NodeFsm::ensure_fold_contribution(std::uint64_t now, bool peer_initiated) {
     if (e.generation == std::numeric_limits<std::uint32_t>::max()) throw std::overflow_error("generation exhausted");
     if (!e.fold) e.fold = std::make_unique<DuplexFold>(backend_, config_.role, e.generation, h0_, e.rk,
         identity_->node_id, identity_->peer_id, x_sk_, m_sk_, peer_x_, peer_m_, e.tx_parent,
-        nlm_state_ ? &*nlm_state_ : nullptr, config_.extra_entropy_cb, config_.extra_entropy_ctx);
+        config_.extra_entropy_cb, config_.extra_entropy_ctx);
     if (!e.fold->has_local()) outgoing(e, 0x11, e.fold->make_contribution(deep_->local_binding()), now);
     candidate(e);
 }
@@ -353,8 +348,6 @@ void NodeFsm::commit(std::uint64_t now) {
     std::copy(next_m.begin(), next_m.end(), m_sk_.begin());
     std::copy(peer_next_x.begin(), peer_next_x.end(), peer_x_.begin());
     std::copy(peer_next_m.begin(), peer_next_m.end(), peer_m_.begin());
-    if (nlm_state_) nlm512_clear(*nlm_state_);
-    nlm_state_ = old.candidate->next_nlm_state;
     old.drain_expires = now + kDrainDeadlineMs;
     old.fold.reset(); old.candidate.reset();
     secure_zero(old.rk.data(), old.rk.size());

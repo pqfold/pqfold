@@ -64,8 +64,8 @@ points outside the standalone tree; supply this option explicitly.
 
 No independent external audit has been completed. HQC-5 uses pre-final
 revision `161cd4f`; migration in `pq_oqs.cpp` to the v5.0.0 profile and new
-domain separation is planned, not verified. NLM-512 is experimental and
-disabled by default. Roaming does not use a `PATH_CHALLENGE`: an on-path
+domain separation is planned, not verified. Roaming does not use a
+`PATH_CHALLENGE`: an on-path
 interceptor of a first undelivered packet may act as a NAT proxy. Hardware
 monotonic storage is needed for full-state rollback protection.
 The S2B netem demo includes the tunnel and FEC/NACK regression; its live

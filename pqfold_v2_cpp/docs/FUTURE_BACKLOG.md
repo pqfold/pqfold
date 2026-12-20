@@ -32,9 +32,8 @@ outlined in [ROADMAP.md](ROADMAP.md).
 
 - **R14:** resolve Ed25519 `mixed-order` policy in view of 21 `acceptable`
   Wycheproof cases after R10/R11 review.
-- **R16:** continue NLM-512 cryptanalysis and optimization: MILP/SAT work,
-  larger 256 GiB-1 TiB and BigCrush runs, and AVX2/NEON implementation work.
-  Two `unusual` PractRand 0.96 findings remain documented rather than resolved.
+- **R16:** NLM-512 research has been spun out of this protocol repository;
+  its ongoing analysis is maintained in the standalone project.
 - **R19:** rerun the complete AArch64 matrix on physical ARM64 silicon.
   QEMU and `(ARMv8 hardware)` results are emulation evidence, not silicon data.
 - **S12 / S14 / S09:** test IPv6 roaming in the multi-container compose

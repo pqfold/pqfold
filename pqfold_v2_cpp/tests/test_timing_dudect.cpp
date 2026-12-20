@@ -1,7 +1,7 @@
 #include "aead_siv.hpp"
 #include "ecc_monocypher.hpp"
 #include "ir_fec.hpp"
-#include "nlm512.hpp"
+
 
 #include <algorithm>
 #include <array>
@@ -189,17 +189,6 @@ int main(int argc, char** argv) {
                 if (!pqfold_v2::x25519_dh(scalar, peer, shared))
                     throw std::runtime_error("X25519 failure");
                 return shared[0];
-            });
-
-        pqfold_v2::NlmState state{};
-        measure("nlm512_permute_12", samples,
-            [&](unsigned group) {
-                const auto mask = std::uint64_t{0} - group;
-                for (auto& word : state) word = rng() & mask;
-            },
-            [&]() -> std::uint64_t {
-                pqfold_v2::nlm512_permute(state);
-                return state[0];
             });
 
         std::array<std::array<std::uint8_t, 512>, 7> data{};

@@ -140,6 +140,8 @@ static int negative(void) {
         CHECK(pqfold_create(&cfg, &ctx) == PQFOLD_STATUS_INVALID_ARG);
         cfg.reserved[len] = 0;
     }
+    cfg.flags = 1u << 3;
+    CHECK(pqfold_create(&cfg, &ctx) == PQFOLD_STATUS_INVALID_ARG && ctx == NULL);
     cfg.flags = PQFOLD_FLAG_ALLOW_ROAMING;
     CHECK(pqfold_create(&cfg, &ctx) == PQFOLD_OK);
     pqfold_destroy(ctx); ctx = NULL;

@@ -8,7 +8,7 @@ from typing import Callable, Optional
 
 from cryptography.exceptions import InvalidTag
 
-from . import framing, nlm512, primitives as p
+from . import framing, primitives as p
 from .deep_manager import DeepManager, DeepNotConfirmed
 from .duplex import DuplexFold, NO_DEEP_BINDING
 from .epoch_state import EpochState, RollbackRejected
@@ -25,7 +25,6 @@ class NodeConfig:
     mode: str
     cookie_key: bytes
     chaff_enable: bool = False
-    enable_nlm512: bool = False
     deep_interval_epochs: int = 4
     max_epochs_without_deep: int = 16
     monotonic_cb: Optional[Callable[[int, int], bool]] = None
@@ -42,8 +41,7 @@ class NodeConfig:
             raise ValueError("invalid mode")
         if not isinstance(self.cookie_key, bytes) or len(self.cookie_key) != 32:
             raise ValueError("cookie key must be 32 bytes")
-        if (not isinstance(self.chaff_enable, bool) or not isinstance(self.enable_nlm512, bool)
-                or not isinstance(self.allow_roaming, bool)):
+        if not isinstance(self.chaff_enable, bool) or not isinstance(self.allow_roaming, bool):
             raise TypeError("profile switches must be boolean")
         if self.monotonic_cb is not None and not callable(self.monotonic_cb):
             raise ValueError("invalid monotonic callback")
@@ -68,7 +66,6 @@ class PQFoldNode:
         self._peer_seen_next_gen = set()
         self.h0 = self.hinit = None
         self.x_sk = self.m_sk = self.peer_x = self.peer_m = None
-        self.nlm_state = None
         self.ready_time = None
         self.init_timed_out = False
         self.early = deque()
@@ -98,7 +95,6 @@ class PQFoldNode:
             self.peer_addr = self.init.validated_addr
             self.epoch.rx.other = dict(self.init.hs_nonce_cells)
             self.epoch.rx.max_nonce = self.init.max_hs_nonce
-        self.nlm_state = nlm512.nlm512_init(self.h0, ready["rk"]) if self.config.enable_nlm512 else None
         self.init.ready = {"hs_a": ready["hs_a"], "hinit": ready["hinit"]}
         self.ready_time = now_ms
 
@@ -130,7 +126,6 @@ class PQFoldNode:
         if self.init_timed_out:
             self.epoch = None
             self.h0 = self.hinit = self.x_sk = self.m_sk = self.peer_x = self.peer_m = None
-            self.nlm_state = None
             self.init.ready = None
             raise FecTimeout("INIT confirmation deadline exceeded")
 
@@ -157,7 +152,6 @@ class PQFoldNode:
         self.pending_roam = None
         self.path_responses.clear()
         self.h0 = self.hinit = self.x_sk = self.m_sk = self.peer_x = self.peer_m = None
-        self.nlm_state = None
         return FORK_LOCKED
 
     def _check_send(self):
@@ -220,7 +214,7 @@ class PQFoldNode:
             epoch.fold = DuplexFold(self.backend, self.config.role, epoch.generation, self.h0,
                                     epoch.rk, identity.node_id, identity.peer_id, self.x_sk,
                                     self.m_sk, self.peer_x, self.peer_m, epoch.tx_parent,
-                                    nlm_state=self.nlm_state, extra_entropy_cb=self.config.extra_entropy_cb)
+                                    extra_entropy_cb=self.config.extra_entropy_cb)
         if epoch.fold.local is None:
             payload = epoch.fold.make_contribution(self.deep.local_binding())
             self._outgoing(epoch, 0x11, payload, now_ms)
@@ -236,18 +230,17 @@ class PQFoldNode:
             return
         candidate = fold.candidate(deep)
         selected_id = self.deep.consume_selected(fold.local["bind"], fold.peer["bind"])
-        if candidate[2] != selected_id:
+        if candidate[1] != selected_id:
             raise RuntimeError("inconsistent DeepKEM selection")
         epoch.candidate = candidate
 
     def _commit(self, now_ms):
         old = self.epoch
         fold = old.fold
-        rk, next_nlm, selected_id = old.candidate
+        rk, selected_id = old.candidate
         old.retired = self.deep.commit_consumed(fold.local["bind"], fold.peer["bind"], selected_id)
         self.x_sk, self.m_sk = fold.local["x_sk"], fold.local["m_sk"]
         self.peer_x, self.peer_m = fold.peer["x_pk"], fold.peer["m_pk"]
-        self.nlm_state = next_nlm
         old.expires = now_ms + DEADLINE_MS
         old.fold = old.candidate = None
         old.rk = None

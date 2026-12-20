@@ -14,7 +14,6 @@ free dom_mac_a: bitstring.            (* PQFOLD_V2_MAC_A *)
 free dom_rk0: bitstring.              (* PQFOLD_V2_RK0 *)
 free dom_cell_key: bitstring.         (* PQFOLD_V2_CELL_KEY *)
 free dom_epoch_rk: bitstring.         (* PQFOLD_V2_EPOCH_RK *)
-free dom_epoch_rk_nlm: bitstring.     (* PQFOLD_V2_EPOCH_RK_NLM *)
 free dom_hedge_key: bitstring.        (* PQFOLD_V2_HEDGE_KEY *)
 free dom_x25519_kem: bitstring.       (* PQFOLD_V2_X25519_KEM *)
 free dom_comb_init: bitstring.        (* PQFOLD_V2_COMB_INIT *)
@@ -84,8 +83,6 @@ fun derive_mac_a(bitstring, bitstring): bitstring.
 fun derive_rk0(bitstring, bitstring): bitstring.
 fun derive_cell_key(bitstring, bitstring, bitstring, bitstring, bitstring): bitstring.
 fun derive_rk_next(bitstring, bitstring, bitstring, bitstring): bitstring.
-fun derive_rk_next_nlm(bitstring, bitstring, bitstring, bitstring,
-                        bitstring): bitstring.
 
 fun comb_init(bitstring, bitstring, bitstring): bitstring.
 fun comb2(bitstring, bitstring, bitstring): bitstring.

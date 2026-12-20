@@ -51,8 +51,7 @@ add_library(pqfold_v2_core OBJECT
     src/internal/pq_oqs.cpp
     src/internal/sha256.cpp
     src/internal/sha3.cpp
-    src/internal/ir_fec.cpp
-    src/internal/nlm512.cpp)
+    src/internal/ir_fec.cpp)
 target_compile_features(pqfold_v2_core PUBLIC cxx_std_20)
 target_include_directories(pqfold_v2_core PRIVATE include src/internal "${PQFOLD_OQS_INCLUDE_DIR}")
 target_link_libraries(pqfold_v2_core PRIVATE pqfold_monocypher)
@@ -351,13 +350,6 @@ add_executable(bench_arena_v2 tests/bench_arena_v2.cpp)
 target_link_libraries(bench_arena_v2 PRIVATE pqfold_v2_gate1a)
 pqfold_copy_oqs(bench_arena_v2)
 add_test(NAME arena_smoke COMMAND bench_arena_v2 --smoke)
-
-add_executable(test_nlm512_filters tests/test_nlm512_filters.cpp)
-target_link_libraries(test_nlm512_filters PRIVATE pqfold_v2_gate1a)
-add_test(NAME nlm512_filters COMMAND test_nlm512_filters)
-
-add_executable(nlm512_stream tests/nlm512_stream.cpp)
-target_link_libraries(nlm512_stream PRIVATE pqfold_v2_gate1a)
 
 if(MSVC)
     add_executable(bench_timing_dudect tests/test_timing_dudect.cpp)

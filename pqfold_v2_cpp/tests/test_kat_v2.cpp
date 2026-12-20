@@ -4,7 +4,6 @@
 #include "ecc_monocypher.hpp"
 #include "framechain.hpp"
 #include "ir_fec.hpp"
-#include "nlm512.hpp"
 #include "pq_oqs.hpp"
 #include "transcript.hpp"
 #include "wire_util.hpp"
@@ -181,11 +180,6 @@ Fold fold(PqBackend& backend, const J& entropy, const Key32& h0, const Key32& rk
     out.ciphertexts = frame({a, b});
     return out;
 }
-Buffer state_bytes(const NlmState& state) {
-    Buffer output(64);
-    for (std::size_t i = 0; i < 8; ++i) wire::put(std::span(output).subspan(i * 8, 8), state[i]);
-    return output;
-}
 template<std::size_t N>
 std::array<std::uint8_t, N> init_seed(const J& entropy, const char* field, const char* purpose) {
     std::array<std::uint8_t, N> output{};
@@ -198,8 +192,6 @@ void run(const J& root) {
     eqstr(meta["hqc_revision"], "v5.1.0");
     eqstr(meta["ed25519_policy"], "RFC8032_COFACTORED_NO_LOW_ORDER");
     eqstr(meta["mldsa_mode"], "FIPS204_PURE_EXTERNAL_EMPTY_CTX");
-    check(meta["nlm512_default_enabled"].type == J::Type::boolean &&
-          !meta["nlm512_default_enabled"].boolean, "NLM default enabled");
     meta.require_accessed();
     const auto& inputs = root["test_inputs"];
     const auto& wire = inputs["wire"];
@@ -408,19 +400,6 @@ void run(const J& root) {
     const auto rk2 = epoch_key(rk1, h0, 1, ss1);
     eq(deep["ss_fold_1_deep"], ss1); eq(deep["rk_2"], rk2);
     deep.require_accessed();
-    const auto& nlm = root["experimental_nlm512"];
-    auto state = nlm512_init(h0, rk_0);
-    eq(nlm["s_nlm_0"], state_bytes(state));
-    const auto squeeze0 = nlm512_step(state, h0, 0, fold0.ciphertexts, fold0.keys);
-    eq(nlm["squeeze_0_fast"], squeeze0); eq(nlm["s_nlm_1"], state_bytes(state));
-    const auto rkn1 = epoch_key(rk_0, h0, 0, ss0, squeeze0);
-    eq(nlm["rk_1_nlm"], rkn1);
-    const NlmDeep nlm_deep{deep_id, hpk, hct};
-    const auto squeeze1 = nlm512_step(state, h0, 1, fold1.ciphertexts, fold1.keys, &nlm_deep);
-    eq(nlm["squeeze_1_deep"], squeeze1); eq(nlm["s_nlm_2"], state_bytes(state));
-    eq(nlm["rk_2_nlm"], epoch_key(rkn1, h0, 1, ss1, squeeze1));
-    nlm512_clear(state);
-    nlm.require_accessed();
     inputs.require_accessed();
     check(cell_count == 63, "wrong cell count");
 }
@@ -436,11 +415,12 @@ int main(int argc, char** argv) {
         constexpr char hex[] = "0123456789abcdef";
         std::string digest_hex;
         for (auto v : digest) { digest_hex += hex[v >> 4]; digest_hex += hex[v & 15]; }
-        check(digest_hex == "2f189ded9e18c453570be81abfa6fa9ad151cfd1c5cdab9a51c44da0ee2e7b8e",
+        check(digest_hex == "12233a8bc815ff13609acf588d528505f54ee18a0d48727e7272aec4febd5ea9",
               "KAT SHA-256 mismatch");
         const auto root = mini_json::Parser(raw).parse();
         run(root);
-        std::cout << "verified 6 sections, 63 cells, SHA-256 " << digest_hex << '\n';
+        std::cout << "verified standard-profile KAT, 63 cells, SHA-256 "
+                  << digest_hex << '\n';
     } catch (const std::exception& e) {
         std::cerr << "KAT: " << e.what() << '\n';
         return 1;

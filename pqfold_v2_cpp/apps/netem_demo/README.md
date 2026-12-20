@@ -7,8 +7,8 @@ The comparison is **system-level**, not a comparison of equivalent protocols:
 PQ-Fold f0/f20 (UDP, IR-RS FEC, X25519/ML-KEM-1024/ML-DSA-87, optionally
 HQC-5), OpenSSL 3.5.10 PQ-TLS over TCP, OpenSSL 3.5.10 PQ-QUIC over UDP,
 and kernel WireGuard carrying TCP. WireGuard uses classical X25519 and
-ChaCha20-Poly1305, with no post-quantum KEM or signatures. NLM-512 is
-disabled. Run from the repository root with Docker Compose, Python 3,
+ChaCha20-Poly1305, with no post-quantum KEM or signatures. Run from the
+repository root with Docker Compose, Python 3,
 `CAP_NET_ADMIN` and `/dev/net/tun`:
 
 ```sh
@@ -92,6 +92,29 @@ different complete systems, not equivalent cryptographic protocols.
 | 30% | 15/15; 7552.45/10942.36 | 15/15; 6343.25/10792.06 | 10/15; 6406.34/84790.82 | 13/15; 3919.00/15815.00 | 10/15; 9533.40/59647.10 |
 | 40% | 15/15; 9303.62/15733.57 | 15/15; 10183.37/14111.27 | 0/15; — | 6/15; 17250.37/59149.65 | 2/15; 63173.38/87826.45 |
 | gemodel | 15/15; 3977.13/9299.05 | 15/15; 3680.14/9581.32 | 13/15; 1428.54/52616.54 | 13/15; 3152.96/38814.24 | 14/15; 2537.59/52866.99 |
+
+#### Wire-overhead ratio
+
+The following values use successful (`PASS`) trials only. Each cell is
+`n/15; p50/p95 ratio`; p50 is the median and p95 uses nearest rank
+(`sorted[ceil(0.95*n)-1]`). A dash means no successful trial. The ratio is
+total endpoint transmit bytes in both directions divided by the 65,536-byte
+payload; it includes protocol/control traffic, retransmissions and the
+measured link-layer framing, not merely bytes above the payload.
+
+| Loss | PQ-Fold f0 | PQ-Fold f20 | PQ-TLS | PQ-QUIC | WireGuard/TCP |
+|---|---:|---:|---:|---:|---:|
+| 0% | 15/15; 2.37/2.38 | 15/15; 4.14/4.17 | 15/15; 1.31/1.32 | 15/15; 1.42/1.42 | 15/15; 1.20/1.21 |
+| 15% | 15/15; 4.47/6.06 | 15/15; 6.12/8.71 | 15/15; 1.58/1.76 | 15/15; 1.71/1.97 | 15/15; 1.40/1.53 |
+| 30% | 15/15; 7.01/9.16 | 15/15; 10.17/11.00 | 10/15; 1.88/2.31 | 13/15; 2.03/2.31 | 10/15; 1.64/1.93 |
+| 40% | 15/15; 8.86/11.02 | 15/15; 12.68/14.71 | 0/15; — | 6/15; 2.50/3.09 | 2/15; 1.97/1.98 |
+| gemodel | 15/15; 5.47/7.21 | 15/15; 7.10/9.96 | 13/15; 1.62/1.98 | 13/15; 1.85/2.05 | 14/15; 1.41/2.11 |
+
+`f0` disables the count-triggered fold interval. `f20` triggers a fold after
+20 outgoing C0 application cells (up to 452 application bytes each, about
+9,040 bytes before the next fold) and resets the count on commit. This is a
+specific configuration comparison, not a universal cost per fold or a claim
+that every 20 cells carry identical payload.
 
 With 15/15 successes, the one-sided 95% upper failure bound is still 18.1%.
 The summary separately records any endpoint timeout: a server timeout can

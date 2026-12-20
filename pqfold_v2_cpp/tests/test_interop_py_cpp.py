@@ -22,7 +22,6 @@ PY_ID = b"P"
 CPP_ID = b"C"
 FAST = 1
 STRICT = 2
-NLM = 8
 ROAM = 16
 FORK_LOCKED = 7
 REJECTED = 2
@@ -111,7 +110,7 @@ class Driver:
 
 class Link:
     def __init__(self, backend, python_initiator, mode, *, driver, loss=0.0, seed=12345,
-                 python_nlm=False, cpp_nlm=False, cpp_fold=0, cpp_deep=4, roaming=False):
+                 cpp_fold=0, cpp_deep=4, roaming=False):
         self.driver = driver
         self.now = 60000
         self.rng = random.Random(seed)
@@ -129,7 +128,7 @@ class Link:
         self.cts = []
         self.selected = []
         cpp_role = 2 if python_initiator else 1
-        flags = (FAST if mode == "FAST_START_1RTT" else STRICT) | (NLM if cpp_nlm else 0)
+        flags = FAST if mode == "FAST_START_1RTT" else STRICT
         if roaming:
             flags |= ROAM
         response = self.driver.call(f"CREATE {cpp_role} {flags:x} {CPP_ID.hex()} {cpp_deep} 16 {cpp_fold}")
@@ -142,7 +141,7 @@ class Link:
         self.driver.ok(f"TRUST {PY_ID.hex()} {primitives.ed25519_public(seed_bytes).hex()} {py_pk.hex()}")
         role = "initiator" if python_initiator else "responder"
         self.py = PQFoldNode(NodeConfig(identity, role, mode, bytes([17]) * 32,
-                                        enable_nlm512=python_nlm, allow_roaming=roaming), backend)
+                                        allow_roaming=roaming), backend)
         self.roaming = roaming
         self.python_initiator = python_initiator
         receive_offer = self.py.deep.receive_offer
@@ -532,33 +531,6 @@ class Interoperability(unittest.TestCase):
         self.assertEqual(link.driver.info()[0], 2)
         self.assertEqual(link.driver.call(f"SEND 01 {link.now}"), ["ERR", str(FORK_LOCKED)])
         self.assertEqual(link.driver.call(f"TX {link.now}"), ["ERR", str(FORK_LOCKED)])
-
-    def test_nlm_opt_in_and_mismatch(self):
-        link = self.make_link(True, "STRICT_WAIT_ACK", python_nlm=True, cpp_nlm=True)
-        link.handshake()
-        link.fold(1)
-        link.fold(2)
-        link.exchange(b"nlm-python", b"nlm-cpp")
-        mismatch = self.make_link(True, "STRICT_WAIT_ACK", python_nlm=True, cpp_nlm=False)
-        mismatch.handshake()
-        mismatch.fold(1)
-        mismatch.py.send(b"must-not-decrypt", mismatch.now)
-        rejected = False
-        for _ in range(2000):
-            cell = mismatch.py.tx_cell(mismatch.now)
-            if cell and cell[0] == 0x22 and int.from_bytes(cell[2:6], "big") == 1:
-                inner = framing.open_cell(mismatch.py.epoch.tx_key, cell, mismatch.py.h0, PY_ID, CPP_ID)
-                if inner["kind"] == 1:
-                    rejected |= mismatch.driver.rx(cell, mismatch.now) == REJECTED
-            cell = mismatch.driver.tx(mismatch.now)
-            if cell:
-                mismatch.py.rx_cell(cell, CPP_ADDR, mismatch.now)
-            mismatch.now += 1
-            if rejected:
-                break
-        self.assertTrue(rejected, "mismatched NLM C0 was not rejected")
-        self.assertNotEqual(mismatch.driver.info()[0], 2)
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

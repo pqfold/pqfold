@@ -66,7 +66,6 @@ typedef enum pqfold_role_t {
 #define PQFOLD_FLAG_FAST_START_1RTT (1u << 0)
 #define PQFOLD_FLAG_STRICT_WAIT_ACK (1u << 1)
 #define PQFOLD_FLAG_CHAFF_ENABLE (1u << 2)
-#define PQFOLD_FLAG_ENABLE_NLM512_EXPERIMENTAL (1u << 3)
 #define PQFOLD_FLAG_ALLOW_ROAMING (1u << 4)
 
 typedef int (*pqfold_monotonic_fn)(void* ctx, uint32_t generation, uint64_t seq);

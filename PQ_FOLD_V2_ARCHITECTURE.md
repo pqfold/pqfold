@@ -24,8 +24,6 @@ The design has five independent concerns:
    Ed25519 + ML-DSA-87 authentication.
 3. **Duplex key evolution:** simultaneous ML-KEM-1024 contributions, with
    periodic background HQC-5 contributions.
-4. **Experimental NLM-512 mixer:** an optional, strictly additive state
-   accumulator. It is disabled by default until every Gate 1 filter passes.
 5. **Rollback detection:** FrameChain, hedged entropy, and an optional
    caller-provided monotonic-storage callback.
 
@@ -37,12 +35,12 @@ design intent and measurable failure behavior, not proven guarantees.
 
 | Failure or threat | Primary mechanism | Independent overlap | Required failure behavior | Evidence required |
 |---|---|---|---|---|
-| ML-KEM lattice attack or quantum attack on X25519 | X25519 + ML-KEM-1024 per fast epoch | Periodic HQC-5 and optional NLM-512 | Deep-KEM starvation is surfaced and may stop sending under policy | External HQC vectors; deep-overdue tests; formal combiner review |
+| ML-KEM lattice attack or quantum attack on X25519 | X25519 + ML-KEM-1024 per fast epoch | Periodic HQC-5 | Deep-KEM starvation is surfaced and may stop sending under policy | External HQC vectors; deep-overdue tests; formal combiner review |
 | Defect or timing leak in a PQ backend | Hybrid KEM combiner | X25519, INIT signatures, key erasure | Reject invalid contributions; do not continue on failed authentication | ACVP/Wycheproof vectors where available; constant-time review; timing evidence |
 | VM rollback, clone, or frozen entropy source | AES-256-GCM-SIV, K_hedge, FrameChain | Optional TPM/HSM monotonic callback | Authenticated chain conflict enters terminal `FORK_LOCKED`; callback refusal aborts commit | Counter rollback, clone, nonce reuse, and callback-failure tests |
 | InitA flood or FEC poisoning | Pre-FEC cookie and bounded leave-one-out decoder | Per-cell AEAD after handshake keys exist | Invalid cookie allocates no per-message FEC state; exhausted attempts enter negative cache | 100 invalid-cookie packets; poisoned-shard tests; allocation counters |
 | Packet loss, burst loss, reordering, or DPI | Fixed-size cells and incremental IR-RS | C0 piggyback ACK/NACK and cell scheduler | Request fresh parity indices while available; after exhaustion, use bounded retransmission or report failure | i.i.d. loss and Gilbert-Elliott tests; wire-size inspection |
-| Algebraic weakness across lattice and code-based families | IND-CCA2 KEM combiner | Experimental NLM-512 history mixer | NLM is never treated as a replacement for a KEM | Independent cryptanalysis; combiner proof/review; no unsupported security claims |
+| Algebraic weakness across lattice and code-based families | IND-CCA2 KEM combiner | Independent primitive review | No unsupported security claims | Independent cryptanalysis; combiner proof/review |
 
 Wycheproof vectors and statistical timing tests are empirical evidence, not
 formal proofs of constant-time behavior or cryptographic security. A dudect
@@ -501,15 +499,8 @@ K_hedge(node,g) = HKDF(salt=RK_g, IKM=H0,
   info=frame("PQFOLD_V2_HEDGE_KEY", uint32_be(g), node_id))
 RK_(g+1) = HKDF(salt=RK_g, IKM=SS_fold_g,
   info=frame("PQFOLD_V2_EPOCH_RK", H0, uint32_be(g)))
-RK_(g+1)_NLM = HKDF(salt=RK_g, IKM=SS_fold_g || nlm_squeeze_32,
-  info=frame("PQFOLD_V2_EPOCH_RK_NLM", H0, uint32_be(g)))
 ```
 
-The last line is only for the separately enabled experimental NLM profile;
-the standard profile uses the preceding line. Both peers must be provisioned
-with the same profile out of band. Domain separation prevents a standard
-root from being substituted for an experimental root; it does not establish
-that NLM is safe or prove either profile secure.
 
 The precise signature, MAC and InitB AEAD inputs are:
 
@@ -722,103 +713,7 @@ wall-clock limit nor an aggregate byte limit between DeepKEM contributions:
 an idle epoch can persist indefinitely, and the per-epoch 2^32-cell bound
 is a different limit. These choices still require deployment measurements.
 
-## 7. Experimental NLM-512
-
-NLM-512 is a **separate, strictly additive experimental module, disabled by
-default** until all its Gate 1 filters and independent audit pass. It is not
-a replacement for the KEM combiner, does not justify a security claim, and
-must not be used to mask weakness in a base primitive.
-
-State is eight 64-bit words. Initialize it with a domain-separated
-SHA3-512 over H0 and RK0. Each step absorbs a hash of the agreed fold
-transcript, not asynchronously observed C0 tails. Squeeze 32 bytes and
-erase/advance the internal state as specified by the frozen KAT.
-Only after independent review may its output be concatenated with the KEM
-secret input to HKDF.
-
-Initialize:
-
-```text
-S_nlm(0) = SHA3-512(frame("PQFOLD_V2_NLM_INIT", H0, RK0))
-```
-
-For each generation, hash the agreed fold transcript with SHA3-512:
-
-```text
-fast = frame("PQFOLD_V2_NLM_STEP", H0, uint32_be(g),
-             ct_all_canon, epk_all_canon)
-deep = frame("PQFOLD_V2_NLM_STEP", H0, uint32_be(g),
-             ct_all_canon, epk_all_canon, uint32_be(deep_id),
-             epk_hqc, ct_hqc)
-```
-
-Use the deep form only when the fold includes the agreed DeepKEM contribution.
-Canonicalize fast contributions by initiator then responder:
-
-```text
-ct_all_canon  = frame(frame(ct_X_A, ct_M_A), frame(ct_X_B, ct_M_B))
-epk_all_canon = frame(frame(epk_X_next_A, epk_M_next_A),
-                      frame(epk_X_next_B, epk_M_next_B))
-```
-
-Both parties must agree on every included value before the fold commits.
-The SHA3-512 result supplies two 32-byte blocks `B0` and `B1`. XOR B0 into words s0..s3 and apply the round
-permutation; XOR B1 into s0..s3 and apply it again. The first 32 state bytes
-are the candidate output; apply one more permutation before retaining the
-state for the next step.
-
-Each round first XORs `RC_r` into s0. It then applies the four ARX pairs
-`(0,4),(1,5),(2,6),(3,7)` with rotations `(19,28,37,51)`:
-
-```text
-s_i     = (s_i + s[i+4]) mod 2^64
-s[i+4]  = ROTL64(s[i+4] XOR s_i, rho_i)
-```
-
-Here s_i in the second expression is the newly updated word. The eight-word
-χ layer is split into two odd-length rings:
-
-```text
-chi_5(s0,s1,s2,s3,s4) || chi_3(s5,s6,s7)
-chi_n(si) = si XOR ((NOT s[i+1]) AND s[i+2]), indices modulo n
-```
-
-For each bit plane, the χ3 and χ5 maps are exhaustively checked over all
-inputs. A local exhaustive check confirms 8/8 and 32/32 distinct outputs,
-respectively. Then apply the word permutation and odd multiplication:
-
-```text
-sigma = (0,3,6,1,4,7,2,5)
-C_odd = 0x9E3779B97F4A7C15
-tau   = (7,13,23,31,41,47,53,59)
-s_i   = ROTL64(t[sigma[i]] * C_odd mod 2^64, tau[i])
-```
-
-For `r = 0..11`, use
-`RC_r = uint64_be(SHA3-256(frame("PQFOLD_V2_NLM_RC", uint32_be(r)))[0:8])`,
-where `uint64_be` interprets the eight bytes as a big-endian integer. Serialize
-the state as `uint64_be(s0) || ... || uint64_be(s7)`; absorption parses each
-eight-byte segment as a big-endian word. Squeeze_32 is the first 32 bytes,
-namely the serialized `s0..s3`. Gate 1 must include constants and
-serialization in KATs. This local exhaustive check does not establish
-full-round or full-permutation security; Gate 1 must independently test and
-review the complete construction.
-
-NLM Gate 1 filters:
-
-- full-round bijectivity and correct inverse;
-- 100,000 single-bit flips with SAC mean `256 +/- 2` changed bits, with
-  per-bit bias reported;
-- dependency graph: every input bit reaches every output bit within three
-  rounds;
-- PractRand over at least 256 MiB;
-- constant-time/disassembly review and independent audit, including
-  cryptanalysis.
-
-SAC and PractRand are empirical tests, not proofs of pseudorandomness or
-cryptographic security. Failure of any filter keeps NLM disabled.
-
-## 8. Minimal public C ABI and module boundaries
+## 7. Minimal public C ABI and module boundaries
 
 The v2 public ABI is limited to ten functions:
 
@@ -847,7 +742,7 @@ Internal implementation target:
 ```text
 pqfold_v2_cpp/src/internal/
   hash_kdf.cpp       aead_siv.cpp       ecc_monocypher.cpp
-  pq_oqs.cpp         combiner.cpp       nlm512.cpp
+  pq_oqs.cpp         combiner.cpp
   ir_fec.cpp         cell_framing.cpp   framechain.cpp
   node_fsm.cpp       c_abi.cpp
 ```
@@ -856,7 +751,7 @@ Keep modules within the proposed 200–350-line limits where practical. The
 limits are a review aid; correctness, explicit interfaces, and testability
 take priority over artificial file splitting.
 
-## 9. Version isolation and repository layout
+## 8. Version isolation and repository layout
 
 Preserve the current v1 files untouched as an archive. Build v2 only in:
 
@@ -870,7 +765,7 @@ Do not delete or rewrite the v1 monolith during Gate 0 or Gate 1. Do not mix
 v1 wire formats, KATs, or APIs into v2. The neutral entropy callback is only
 an extension point, not a dependency or protocol integration.
 
-## 10. Gate sequence and acceptance
+## 9. Gate sequence and acceptance
 
 ### Gate 1 — independent primitive validation
 
@@ -884,16 +779,13 @@ an extension point, not a dependency or protocol integration.
   encapsulate/decapsulate round trip alone is insufficient.
 - IR-RS: verify the Cauchy construction and representative `k`-of-64 subsets
   for all supported k, with zero singular decode matrices.
-- NLM-512: all filters in Section 7 and an independent audit; keep disabled
-  until all pass.
 - Timing tests (for example dudect/Welch t-test) are reported as empirical
   evidence only and do not certify constant-time behavior.
 
 ### Gate 2 — frozen Python v2 reference
 
 Create one isolated `pqfold_v2/` package implementing the exact 576-byte
-format, IR-RS, initialization, Duplex Fold, periodic HQC-5, FrameChain, and
-optional NLM. Test i.i.d. loss at 0/15/30/45%, Gilbert-Elliott burst loss,
+format, IR-RS, initialization, Duplex Fold, periodic HQC-5, FrameChain. Test i.i.d. loss at 0/15/30/45%, Gilbert-Elliott burst loss,
 glare, replay/rollback, bit mutations, HQC suppression, and memory snapshots.
 Freeze a complete `pqfold_v2_kat.json` with inputs, keys, and wire cells.
 No v2 protocol C++ is written before the reference and KAT are accepted.
@@ -908,20 +800,17 @@ Release metrics for clean links, i.i.d. loss, burst loss, and glare. Zero
 initial FEC parity is measured with `p_hat < 0.01`; it is not zero total
 transport overhead.
 
-## 11. Claims and open items
+## 10. Claims and open items
 
 Do not describe the design as proven post-quantum security, zero-backdoor,
 constant-time, or production-ready based only on vectors, CTest, SAC,
-PractRand, or timing measurements. This freeze does not resolve the security of
-NLM-512, prove the complete hybrid combiner, or establish that 576-byte cells
-avoid fragmentation on every deployed tunnel.
+PractRand, or timing measurements. This freeze does not prove the complete hybrid combiner or establish that
+576-byte cells avoid fragmentation on every deployed tunnel.
 
 Gate 1 remains **unaccepted**. Its open engineering and review items include
 the unexplained historical AES timing signal and further independent timing
 analysis; review of Ed25519 mixed-order policy and Monocypher provenance;
 the untested ML-DSA preHash/internal interfaces (excluded from this profile);
-independent review of liboqs and HQC v5.1.0; and independent
-cryptanalysis and audit of NLM-512. NLM remains experimental and disabled by
-default until its filters and independent audit pass. Record external vector
+independent review of liboqs and HQC v5.1.0. Record external vector
 sources and exact dependency versions in the Gate 1 report. Empirical timing
 and disassembly are not proofs of constant-time behavior.

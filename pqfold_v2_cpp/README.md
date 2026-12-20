@@ -65,8 +65,7 @@ points outside the standalone tree; supply this option explicitly.
 
 No independent external audit has been completed. The v2.1 development profile
 uses liboqs 0.17.0 and HQC-5 v5.1.0 with a new, incompatible suite label.
-NLM-512 is experimental and
-disabled by default. Roaming does not use a `PATH_CHALLENGE`: an on-path
+Roaming does not use a `PATH_CHALLENGE`: an on-path
 interceptor of a first undelivered packet may act as a NAT proxy. Hardware
 monotonic storage is needed for full-state rollback protection.
 The S2B netem demo includes the tunnel and FEC/NACK regression; its live

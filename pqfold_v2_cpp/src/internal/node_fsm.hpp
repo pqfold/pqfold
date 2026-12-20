@@ -22,7 +22,6 @@ struct NodeConfig {
     SessionMode mode;
     Key32 cookie_key{};
     bool chaff_enable = false;
-    bool enable_nlm512 = false;
     std::uint32_t deep_interval_epochs = 4;
     std::uint32_t max_epochs_without_deep = 16;
     std::uint32_t fold_interval_c0 = 0;
@@ -140,7 +139,6 @@ private:
     Key32 h0_{}, hinit_{}, x_sk_{}, peer_x_{};
     std::array<std::uint8_t, 3168> m_sk_{};
     std::array<std::uint8_t, 1568> peer_m_{};
-    std::optional<NlmState> nlm_state_;
     std::optional<std::uint64_t> ready_time_;
     std::optional<std::uint32_t> own_deep_;
     std::uint64_t next_msg_id_ = 3, app_sent_ = 0;

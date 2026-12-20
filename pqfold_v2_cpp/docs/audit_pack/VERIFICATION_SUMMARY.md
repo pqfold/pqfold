@@ -26,10 +26,12 @@ Disabling OpenSSL is not evidence of constant-time behavior.
 
 The development snapshot uses C11 ABI v2, liboqs `0.17.0`, HQC-5 v5.1.0,
 and exactly 13 dynamic exports. The Linux x86_64 Docker verify target
-passed 37/37 CTests. The Linux Docker fast ARM64 target reports 8/8.
+passed 36/36 CTests after the protocol spin-out. The selected Linux ARM64/QEMU
+matrix passed 7/7 tests after the same change.
 AEAD reports `(ARMv8 hardware)` under `-cpu max`; this is emulation and not
 physical ARM64 hardware. The earlier complete QEMU matrix attempt passed
-28/37, so a clean full 37/37 ARM64 claim remains open.
+28/37 before the test set changed, so a full clean ARM64 CTest claim remains
+open.
 
 The four-way Arena at core `827a77f` compared PQ-Fold f0/f20 overlayfs
 lease 64, OpenSSL 3.5.10 PQ-TLS, OpenSSL 3.5.10 PQ-QUIC, and kernel
@@ -44,7 +46,8 @@ removed the conflicting global allocation operators and the AEAD test now
 passes Memcheck with 0 errors and 0 bytes at exit. R17 remains open for
 operator-owned remaining work.
 
-The unmodified full AArch64/QEMU CTest run passed **28/37** in 298.63 seconds.
+The earlier full AArch64/QEMU CTest run, before the protocol spin-out, passed
+**28/37** in 298.63 seconds.
 The nine failures were `monotonic_crash_matrix`, `monotonic_locking`,
 `tunnel_store_lease_cli`, `fuzz_wire_regression`, `interop_py_cpp`,
 `external_wycheproof`, `external_acvp`, `external_hqc`, and
@@ -60,8 +63,8 @@ needed the host library path. The ninth, `fuzz_wire_regression`, passed
 five-second limit. The RFC
 8452 test printed `(ARMv8 hardware)` under QEMU, and the AArch64 shared
 library had exactly 13 defined dynamic exports. QEMU is not physical ARM64
-hardware. The existing `arm64-verify` remains unchanged: it explicitly
-selects eight tests rather than running the full suite.
+hardware. The current `arm64-verify` target selects seven tests after the
+spin-out; it does not run the full suite.
 
 ## Current v2.0.2-rc2 Iter 3 core snapshot
 
@@ -75,13 +78,12 @@ and test files passed `clang-cl /std:c++20 /EHsc /W4 /WX /Zs`. The
 report commit are byte-for-byte identical to this core commit.
 
 On the same core, `Dockerfile.verify`'s ARM64 cross-build ran **7/7**
-selected CTests under QEMU: `aead_siv`, `ir_fec`, `nlm512_filters`,
-`hash_kdf`, `key_schedule`, `framing_chain`, and `c_abi_shared`. It verified
+selected CTests under QEMU: `aead_siv`, `ir_fec`, `hash_kdf`,
+`key_schedule`, `framing_chain`, and `c_abi_shared`. It verified
 exactly **10** AArch64 dynamic exports. A separate verbose run of `aead_siv`
 printed `AEAD: 1000 portable/dispatch differential cases passed (ARMv8 hardware)`.
 This is QEMU emulation, **not physical ARM64 hardware**; physical
-hardware verification remains open under R19. The filter test does not enable
-NLM-512 in the protocol.
+hardware verification remains open under R19.
 
 ### Final Iter 3 system benchmark
 
@@ -90,7 +92,7 @@ Docker Desktop WSL2. It compares **PQ-Fold UDP + IR-RS FEC**
 (X25519/ML-KEM-1024/ML-DSA-87; f0 or f20) with **OpenSSL 3.5.10
 TLS 1.3/TCP** (`SecP384r1MLKEM1024` + `mldsa87`). This is a system-level
 comparison, not a comparison of equivalent protocols. DeepKEM may add HQC-5
-when due; NLM-512 was disabled. Each stream contained 65,536 bytes; each router egress applied
+when due. Each stream contained 65,536 bytes; each router egress applied
 10 ms delay with 0%, 15%, 30% random loss or
 `gemodel 5% 25% 90% 10%`. The trial limit was 90 seconds.
 The PQ-Fold monotonic store was on tmpfs, which **does not protect against
@@ -251,7 +253,7 @@ they were not rerun for those changes.
 |---|---|---|
 | Windows x64, MSVC Release | Rebuilt with MSBuild 17.14.40; CTest **27/27 passed** | `dumpbin /exports`: exactly 10 C exports |
 | Linux x86_64, Ubuntu 24.04, Clang 18.1.3 Release | Built against liboqs `0.15.0`, source commit `b6689666b934f56773d43dfdcb14e42d898d7dec`, archive SHA-256 `b8c808dd771c1252d841eac21eff7e14f047d49d5b9763fe05720c9b39335790`; project-required `OQS_MINIMAL_BUILD` set, `OQS_USE_OPENSSL=OFF`; CTest **27/27 passed** | `nm -D --defined-only libpqfold_v2.so`: exactly 10 defined exports |
-| Linux ARM64, aarch64-linux-gnu-g++ 13.3.0, QEMU 8.2.2 `-cpu max` | Built with `-march=armv8-a+crypto`; `test_aead_siv` **1/1 passed** and `ir_fec`, `hash_kdf`, `nlm512_filters`, `framing_chain`, `key_schedule` **5/5 passed**. `nlm512_filters` took 246.42 s under QEMU. The cross liboqs build completed in under 90 s. | Optional `test_c_abi_shared` **1/1 passed**; `nm -D --defined-only libpqfold_v2.so`: exactly 10 AArch64 exports |
+| Linux ARM64, aarch64-linux-gnu-g++ 13.3.0, QEMU 8.2.2 `-cpu max` | Built with `-march=armv8-a+crypto`; `test_aead_siv` **1/1 passed** and `ir_fec`, `hash_kdf`, `framing_chain`, `key_schedule` **4/4 passed**. The cross liboqs build completed in under 90 s. | Optional `test_c_abi_shared` **1/1 passed**; `nm -D --defined-only libpqfold_v2.so`: exactly 10 AArch64 exports |
 
 The direct ARM64 AEAD run printed:
 
@@ -281,22 +283,11 @@ for `node_fsm.cpp` without warnings.
 |---|---|---|
 | P4A | Supplied project history records libFuzzer runs and Valgrind TIMECOP **6/6, zero reported errors** | The raw P4A run logs are not present in this P4D pack and were not rerun here. |
 | P4B | ProVerif **2.05**: **21/21** reachability verdicts `false`, **25/25** security verdicts `true`, **0** `cannot be proved` | Full output is in `formal/PROVERIF_RESULTS.txt`; symbolic abstractions and the explicit PCS/roaming assumptions remain applicable. |
-| P4C | PractRand **0.96**, 64 GiB in 476 s; standalone generator benchmark 186.47 MB/s (pipeline 144.37 MB/s); 0 `FAIL`, 0 `very suspicious`, 0 `suspicious`, 0 `mildly suspicious`, **2 `unusual`** | Findings: `[Low1/64]BCFN(2+1,13-4U)` at 2 GiB (`p=1-1.5e-4`) and `[Low4/64]FPF/16:cross` at 32 GiB (`p=3.2e-4`). Global differential/linear bounds remain unestablished. |
 | Arena P2A | Prior project statement reports a 28–40% overhead reduction | Raw benchmark inputs and logs are not included here; this figure was not independently reproduced in P4D and is not security evidence. |
 
-P4C's fixed-zero-baseline avalanche reaches 131,544/262,144 toggles (50.18%,
-nominal +1.84 sigma) at round 12 and is near 50% from round 3. Separately,
-128 sampled bases cover 262,144/262,144 pairs by round 3, not all possible
-bases. Sampled BIC is 0.164699 versus the approximate multiple-comparison
-white-noise scale 0.168600 (`M=1,046,528`, `N=1,024`); dependencies prevent
-treating this as a significance proof. Z3 timed out on rounds 2–4; the
-64-bit multiplication adds bit-blasting workload, but the exact timeout cause
-is not established. No full-round security bounds follow from these screens.
-On Ubuntu 24.04, `PRACTRAND_MAX=1GB verify_nlm512.sh` exited 0 with patched
-PractRand 0.94 and no reported anomalies. The fallback fixes undefined behavior
-from a missing return in `show_checkpoint` in the temporary source only; GDB
-observed an invalid `free` in the unpatched function. The archived 64 GiB
-PractRand 0.96 block was retained byte-for-byte, not rerun.
+The NLM-512 research implementation and diagnostic material were spun out
+into the standalone `D:\projekt\nlm512` project; they are not part of the
+PQ-Fold protocol or this repository's current verification scope.
 
 `GATE3_REPORT.md` further records that ML-DSA ACVP SigVer covered 15/60
 cases and that the HQC vectors use revision `161cd4f`, not the final NIST
@@ -309,4 +300,4 @@ LF-only and its default `verify` target performs the pinned Linux x86_64
 build, CTests, and the ten-symbol export assertion; the
 `arm64-verify` target provides the QEMU checks above. Tagging a release
 candidate does not establish dependency provenance or replace independent
-cryptanalysis. NLM-512 remains experimental and disabled by default.
+cryptanalysis.

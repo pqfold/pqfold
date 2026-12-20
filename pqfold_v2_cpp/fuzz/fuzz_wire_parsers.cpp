@@ -3,7 +3,6 @@
 #include "aead_siv.hpp"
 #include "ecc_monocypher.hpp"
 #include "ir_fec.hpp"
-#include "nlm512.hpp"
 #include "transcript.hpp"
 
 #include <algorithm>
@@ -148,14 +147,6 @@ int run_timecop()
     bool signature_ok = ed25519_verify(ed_pk, plaintext, signature);
     VALGRIND_MAKE_MEM_DEFINED(&signature_ok, sizeof(signature_ok));
     if (!signature_ok) return 1;
-
-    VALGRIND_MAKE_MEM_UNDEFINED(h0.data(), h0.size());
-    VALGRIND_MAKE_MEM_UNDEFINED(rk0.data(), rk0.size());
-    NlmState state = nlm512_init(h0, rk0);
-    (void)nlm512_step(state, h0, 0, {}, {});
-    nlm512_clear(state);
-    VALGRIND_MAKE_MEM_DEFINED(h0.data(), h0.size());
-    VALGRIND_MAKE_MEM_DEFINED(rk0.data(), rk0.size());
 
     for (std::size_t i = 0; i < shard_a.size(); ++i) {
         shard_a[i] = static_cast<std::uint8_t>(i * 13u + 3u);

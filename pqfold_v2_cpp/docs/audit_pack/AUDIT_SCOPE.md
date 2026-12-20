@@ -2,9 +2,9 @@
 
 ## Snapshot boundary
 
-This inventory fingerprints the v2.1.0-dev ABI v2 / HQC v5.1.0 / F01 snapshot of 43
+This inventory fingerprints the v2.1.0-dev ABI v2 / HQC v5.1.0 / F01 snapshot of 41
 critical source/header files: all `src/internal/*.cpp`,
-`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,684 lines.
+`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 6,462 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
 Windows checkout with CRLF conversion. They identify the source snapshot
 independently of changes outside the listed paths.
@@ -15,9 +15,10 @@ snapshot. The historical release tag remains a separate audit boundary.
 
 | File | Lines | SHA-256 |
 |---|---:|---|
+| `include/pqfold_v2.h` | 153 | `1c8adda25b226162e7332d5d8a263a7273d03a66559484c661d97ca771587403` |
 | `src/internal/aead_siv.cpp` | 755 | `bc4ac146bcd65cbfb12779d4b845352ef665435653aa2d7062b2265febe661e8` |
 | `src/internal/aead_siv.hpp` | 33 | `80f747a4f0e615777be7cd94365a49e935841ccd53bfc54d00eb4b22238844b7` |
-| `src/internal/c_abi.cpp` | 366 | `992cfa0c9c8736eccc5a3d1118ff37c23c28e250bdcce16f13fb03bae341bbf1` |
+| `src/internal/c_abi.cpp` | 364 | `83a862cd969a6c14e8eb260846ec97ed4e23665242a5e1ab65a49233279d81ca` |
 | `src/internal/cell_framing.cpp` | 221 | `19a6731fae703629b34b93e6905ddcad7bc246c5f2835f45497b470e465531d9` |
 | `src/internal/cell_framing.hpp` | 58 | `dbad70a28091af37b2927970047866ca567e3775e1c106b02825d401f8bfe18c` |
 | `src/internal/combiner.cpp` | 154 | `f061a19cc8fb1a00dddb11ab97e2767b4a54f8f0300bb1cc1991509a6fa41302` |
@@ -25,11 +26,11 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/common.hpp` | 26 | `48b17d62e8671e154e76e2563e8ebcd51bc36c2e22a97b9c8e92ee1cd0e280f2` |
 | `src/internal/deep_manager.cpp` | 284 | `60888c4d4b41a5d6896fb7d8f08d9ab3672a2911024655be2ddc935dd4c80b3c` |
 | `src/internal/deep_manager.hpp` | 85 | `987163258f62753c7106643965da5db3c7ace7258409626b3187ab208444ba1c` |
-| `src/internal/duplex.cpp` | 230 | `e09605a5d7bb620b0ef86ef60ea73f33e2726001b6437efa110f89e4f4999c70` |
-| `src/internal/duplex.hpp` | 48 | `3bdf82059873b08caf1245a8058b3d95c82b5fa4f1ebd35344081924a7888f2d` |
+| `src/internal/duplex.cpp` | 216 | `6f61e1bb4172684f1db0311fae8e33b4ae06533db2a897154eb4a9ae643493f9` |
+| `src/internal/duplex.hpp` | 45 | `942ea48aa36a6cb28f1f58f0cb8439f6b0c69a8c7a2451a58f743ad47df11824` |
 | `src/internal/ecc_monocypher.cpp` | 88 | `a2484b3225652efa2f340e101ce5bb6c687f529bee38524ff2a5020c70ccf005` |
 | `src/internal/ecc_monocypher.hpp` | 20 | `dced441740f678e7edf2c3e36c8e1e23f8c1d2e3c811fcfd3a651c6d9e4e8473` |
-| `src/internal/epoch_state.cpp` | 224 | `3c0c6e374616ad42dc0c03a0be7c05d2272937347380c6177daf0d6570f9bc0c` |
+| `src/internal/epoch_state.cpp` | 223 | `302a1ae35be8e2ad5d0d834bf8b9a9e2d278fe64af3fcf1327cfefb5a96ab596` |
 | `src/internal/epoch_state.hpp` | 96 | `add104970da5f01f73075ad65b4ac6e3c8349a36827c4a02795b152a7e9cf86f` |
 | `src/internal/fec_manager.cpp` | 241 | `669df526ee4fb82cf52b6f764c7c21b28b8cfc4d2442d38809afa08cd8d3b36d` |
 | `src/internal/fec_manager.hpp` | 103 | `33512cdb60ccb90fb2362854cdc50c4e109f0f336d4d628dbbd46fd4394d2979` |
@@ -41,12 +42,10 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/init_fsm.hpp` | 79 | `5a59cbe467681ac818733aa99867b0e78cdb0882af53b57be4751ba6570c673d` |
 | `src/internal/ir_fec.cpp` | 140 | `40b98f77aaca4a4ba26df0e186e06a93a19c1dfd2fb99d5a9dbc10632ec83d62` |
 | `src/internal/ir_fec.hpp` | 16 | `a8ad5b4a6751fffe4902442e4e162e5166438f4f49252ce192025b64d5dd3e02` |
-| `src/internal/key_schedule.cpp` | 142 | `b0258141e81e9480feca36dab814c58d259733f8ff975b70efa65704dd36f358` |
-| `src/internal/key_schedule.hpp` | 26 | `6ccac4ba7770f187fea2126d0fe1ca27e1b927b7b5e7c02c92db27539d6ebfc0` |
-| `src/internal/nlm512.cpp` | 158 | `7640a265ee079bdd66ee1e510573e4a4093607e21aa6f7489ccc4ae8e8fc9eac` |
-| `src/internal/nlm512.hpp` | 24 | `aa961b32dcd37d7e944cb2c64396341f98e5319de9a7f976dfa517891c31f42d` |
-| `src/internal/node_fsm.cpp` | 956 | `d6ce1012dd498860d687a25d711ba55f229f116537045810cac03049c6d1021a` |
-| `src/internal/node_fsm.hpp` | 151 | `69c26b46b3e10772f6f8d5c4405752a18e117fbdee9215812d198ee17f67545e` |
+| `src/internal/key_schedule.cpp` | 133 | `e530078569747eddb7f428b4830c7554d3d8876f3f8b866fb8e3004aae955a2b` |
+| `src/internal/key_schedule.hpp` | 25 | `f53970c3d166fc3be529a52621983abbf4d9336f89c928350affda170af94c79` |
+| `src/internal/node_fsm.cpp` | 949 | `cdbd5fa6cafc6a0d654d75725efc1646a33a12a97710f3a07823f1ac170e4d63` |
+| `src/internal/node_fsm.hpp` | 149 | `5c67e3761d40b6974efa989fdb6a6eb1348582d90672c17a0882d66471957f82` |
 | `src/internal/os_rng.cpp` | 64 | `5bb211b317f27a70f8022c3b9d5acc892154e2279cfd465acb3d8559c7ad958d` |
 | `src/internal/os_rng.hpp` | 15 | `2b852047d260ef18d6f84ac910c949ce962e7c99e0f0585672c77cf417138b12` |
 | `src/internal/pq_oqs.cpp` | 133 | `d264a8dd0e75f5accfb673ea08ffe9e0c67e4f6b6d54b0d8619829ce0d074878` |
@@ -57,7 +56,6 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/transcript.cpp` | 118 | `705366a17768160f94042ea2c72d8e16ff82aa21625afdfbf6ed6dd98be17307` |
 | `src/internal/transcript.hpp` | 30 | `14f7a3ada5f78ba72473b2cc933d162328c5e748e7b0019a5d1d3b070b5d75c1` |
 | `src/internal/wire_util.hpp` | 59 | `e9e88fd4523dfb6d25c48308f293aa1a2aaa7f751513d9dad60a3d862881d3f2` |
-| `include/pqfold_v2.h` | 154 | `c3af030c9ac7077eb1b89939cf09749e0507e03e88da9515899ffbd6120145a4` |
 
 ## Dependency and ABI boundary
 
@@ -98,8 +96,7 @@ The public ABI surface is intended to contain exactly these thirteen C functions
 `pqfold_rx_cell`, `pqfold_tx_cell`, `pqfold_tx_cell_to`, `pqfold_get_info`,
 `pqfold_export_identity`, and `pqfold_import_identity`. Runtime symbol
 verification is recorded separately in `VERIFICATION_SUMMARY.md`.
-`PQFOLD_ABI_VERSION` is 2. NLM-512 is opt-in via
-`PQFOLD_FLAG_ENABLE_NLM512_EXPERIMENTAL` and is disabled by default.
+`PQFOLD_ABI_VERSION` is 2. Unknown flag bits are rejected by the C ABI.
 The verification configuration disables OpenSSL in liboqs; do not infer
 side-channel properties from that configuration choice.
 

@@ -34,7 +34,7 @@ void rejects(F fn) {
 int main() {
     try {
         using namespace pqfold_v2;
-        const auto ss = filled<32>(1), h = filled<32>(2), rk = filled<32>(3), nlm = filled<32>(4);
+        const auto ss = filled<32>(1), h = filled<32>(2), rk = filled<32>(3);
         const auto entropy = filled<64>(5);
         check(hex(rk_pre0(ss, h)) == "e73d146712140bbb2e6814274bb79e81e67b089b18f5f9a2b6002739e75e691d");
         const auto keys = handshake_keys(rk, h);
@@ -49,8 +49,6 @@ int main() {
               "9626ec070d2bb12af406025efcf74b0f8553d65ee5b9deacd463ac8e6250e27f");
         check(hex(epoch_key(rk, h, 1, ss)) ==
               "53d7f52fb62650d28b51d2299695f4177a07597bc3294e64d3d5d059ec16913e");
-        check(hex(epoch_key(rk, h, 1, ss, nlm)) ==
-              "2f7db96b8d431b4e2caa97bcff84f0c8d5c5496c661b4bd2335833c91999ad50");
         std::array<std::uint8_t, 64> long_output{};
         init_rng_derive(entropy, "MLKEM_KEYGEN", text("extra"), long_output);
         check(hex(long_output) == "70e62f3dd46323f9c4155fd4f287c10805dacec5451bbbf80ed6f399406b319"

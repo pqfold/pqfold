@@ -1,14 +1,12 @@
 #pragma once
 
 #include "deep_manager.hpp"
-#include "nlm512.hpp"
 
 #include <memory>
 
 namespace pqfold_v2 {
 struct FoldCandidate {
     Key32 rk_next{};
-    std::optional<NlmState> next_nlm_state;
     std::optional<std::uint32_t> selected_deep_id;
     ~FoldCandidate();
 };
@@ -17,7 +15,6 @@ public:
     DuplexFold(PqBackend& backend, Role role, std::uint32_t generation,
                Bytes h0, Bytes rk, Bytes node_id, Bytes peer_id,
                Bytes x_sk, Bytes m_sk, Bytes peer_x, Bytes peer_m, Bytes chain,
-               const NlmState* nlm_state = nullptr,
                ExtraEntropyFn extra = nullptr, void* extra_ctx = nullptr);
     ~DuplexFold();
     DuplexFold(const DuplexFold&) = delete;

@@ -16,27 +16,6 @@ Bytes text(const char* s) {
     return {reinterpret_cast<const std::uint8_t*>(s), std::char_traits<char>::length(s)};
 }
 bool fail_entropy(void*, std::uint8_t*, std::size_t*) { return false; }
-Key32 plain_candidate(PqBackend& backend, Bytes a, Bytes b, const Key32& xa, const Key32& xb,
-                      Bytes ma, Bytes mb, const Key32& h0, const Key32& rk) {
-    const auto actx = a.subspan(8, 32), bctx = b.subspan(8, 32);
-    const auto actm = a.subspan(40, 1568), bctm = b.subspan(40, 1568);
-    Key32 ac{}, bc{}, adh{}, bdh{};
-    std::copy(actx.begin(), actx.end(), ac.begin());
-    std::copy(bctx.begin(), bctx.end(), bc.begin());
-    pqfold_v2::detail::WipeGuard ag(adh), bg(bdh);
-    check(x25519_dh(xb, ac, adh) && x25519_dh(xa, bc, bdh), "dh");
-    auto ax = normalize_x25519(adh, actx, x25519_public_from_private(xb));
-    auto bx = normalize_x25519(bdh, bctx, x25519_public_from_private(xa));
-    auto am = backend.mlkem_decaps(actm, mb), bm = backend.mlkem_decaps(bctm, ma);
-    pqfold_v2::detail::WipeGuard axg(ax), bxg(bx);
-    pqfold_v2::detail::WipeGuard amg(am), bmg(bm);
-    auto keys = canonical_public_keys(a.subspan(1608, 32), a.subspan(1640, 1568),
-                                      b.subspan(1608, 32), b.subspan(1640, 1568));
-    FastKemComponents components{{{actx, ax}, {actm, am}, {bctx, bx}, {bctm, bm}}};
-    auto fold = combine_epoch_2(h0, 0, keys, components);
-    pqfold_v2::detail::WipeGuard fg(fold);
-    return epoch_key(rk, h0, 0, fold);
-}
 void run() {
     PqBackend backend;
     Key32 xa{}, xb{}, h0{}, rk{}, chain{};
@@ -67,26 +46,10 @@ void run() {
           std::equal(a.peer_next_x().begin(), a.peer_next_x().end(), pb.begin() + 1608) &&
           std::equal(a.peer_next_m().begin(), a.peer_next_m().end(), pb.begin() + 1640), "peer next keys");
     auto ca = a.candidate(), cb = b.candidate();
-    check(ca->rk_next == cb->rk_next && !ca->next_nlm_state && !ca->selected_deep_id, "standard glare");
+    check(ca->rk_next == cb->rk_next && !ca->selected_deep_id, "standard glare");
     check(snapshot->candidate()->rk_next == ca->rk_next, "duplex clone candidate");
-    auto nlm = nlm512_init(h0, rk);
-    DuplexFold n1(backend, Role::initiator, 0, h0, rk, text("a"), text("b"), xa, ma.second,
-                  pxb, mb.first, chain, &nlm);
-    DuplexFold n2(backend, Role::responder, 0, h0, rk, text("b"), text("a"), xb, mb.second,
-                  pxa, ma.first, chain, &nlm);
-    auto npa = n1.make_contribution(), npb = n2.make_contribution();
-    n1.receive_contribution(npb); n2.receive_contribution(npa);
-    auto na = n1.candidate(), nb = n2.candidate();
-    auto nlm_snapshot = n1.clone_for_test()->candidate();
-    check(nlm_snapshot->rk_next == na->rk_next &&
-          nlm_snapshot->next_nlm_state == na->next_nlm_state, "NLM clone");
-    auto plain = plain_candidate(backend, npa, npb, xa, xb, ma.second, mb.second, h0, rk);
-    pqfold_v2::detail::WipeGuard plain_guard(plain);
-    check(na->next_nlm_state && na->next_nlm_state == nb->next_nlm_state &&
-          na->rk_next == nb->rk_next && na->rk_next != plain, "nlm glare");
-    nlm512_clear(nlm);
     DuplexFold failing(backend, Role::initiator, 0, h0, rk, text("a"), text("b"), xa, ma.second,
-                       pxb, mb.first, chain, {}, fail_entropy);
+                       pxb, mb.first, chain, fail_entropy);
     rejects<std::runtime_error>([&] { failing.make_contribution(); });
 
     DeepManager da(backend, Role::initiator), db(backend, Role::responder);

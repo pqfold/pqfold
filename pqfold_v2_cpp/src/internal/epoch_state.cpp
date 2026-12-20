@@ -41,7 +41,6 @@ std::unique_ptr<EpochState> EpochState::clone_for_test() const {
     if (candidate) {
         result->candidate = std::make_unique<FoldCandidate>();
         result->candidate->rk_next = candidate->rk_next;
-        result->candidate->next_nlm_state = candidate->next_nlm_state;
         result->candidate->selected_deep_id = candidate->selected_deep_id;
     }
     result->tx_key = tx_key; result->rx_key = rx_key; result->tx_parent = tx_parent;

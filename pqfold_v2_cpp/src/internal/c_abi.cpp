@@ -108,8 +108,7 @@ pqfold_status_t pqfold_create(const pqfold_config* cfg, pqfold_ctx** out_ctx) {
         *out_ctx = nullptr;
         if (!cfg || cfg->struct_size != sizeof(pqfold_config)) return PQFOLD_STATUS_INVALID_ARG;
         constexpr std::uint32_t known_flags = PQFOLD_FLAG_FAST_START_1RTT | PQFOLD_FLAG_STRICT_WAIT_ACK |
-            PQFOLD_FLAG_CHAFF_ENABLE | PQFOLD_FLAG_ENABLE_NLM512_EXPERIMENTAL |
-            PQFOLD_FLAG_ALLOW_ROAMING;
+            PQFOLD_FLAG_CHAFF_ENABLE | PQFOLD_FLAG_ALLOW_ROAMING;
         if (cfg->abi_version != PQFOLD_ABI_VERSION) return PQFOLD_STATUS_ABI_MISMATCH;
         if (cfg->pacing_ms > 10000 ||
             std::any_of(std::begin(cfg->reserved), std::end(cfg->reserved), [](auto v) { return v != 0; }) ||
@@ -129,7 +128,6 @@ pqfold_status_t pqfold_create(const pqfold_config* cfg, pqfold_ctx** out_ctx) {
         ctx->config.chaff_enable = (cfg->flags & PQFOLD_FLAG_CHAFF_ENABLE) != 0;
         ctx->config.allow_roaming = (cfg->flags & PQFOLD_FLAG_ALLOW_ROAMING) != 0;
         ctx->config.pacing_ms = cfg->pacing_ms;
-        ctx->config.enable_nlm512 = (cfg->flags & PQFOLD_FLAG_ENABLE_NLM512_EXPERIMENTAL) != 0;
         ctx->config.deep_interval_epochs = cfg->deep_interval_epochs ? cfg->deep_interval_epochs : 4;
         ctx->config.max_epochs_without_deep = cfg->max_epochs_without_deep ? cfg->max_epochs_without_deep : 16;
         if (ctx->config.deep_interval_epochs > ctx->config.max_epochs_without_deep)

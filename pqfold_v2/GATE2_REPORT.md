@@ -17,7 +17,6 @@ The package contains:
 | `framing.py`, `framechain.py` | 576-byte cell encoding and ordered authenticated C0 chain |
 | `handshake.py`, `init_fsm.py` | INIT transcript, cookie and wire FSM |
 | `duplex.py`, `deep_manager.py`, `epoch_state.py`, `session.py` | Fold, DeepKEM, epoch/drain state and node FSM |
-| `nlm512.py` | Opt-in experimental mixer |
 | `kat_gen.py`, `pqfold_v2_kat.json` | Test-vector generator and recorded vector |
 
 ## Validation
@@ -34,7 +33,7 @@ Result: **74/74 tests passed**: 43 component tests, 26 session tests,
 4 loss-simulator tests and 1 complete KAT recalculation. The session tests
 cover the six Gate 2B scenario groups. The independent KAT verifier does not
 import the generator; it separately implements wire packing, HKDF, combiner,
-GF/FEC and NLM operations, but shares the installed cryptographic primitives
+and GF/FEC, but shares the installed cryptographic primitives
 and liboqs backend. It is not an independent implementation of those
 cryptographic primitives.
 
@@ -75,9 +74,10 @@ the original deadline and the remaining retransmission budget.
 
 The Gate 2 snapshot of `pqfold_v2_kat.json` had size **399701 bytes** and SHA-256:
 `02c270bad67ae4eb99a25787567a5d0a3b9a126e66a07aa22abc45f3de570746`.
-R08 regenerated the file for the incompatible HQC v5.1 profile; the current
-vector has size **370463 bytes** and SHA-256:
-`2f189ded9e18c453570be81abfa6fa9ad151cfd1c5cdab9a51c44da0ee2e7b8e`.
+R08 regenerated the file for the incompatible HQC v5.1 profile; after removing
+the spun-out research-only vector, the current file has size **369606 bytes**
+and SHA-256:
+`12233a8bc815ff13609acf588d528505f54ee18a0d48727e7272aec4febd5ea9`.
 
 The JSON stores binary values as hex, while sequence numbers, indices and
 timestamps are JSON integers. `test_inputs` contains identities, 64-byte INIT
@@ -96,8 +96,6 @@ contain:
 - `epoch_1_to_2_deep`: recorded HQC inputs, offer/CT payloads and sample
   systematic and parity cells, Deep ACK C0, FastContrib payloads, COMB_3
   and `RK_2`.
-- `experimental_nlm512`: isolated mixer states and derived keys over the
-  **same standard-profile transcripts**, not a separate NLM wire session.
 
 The generator verifies the recorded ML-DSA signatures and HQC decapsulation
 on reproduction. ML-DSA signing and HQC key generation/encapsulation used
@@ -111,8 +109,6 @@ session. `--create` uses exclusive creation and cannot overwrite this file.
 - Python execution is not constant-time, and immutable objects, garbage
   collection and native libraries prevent guarantees of physical secret
   erasure. The Ed25519 verifier has not received an independent audit.
-- NLM-512 is experimental, disabled by default, and its avalanche/diffusion
-  checks do not prove cryptographic strength or additive security.
 - `monotonic_cb` is an integration hook, not a TPM/HSM-backed rollback
   guarantee. No external monotonic storage is included.
 - Recorded test vectors and simulated delivery do not establish security,

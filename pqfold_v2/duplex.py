@@ -1,7 +1,7 @@
 """Generation-local Duplex Fold calculation for the reference."""
 from dataclasses import dataclass
 
-from . import combiner, nlm512, primitives as p
+from . import combiner, primitives as p
 
 NO_DEEP_BINDING = 0xffffffff
 
@@ -23,8 +23,7 @@ class DeepContribution:
 
 class DuplexFold:
     def __init__(self, backend, role, generation, h0, rk, node_id, peer_id,
-                 x_sk, m_sk, peer_x, peer_m, chain_tx_state, *, nlm_state=None,
-                 extra_entropy_cb=None):
+                 x_sk, m_sk, peer_x, peer_m, chain_tx_state, *, extra_entropy_cb=None):
         if role not in ("initiator", "responder"):
             raise ValueError("invalid role")
         p.validate_ids(node_id, peer_id)
@@ -35,7 +34,7 @@ class DuplexFold:
         self.x_sk, self.m_sk = p._size(x_sk, 32, "X25519 secret"), p._size(m_sk, 3168, "ML-KEM secret")
         self.peer_x, self.peer_m = p._size(peer_x, 32, "X25519 public key"), p._size(peer_m, 1568, "ML-KEM public key")
         self.chain = p._size(chain_tx_state, 32, "C0 chain")
-        self.nlm_state, self.extra_entropy_cb = nlm_state, extra_entropy_cb
+        self.extra_entropy_cb = extra_entropy_cb
         self.local = self.peer = None
 
     def _random(self, purpose):
@@ -100,15 +99,8 @@ class DuplexFold:
         else:
             ss = combiner.combine_epoch_3(self.h0, self.generation, deep.deep_id, deep.public_key,
                                           keys, deep.ciphertext, deep.shared_secret, *components)
-        next_nlm = None
-        squeeze = None
-        if self.nlm_state is not None:
-            cts = p.frame(p.frame(a["ct_x"], a["ct_m"]), p.frame(b["ct_x"], b["ct_m"]))
-            deep_fields = None if deep is None else (deep.deep_id, deep.public_key, deep.ciphertext)
-            squeeze, next_nlm = nlm512.nlm512_step(self.nlm_state, self.h0, self.generation,
-                                                    cts, keys, deep_fields)
-        rk = p.epoch_key(self.rk, self.h0, self.generation, ss, squeeze)
-        return rk, next_nlm, selected
+        rk = p.epoch_key(self.rk, self.h0, self.generation, ss)
+        return rk, selected
 
     def local_digest(self):
         if self.local is None:

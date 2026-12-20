@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from . import combiner, framing, handshake, ir_fec, nlm512, primitives as p
+from . import combiner, framing, handshake, ir_fec, primitives as p
 from .framechain import FrameChain
 from .oqs_backend import OqsBackend
 
@@ -215,17 +215,11 @@ def build(inputs, backend, signing_keys=None):
                                           inputs["fast_entropy"]["g1"], [deep_id, NO_DEEP])
     ss1 = combiner.combine_epoch_3(h0, 1, deep_id, hqc["pk"], keys1, hqc["ct"], hqc["ss"], *fields1)
     rk2 = p.epoch_key(rk1, h0, 1, ss1)
-    sn0 = nlm512.nlm512_init(h0, rk0)
-    squeeze0, sn1 = nlm512.nlm512_step(sn0, h0, 0, cts0, keys0)
-    rkn1 = p.epoch_key(rk0, h0, 0, ss0, squeeze0)
-    squeeze1, sn2 = nlm512.nlm512_step(sn1, h0, 1, cts1, keys1, (deep_id, hqc["pk"], hqc["ct"]))
-    rkn2 = p.epoch_key(rkn1, h0, 1, ss1, squeeze1)
-    state_bytes = lambda state: b"".join(word.to_bytes(8, "big") for word in state)
     return _hex(dict(
         meta=dict(protocol="PQFOLD_V2", liboqs="0.17.0",
                   hqc_revision="v5.1.0",
                   ed25519_policy="RFC8032_COFACTORED_NO_LOW_ORDER",
-                  mldsa_mode="FIPS204_PURE_EXTERNAL_EMPTY_CTX", nlm512_default_enabled=False),
+                  mldsa_mode="FIPS204_PURE_EXTERNAL_EMPTY_CTX"),
         test_inputs=inputs, identities={**inputs["identities"],
                                         "ed_pk_a": p.ed25519_public(ed_seeds[0]),
                                         "ed_pk_b": p.ed25519_public(ed_seeds[1])},
@@ -248,10 +242,7 @@ def build(inputs, backend, signing_keys=None):
                                deep_ct_payload=deepct, deep_ct_cells=ct_cells, deep_ack_c0=deep_ack,
                                chain_tx_state_a=chains1[0], chain_tx_state_b=chains1[1],
                                fast_contrib_a=sides1[0]["payload"], fast_contrib_b=sides1[1]["payload"],
-                               ss_fold_1_deep=ss1, rk_2=rk2),
-        experimental_nlm512=dict(s_nlm_0=state_bytes(sn0), squeeze_0_fast=squeeze0,
-                                 s_nlm_1=state_bytes(sn1), rk_1_nlm=rkn1, squeeze_1_deep=squeeze1,
-                                 s_nlm_2=state_bytes(sn2), rk_2_nlm=rkn2)))
+                               ss_fold_1_deep=ss1, rk_2=rk2)))
 
 
 def create_inputs(backend):

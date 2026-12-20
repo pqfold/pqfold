@@ -56,7 +56,7 @@ struct Fixture {
     std::uint64_t now = 60000;
     std::size_t dropped_deep = 0;
     bool suppress_deep = false;
-    Fixture(SessionMode mode, bool nlm = false, std::uint32_t max_deep = 16,
+    Fixture(SessionMode mode, std::uint32_t max_deep = 16,
             MonotonicFn cb = nullptr, void* ctx = nullptr, bool chaff = false,
             bool bad_ed = false, std::uint32_t auto_fold = 0, std::uint32_t deep_interval = 4,
             bool allow_roaming = false, std::uint32_t pacing_ms = 0,
@@ -72,7 +72,6 @@ struct Fixture {
         secure_zero(signing_seed.data(), signing_seed.size());
         NodeConfig ac{Role::initiator, mode}, bc{Role::responder, mode};
         bc.cookie_key[0] = 1;
-        ac.enable_nlm512 = bc.enable_nlm512 = nlm;
         ac.max_epochs_without_deep = bc.max_epochs_without_deep = max_deep;
         ac.deep_interval_epochs = bc.deep_interval_epochs = deep_interval;
         ac.monotonic_cb = cb; ac.monotonic_ctx = ctx;
@@ -146,16 +145,12 @@ void handshake(SessionMode mode) {
     check(f.now < 69000, "application delivery timeout");
     check(!f.b->info().hs_a_cached, "handshake key not erased");
 }
-void folding(bool nlm) {
-    Fixture f(SessionMode::strict_wait_ack, nlm);
-    f.ready(); f.fold(); f.fold();
-}
 void rollback() {
     struct Ctx { bool fail = false; } ctx;
     auto callback = [](void* raw, std::uint32_t, std::uint64_t seq) {
         return !(static_cast<Ctx*>(raw)->fail && seq == 2);
     };
-    Fixture f(SessionMode::strict_wait_ack, false, 16, callback, &ctx);
+    Fixture f(SessionMode::strict_wait_ack, 16, callback, &ctx);
     f.ready();
     const auto start = f.a->info().c0_tx_seq;
     ctx.fail = true;
@@ -244,7 +239,7 @@ void corrupted_cell() {
     throw std::runtime_error("no cell to corrupt");
 }
 void failed_authentication_does_not_expire_drain() {
-    Fixture f(SessionMode::strict_wait_ack, false, 1000, nullptr, nullptr, false, false, 0, 1000, true);
+    Fixture f(SessionMode::strict_wait_ack, 1000, nullptr, nullptr, false, false, 0, 1000, true);
     f.ready();
     f.fold();
     check(f.a->has_drain_for_test(0), "missing drain for authentication test");
@@ -291,7 +286,7 @@ void fast_early() {
     check(!f.b->info().hs_a_cached, "early C0 did not erase handshake key");
 }
 void deep_limit() {
-    Fixture f(SessionMode::strict_wait_ack, false, 2, nullptr, nullptr, false, false, 0, 1);
+    Fixture f(SessionMode::strict_wait_ack, 2, nullptr, nullptr, false, false, 0, 1);
     f.ready();
     f.suppress_deep = true;
     f.fold();
@@ -308,7 +303,7 @@ void deep_limit() {
     check(f.a->info().deep_overdue && f.b->info().deep_overdue, "overdue lost above limit");
 }
 void deep_auto_recovery() {
-    Fixture f(SessionMode::strict_wait_ack, false, 1, nullptr, nullptr, false, false, 0, 1);
+    Fixture f(SessionMode::strict_wait_ack, 1, nullptr, nullptr, false, false, 0, 1);
     f.ready();
     f.fold();
     check(f.a->info().deep_overdue && f.b->info().deep_overdue, "missing overdue at one epoch");
@@ -397,7 +392,7 @@ void simultaneous_deep() {
           "deferred DeepKEM not consumed");
 }
 void poisoned_init(bool bad_ed) {
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, bad_ed);
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, bad_ed);
     bool poison_a = false, poison_b = false, rejected = false;
     unsigned a_attempts = 0, b_attempts = 0;
     for (unsigned i = 0; i < 9000 && !rejected; ++i) {
@@ -459,7 +454,7 @@ bool switch_entropy_for_test(void* context, std::uint8_t* output, std::size_t* s
 }
 void roaming_entropy_failure() {
     bool fail = false;
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false,
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false,
               0, 4, true, 0, switch_entropy_for_test, &fail);
     f.ready();
     for (unsigned i = 0; i < 20; ++i) f.pump();
@@ -477,7 +472,7 @@ void roaming_entropy_failure() {
 }
 void fold_entropy_failure() {
     bool fail = false;
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false,
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false,
               0, 4, false, 0, switch_entropy_for_test, &fail);
     f.ready();
     fail = true;
@@ -491,7 +486,7 @@ void fold_entropy_failure() {
 }
 void rx_propagates_non_auth_exception() {
     bool fail = false;
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false,
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false,
               0, 4, false, 0, fail_entropy_for_test, &fail);
     f.ready();
     f.a->trigger_fold(f.now);
@@ -506,7 +501,7 @@ void rx_propagates_non_auth_exception() {
     check(propagated, "rx_cell swallowed non-authentication exception");
 }
 void automatic_fold() {
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 1);
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false, 1);
     f.ready();
     f.a->send(text("fold"), f.now);
     const auto limit = f.now + 9000;
@@ -529,7 +524,7 @@ void cloned_drain_tracks_application_ack() {
           "clone did not distinguish application acknowledgements");
 }
 void drain_delivery_timeout_at_deadline() {
-    Fixture f(SessionMode::strict_wait_ack, false, 1000, nullptr, nullptr, false, false, 1, 1000);
+    Fixture f(SessionMode::strict_wait_ack, 1000, nullptr, nullptr, false, false, 1, 1000);
     f.ready();
     f.fold();
     for (unsigned i = 0; i < 100; ++i) f.pump();
@@ -634,7 +629,7 @@ void fast_fec_inbound_limit() {
           "FEC flood did not reach memory limit");
 }
 void oldest_pending_app_precedes_newer_c0() {
-    Fixture f(SessionMode::strict_wait_ack, false, 1000, nullptr, nullptr, false, false, 1, 1000);
+    Fixture f(SessionMode::strict_wait_ack, 1000, nullptr, nullptr, false, false, 1, 1000);
     f.ready();
     f.fold();
     for (unsigned i = 0; i < 100; ++i) f.pump();
@@ -709,7 +704,7 @@ void oldest_pending_app_precedes_newer_c0() {
                      text("oldmiddlenew").end()), "application data mismatch");
 }
 void auto_fold_preserves_in_flight_app_data(bool lossy) {
-    Fixture f(SessionMode::fast_start_1rtt, false, 2, nullptr, nullptr, false, false, 20, 1);
+    Fixture f(SessionMode::fast_start_1rtt, 2, nullptr, nullptr, false, false, 20, 1);
     std::mt19937 random(0x731a42u);
     std::bernoulli_distribution drop(0.25);
     std::size_t dropped = 0;
@@ -825,7 +820,7 @@ void scheduler() {
 }
 void chaff() {
     for (bool enabled : {false, true}) {
-        Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, enabled);
+        Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, enabled);
         f.ready();
         for (unsigned i = 0; i < 500; ++i) f.pump();
         unsigned count = 0, chaff_count = 0;
@@ -940,7 +935,7 @@ void drain_requeues_deep_ack() {
           "peer rejected retransmitted deep ACK");
 }
 void lost_unstarted_deep_offer_recovers_on_next_cycle() {
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr,
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr,
               false, false, 0, 1);
     f.ready();
     for (unsigned i = 0; i < 30; ++i) f.pump();
@@ -986,7 +981,7 @@ void lost_unstarted_deep_offer_recovers_on_next_cycle() {
           "lost DeepKEM offer prevented a new cycle");
 }
 void lost_deep_response_recovers_on_next_cycle() {
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr,
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr,
               false, false, 0, 1);
     f.ready();
     for (unsigned i = 0; i < 30; ++i) f.pump();
@@ -1035,7 +1030,7 @@ void pending_commit_non_fifo_and_store_span() {
     auto callback = [](void* raw, std::uint32_t generation, std::uint64_t seq) {
         return static_cast<MonotonicWindow*>(raw)->update(generation, seq);
     };
-    Fixture f(SessionMode::strict_wait_ack, false, 64, callback, &window,
+    Fixture f(SessionMode::strict_wait_ack, 64, callback, &window,
               false, false, 0, 64);
     f.ready();
     for (unsigned i = 0; i < 30; ++i) f.pump();
@@ -1428,7 +1423,7 @@ void authenticated_roaming() {
           address_is(disabled.a->peer_addr_for_test(), text("B")),
           "roaming accepted while disabled");
 
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 4,
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false, 0, 4,
               true);
     f.ready();
     f.b->send(text("roam"), f.now);
@@ -1509,7 +1504,7 @@ void authenticated_roaming() {
           f.a->current_rk() == f.b->current_rk(),
           "epoch change failed after roaming");
 
-    Fixture initializing(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false,
+    Fixture initializing(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false,
                          false, 0, 4, true);
     const auto init = initializing.a->tx_cell(initializing.now);
     check(init && (*init)[0] == 0x20 &&
@@ -1522,7 +1517,7 @@ void authenticated_roaming() {
           "uncommitted INIT accepted roaming cell");
 }
 void path_amplification() {
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 4, true);
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false, 0, 4, true);
     f.ready();
     for (unsigned i = 0; i < 40; ++i) f.pump();
     f.b->send(text("redirected"), f.now);
@@ -1546,7 +1541,7 @@ void path_amplification() {
           "path amplification bound or timeout failed");
 }
 void path_credit_cap() {
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 4, true);
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false, 0, 4, true);
     f.ready();
     for (unsigned i = 0; i < 40; ++i) f.pump();
     std::array<std::uint8_t, 5 * 452> payload{};
@@ -1573,7 +1568,7 @@ void path_credit_cap() {
     check(probes == 12, "path credit did not enforce cap of 12");
 }
 void path_response_budget() {
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 4, true);
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false, 0, 4, true);
     f.ready();
     for (unsigned i = 0; i < 40; ++i) f.pump();
     f.b->send(text("path"), f.now);
@@ -1596,7 +1591,7 @@ void path_response_budget() {
     }
     check(responses == 1 && probes == 2, "responses and probes exceeded shared 3x budget");
 
-    Fixture replaced(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 4, true);
+    Fixture replaced(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false, 0, 4, true);
     replaced.ready();
     for (unsigned i = 0; i < 40; ++i) replaced.pump();
     replaced.b->send(text("first"), replaced.now);
@@ -1628,7 +1623,7 @@ void path_response_budget() {
           "candidate not replaced at 250 ms");
 }
 void path_rejects_bad_response() {
-    Fixture f(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false, 0, 4, true);
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false, 0, 4, true);
     f.ready();
     for (unsigned i = 0; i < 40; ++i) f.pump();
     f.b->send(text("new path"), f.now);
@@ -1659,7 +1654,7 @@ void path_rejects_bad_response() {
           address_is(f.a->peer_addr_for_test(), text("B")), "wrong source migrated path");
 }
 void deterministic_pacing_and_chaff() {
-    Fixture shaped(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, true, false,
+    Fixture shaped(SessionMode::strict_wait_ack, 16, nullptr, nullptr, true, false,
                    0, 4, false, 10);
     shaped.ready();
     const auto start = shaped.now;
@@ -1689,7 +1684,7 @@ void deterministic_pacing_and_chaff() {
           std::equal(output.begin(), output.begin() + 5, text("paced").begin()),
           "paced application data was not delivered");
 
-    Fixture queued(SessionMode::strict_wait_ack, false, 16, nullptr, nullptr, false, false,
+    Fixture queued(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false,
                    0, 4, false, 10);
     queued.ready();
     for (unsigned i = 0; i < 40; ++i) queued.pump();
@@ -1742,7 +1737,7 @@ void duplicate_ack_storm_recovers() {
         ++*static_cast<unsigned*>(raw);
         return true;
     };
-    Fixture f(SessionMode::strict_wait_ack, false, 16, callback, &calls);
+    Fixture f(SessionMode::strict_wait_ack, 16, callback, &calls);
     f.ready();
     for (unsigned i = 0; i < 100; ++i) f.pump();
     f.b->send(text("first"), f.now);
@@ -1916,8 +1911,10 @@ int main() {
         alternative_commit_confirms_deep_ack_and_releases_drain();
         handshake(SessionMode::strict_wait_ack);
         handshake(SessionMode::fast_start_1rtt);
-        folding(false);
-        folding(true);
+        {
+            Fixture f(SessionMode::strict_wait_ack);
+            f.ready(); f.fold(); f.fold();
+        }
         rollback();
         impossible_ack_fork(false);
         impossible_ack_fork(true);

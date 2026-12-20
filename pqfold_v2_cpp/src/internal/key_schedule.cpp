@@ -94,21 +94,12 @@ Key32 hedge_key(Bytes rk, Bytes h0, std::uint32_t generation, Bytes node_id) {
     size32(rk); size32(h0); id_check(node_id);
     return derive(rk, h0, {text("PQFOLD_V2_HEDGE_KEY"), be32(generation), node_id});
 }
-Key32 epoch_key(Bytes rk, Bytes h0, std::uint32_t generation, Bytes ss_fold,
-                std::optional<Bytes> nlm_squeeze) {
+Key32 epoch_key(Bytes rk, Bytes h0, std::uint32_t generation, Bytes ss_fold) {
     size32(rk); size32(h0); size32(ss_fold);
-    std::array<std::uint8_t, 64> ikm{};
+    std::array<std::uint8_t, 32> ikm{};
     pqfold_v2::detail::WipeGuard guard(ikm);
     std::copy(ss_fold.begin(), ss_fold.end(), ikm.begin());
-    std::size_t length = 32;
-    if (nlm_squeeze) {
-        size32(*nlm_squeeze);
-        std::copy(nlm_squeeze->begin(), nlm_squeeze->end(), ikm.begin() + 32);
-        length = 64;
-    }
-    return derive(rk, Bytes(ikm).first(length),
-                  {text(nlm_squeeze ? "PQFOLD_V2_EPOCH_RK_NLM" : "PQFOLD_V2_EPOCH_RK"),
-                   h0, be32(generation)});
+    return derive(rk, ikm, {text("PQFOLD_V2_EPOCH_RK"), h0, be32(generation)});
 }
 void init_rng_derive(Bytes entropy, std::string_view purpose, std::optional<Bytes> extra_entropy,
                      std::span<std::uint8_t> output) {

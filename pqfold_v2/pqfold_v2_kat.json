@@ -189,15 +189,6 @@
     "rk_2": "7741b84ed506e33e1cacd1b6e6dd71b5ac4cbe1655a74937efcfc9a8f175c2a8",
     "ss_fold_1_deep": "d1f9628cfd50416b21c61bc54e876683abcbe5e3e37fc4fbac5df6bdd092432a"
   },
-  "experimental_nlm512": {
-    "rk_1_nlm": "5dd306082c8c55113e0d76f1617ed265d5035b15a959ca3e76681b3a236e9e7c",
-    "rk_2_nlm": "bde7d6b5fa2f3b68ff1a0c44297ad5f828a924e204be9040fa154a3971165faa",
-    "s_nlm_0": "5630b94c609d748f3a82243daeb2ca9e5bd33e09a07c061a76c3c7016f8aaf9d08be26835bfee499c58d84125a0d66774f944b67d07a8064832118922f956ece",
-    "s_nlm_1": "618b6b5247cbd4d5e913a83b7134f9b85a01f90b72ddf5c106cb8497adabb9fdb45417e55fda2298945c918a4f9cd583cbcb392210d7d9f735ac5ffaea0595a1",
-    "s_nlm_2": "de5217e4ae742a2aa32df220f664cc903ac8110e17c7ea89c63b495537d8de0b2733b192594a431dfd96ee89985220d5d197d9bf43144b81465acb55de7d5dc8",
-    "squeeze_0_fast": "f66a081902c88d674d064543968612ea8606573ae049499f9c51201c7c7c72f7",
-    "squeeze_1_deep": "ec2f8589cdc6d481a0cdd20939a02ab93b94cd9ec464affdc8dabe39fab87533"
-  },
   "identities": {
     "addr_a": "413a3130303030",
     "addr_b": "423a3130303031",
@@ -328,7 +319,6 @@
     "hqc_revision": "v5.1.0",
     "liboqs": "0.17.0",
     "mldsa_mode": "FIPS204_PURE_EXTERNAL_EMPTY_CTX",
-    "nlm512_default_enabled": false,
     "protocol": "PQFOLD_V2"
   },
   "test_inputs": {

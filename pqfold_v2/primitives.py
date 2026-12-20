@@ -128,14 +128,10 @@ def hedge_key(rk, h0, generation, node_id):
                        frame(b"PQFOLD_V2_HEDGE_KEY", _u32(generation), node_id))
 
 
-def epoch_key(rk, h0, generation, ss_fold, nlm_squeeze=None):
-    label = b"PQFOLD_V2_EPOCH_RK"
+def epoch_key(rk, h0, generation, ss_fold):
     ikm = _size(ss_fold, 32, "SS_fold")
-    if nlm_squeeze is not None:
-        label = b"PQFOLD_V2_EPOCH_RK_NLM"
-        ikm += _size(nlm_squeeze, 32, "NLM squeeze")
     return hkdf_sha256(_size(rk, 32, "RK"), ikm,
-                       frame(label, _size(h0, 32, "H0"), _u32(generation)))
+                       frame(b"PQFOLD_V2_EPOCH_RK", _size(h0, 32, "H0"), _u32(generation)))
 
 
 _PURPOSES = {b"X25519_KEYGEN", b"X25519_ENCAP", b"MLKEM_KEYGEN", b"MLKEM_ENCAP"}

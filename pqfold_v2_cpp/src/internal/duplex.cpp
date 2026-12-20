@@ -48,21 +48,18 @@ struct DuplexFold::State {
     std::array<std::uint8_t, 3168> m_sk{};
     std::array<std::uint8_t, 1568> peer_m{};
     PqBuffer node, peer;
-    std::optional<NlmState> nlm;
     std::unique_ptr<Side> local, remote;
     ~State() {
         secure_zero(rk.data(), rk.size()); secure_zero(x_sk.data(), x_sk.size());
         secure_zero(m_sk.data(), m_sk.size());
-        if (nlm) nlm512_clear(*nlm);
     }
 };
 FoldCandidate::~FoldCandidate() {
     secure_zero(rk_next.data(), rk_next.size());
-    if (next_nlm_state) nlm512_clear(*next_nlm_state);
 }
 DuplexFold::DuplexFold(PqBackend& backend, Role role, std::uint32_t generation,
                        Bytes h0, Bytes rk, Bytes node, Bytes peer, Bytes x_sk, Bytes m_sk,
-                       Bytes peer_x, Bytes peer_m, Bytes chain, const NlmState* nlm,
+                       Bytes peer_x, Bytes peer_m, Bytes chain,
                        ExtraEntropyFn extra, void* ctx)
     : backend_(backend), role_(role), generation_(generation), extra_(extra), extra_ctx_(ctx),
       state_(std::make_unique<State>()) {
@@ -73,13 +70,12 @@ DuplexFold::DuplexFold(PqBackend& backend, Role role, std::uint32_t generation,
     copy_exact(peer_x, state_->peer_x); copy_exact(peer_m, state_->peer_m);
     copy_exact(chain, state_->chain);
     state_->node.assign(node.begin(), node.end()); state_->peer.assign(peer.begin(), peer.end());
-    if (nlm) state_->nlm = *nlm;
 }
 DuplexFold::~DuplexFold() = default;
 std::unique_ptr<DuplexFold> DuplexFold::clone_for_test() const {
     auto result = std::make_unique<DuplexFold>(backend_, role_, generation_, state_->h0, state_->rk,
         state_->node, state_->peer, state_->x_sk, state_->m_sk, state_->peer_x, state_->peer_m,
-        state_->chain, state_->nlm ? &*state_->nlm : nullptr, extra_, extra_ctx_);
+        state_->chain, extra_, extra_ctx_);
     if (state_->local) result->state_->local = state_->local->clone();
     if (state_->remote) result->state_->remote = state_->remote->clone();
     return result;
@@ -183,17 +179,7 @@ std::unique_ptr<FoldCandidate> DuplexFold::candidate(const DeepContribution* dee
                    : combine_epoch_2(state_->h0, generation_, keys, components);
     pqfold_v2::detail::WipeGuard guard(ss);
     auto result = std::make_unique<FoldCandidate>();
-    if (state_->nlm) {
-        result->next_nlm_state = state_->nlm;
-        const auto first = frame({a.ctx(), a.ctm()});
-        const auto second = frame({b.ctx(), b.ctm()});
-        const auto ciphertexts = frame({first, second});
-        NlmDeep deep_fields{id, deep ? Bytes(deep->epk_hqc) : Bytes{}, deep ? Bytes(deep->ct_hqc) : Bytes{}};
-        auto squeeze = nlm512_step(*result->next_nlm_state, state_->h0, generation_, ciphertexts,
-                                   keys, deep ? &deep_fields : nullptr);
-        pqfold_v2::detail::WipeGuard squeeze_guard(squeeze);
-        result->rk_next = epoch_key(state_->rk, state_->h0, generation_, ss, squeeze);
-    } else result->rk_next = epoch_key(state_->rk, state_->h0, generation_, ss);
+    result->rk_next = epoch_key(state_->rk, state_->h0, generation_, ss);
     if (deep) result->selected_deep_id = id;
     return result;
 }

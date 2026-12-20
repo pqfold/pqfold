@@ -2,12 +2,10 @@
 
 ## Supported profile
 
-PQ-Fold v2 exposes a C11 ABI at `PQFOLD_ABI_VERSION 1`. Deployments should
+PQ-Fold v2 exposes a C11 ABI at `PQFOLD_ABI_VERSION 2`. Deployments should
 use the library's default protocol profile and keep experimental options
 unchanged: X25519 and Ed25519 with ML-KEM-1024 and ML-DSA-87, the additional
-HQC-5 KEM contribution, and AES-256-GCM-SIV cells. In particular,
-`PQFOLD_FLAG_ENABLE_NLM512_EXPERIMENTAL` is off by default; enabling NLM-512
-is not recommended for production before independent cryptanalysis.
+HQC-5 KEM contribution, and AES-256-GCM-SIV cells.
 
 The v2.1 development backend uses liboqs 0.17.0 and HQC-5 v5.1.0, with a
 suite label incompatible with the historical `161cd4f` profile. Official

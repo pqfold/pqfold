@@ -3,7 +3,6 @@
 This isolated reference includes the `PQFoldNode` session FSM, but is not a
 production cryptographic library. Python integers, immutable bytes and garbage
 collection do not provide constant-time execution or reliable secret erasure.
-NLM-512 is experimental and is never enabled implicitly.
 
 Construct a node with `PQFoldNode(NodeConfig(identity, role, mode, cookie_key),
 backend)` from `pqfold_v2.session`. Addresses passed to `connect` and `rx_cell`
@@ -17,8 +16,7 @@ application bytes. `rx_cell` reports rejected inputs as `REJECTED` and reports
 `monotonic_cb` is an integration hook, not rollback-resistant storage by
 itself. Multi-frame sends check every sequence before sealing any frame;
 callback side effects already performed cannot be rolled back if a later
-check fails. NLM must be explicitly enabled and provisioned identically on both
-peers; it does not replace either KEM. The loss simulator and session KAT
+check fails. The loss simulator and session KAT
 are described in [GATE2_REPORT.md](GATE2_REPORT.md). Reproduce the frozen
 test-only vector with `python -m pqfold_v2.kat_gen`; the KAT contains secret
 test keys and must never be used for real sessions. The independent KAT test
