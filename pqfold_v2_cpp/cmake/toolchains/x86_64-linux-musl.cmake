@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)
+set(CMAKE_C_COMPILER x86_64-linux-musl-gcc)
+set(CMAKE_CXX_COMPILER x86_64-linux-musl-g++)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+
+if(DEFINED ENV{PQFOLD_OQS_DIR})
+  set(PQFOLD_OQS_DIR "$ENV{PQFOLD_OQS_DIR}" CACHE PATH "liboqs install prefix")
+endif()

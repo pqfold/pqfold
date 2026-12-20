@@ -68,6 +68,7 @@ if(UNIX AND OpenSSL_FOUND)
 endif()
 
 add_library(pqfold_v2 SHARED $<TARGET_OBJECTS:pqfold_v2_core> src/internal/c_abi.cpp)
+add_library(pqfold_v2::pqfold_v2 ALIAS pqfold_v2)
 target_compile_features(pqfold_v2 PRIVATE cxx_std_20)
 target_compile_definitions(pqfold_v2 PRIVATE PQFOLD_BUILDING_DLL)
 target_include_directories(pqfold_v2 PUBLIC
@@ -111,12 +112,32 @@ elseif(UNIX)
     target_link_options(pqfold_v2 PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_BINARY_DIR}/pqfold_v2.map")
 endif()
 
-install(TARGETS pqfold_v2 RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(TARGETS pqfold_v2 EXPORT pqfold_v2Targets
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 if(WIN32)
     install(FILES "${PQFOLD_OQS_DLL}" DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 install(FILES include/pqfold_v2.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+include(CMakePackageConfigHelpers)
+configure_package_config_file(
+    cmake/pqfold_v2Config.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/pqfold_v2Config.cmake"
+    INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/pqfold_v2")
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/pqfold_v2ConfigVersion.cmake"
+    VERSION "${PROJECT_VERSION}"
+    COMPATIBILITY SameMajorVersion)
+install(EXPORT pqfold_v2Targets
+    FILE pqfold_v2Targets.cmake
+    NAMESPACE pqfold_v2::
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/pqfold_v2")
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/pqfold_v2Config.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/pqfold_v2ConfigVersion.cmake"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/pqfold_v2")
 if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
     set(PQFOLD_PC_PREFIX "${CMAKE_INSTALL_PREFIX}")
     set(PQFOLD_PC_LIBDIR "${CMAKE_INSTALL_LIBDIR}")
@@ -130,7 +151,7 @@ if(IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
 else()
     set(PQFOLD_PC_INCLUDEDIR "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
 endif()
-configure_file(pqfold_v2.pc.in pqfold_v2.pc @ONLY)
+configure_file(cmake/pqfold_v2.pc.in pqfold_v2.pc @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/pqfold_v2.pc" DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
 
 function(pqfold_copy_oqs target)
@@ -141,7 +162,7 @@ function(pqfold_copy_oqs target)
 endfunction()
 pqfold_copy_oqs(pqfold_v2)
 
-option(PQFOLD_BUILD_EXAMPLES "Build the C11 UDP example" ON)
+option(PQFOLD_BUILD_EXAMPLES "Build C11 sans-IO embedding examples" ON)
 if(BUILD_TESTING)
     add_executable(test_monotonic_store tests/test_monotonic_store.c examples/pqfold_monotonic_store.c)
     set_target_properties(test_monotonic_store PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -163,6 +184,28 @@ if(BUILD_TESTING)
     pqfold_copy_oqs(test_tpm_store)
 endif()
 if(PQFOLD_BUILD_EXAMPLES)
+    add_executable(sansio_custom_store examples/sansio_custom_store.c)
+    set_target_properties(sansio_custom_store PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    target_link_libraries(sansio_custom_store PRIVATE pqfold_v2)
+    if(MSVC)
+        target_compile_options(sansio_custom_store PRIVATE /W4 /WX /TC)
+    else()
+        target_compile_options(sansio_custom_store PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    pqfold_copy_oqs(sansio_custom_store)
+
+    if(UNIX AND NOT APPLE)
+        add_executable(sansio_epoll_udp examples/sansio_epoll_udp.c)
+        set_target_properties(sansio_epoll_udp PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+        target_link_libraries(sansio_epoll_udp PRIVATE pqfold_v2)
+        if(MSVC)
+            target_compile_options(sansio_epoll_udp PRIVATE /W4 /WX /TC)
+        else()
+            target_compile_options(sansio_epoll_udp PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+        pqfold_copy_oqs(sansio_epoll_udp)
+    endif()
+
     add_executable(pqfold_udp examples/pqfold_udp.c examples/pqfold_monotonic_store.c
         apps/pqfold_tunnel/tunnel_os.c)
     set_target_properties(pqfold_udp PROPERTIES

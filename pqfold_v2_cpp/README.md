@@ -136,6 +136,8 @@ lint validates repository metadata, not legal clearance.
 Review the [audit pack](docs/audit_pack/),
 [OEM AppSec brief](docs/audit_pack/APPSEC_BRIEF.md),
 [four-side Arena and wire-overhead ratio](apps/netem_demo/README.md),
+[OEM embedding guide](docs/EMBEDDING_GUIDE.md),
+[Rust FFI crate](bindings/rust/pqfold-sys/README.md),
 [security policy](SECURITY.md),
 [license](LICENSE), [commercial licensing](COMMERCIAL_LICENSING.md),
 [third-party notices](THIRD_PARTY_NOTICES.md),

@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/pqfold_v2Targets.cmake")
+check_required_components(pqfold_v2)

@@ -1,0 +1,10 @@
+[package]
+name = "pqfold-sys"
+version = "2.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+build = "build.rs"
+
+[lib]
+name = "pqfold_sys"
+path = "src/lib.rs"

@@ -14,6 +14,9 @@ recipients.
 
 OEM application-security reviewers should begin with the one-page
 [AppSec brief](docs/audit_pack/APPSEC_BRIEF.md).
+OEM integrators should also review the
+[direct embedding guide](docs/EMBEDDING_GUIDE.md) and
+[Rust FFI crate](bindings/rust/pqfold-sys/README.md).
 
 Third-party libraries, test vectors, and tooling are not relicensed by an
 OEM agreement. They remain subject to their own notices and terms listed in

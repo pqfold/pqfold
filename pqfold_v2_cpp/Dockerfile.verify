@@ -36,6 +36,8 @@ ENV PQFOLD_OQS_LIBRARY=/opt/liboqs/lib/liboqs.so
 WORKDIR /workspace
 COPY pqfold_v2_cpp/CMakeLists.txt /workspace/pqfold_v2_cpp/CMakeLists.txt
 COPY pqfold_v2_cpp/pqfold_v2.pc.in /workspace/pqfold_v2_cpp/pqfold_v2.pc.in
+COPY pqfold_v2_cpp/cmake/ /workspace/pqfold_v2_cpp/cmake/
+COPY pqfold_v2_cpp/bindings/ /workspace/pqfold_v2_cpp/bindings/
 COPY pqfold_v2_cpp/include/ /workspace/pqfold_v2_cpp/include/
 COPY pqfold_v2_cpp/src/ /workspace/pqfold_v2_cpp/src/
 COPY pqfold_v2_cpp/third_party/ /workspace/pqfold_v2_cpp/third_party/
@@ -47,6 +49,8 @@ COPY pqfold_v2_cpp/fuzz/ /workspace/pqfold_v2_cpp/fuzz/
 COPY pqfold_v2/ /workspace/pqfold_v2/
 
 FROM common AS x86_64-verify
+RUN apt-get update && apt-get install -y --no-install-recommends cargo rustc \
+    && rm -rf /var/lib/apt/lists/*
 RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build-x86_64 -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_C_COMPILER=clang \
@@ -56,6 +60,35 @@ RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build-x86_64 -G Ninja \
     && grep -Fxq 'Version: 2.1.0' /workspace/build-x86_64/pqfold_v2.pc \
     && cmake --build /workspace/build-x86_64 --parallel 2 \
     && ctest --test-dir /workspace/build-x86_64 --output-on-failure
+
+RUN set -eu; \
+    cmake --build /workspace/build-x86_64 --parallel 2 \
+      --target sansio_custom_store sansio_epoll_udp; \
+    /workspace/build-x86_64/sansio_custom_store; \
+    /workspace/build-x86_64/sansio_epoll_udp --selftest; \
+    cmake --install /workspace/build-x86_64 --prefix /tmp/pqfold-prefix; \
+    mkdir -p /tmp/pqfold-downstream-cmake /tmp/pqfold-downstream-pkgconfig; \
+    printf '#include <pqfold_v2.h>\n#include <stddef.h>\nint main(void) { return PQFOLD_ABI_VERSION == 2 && PQFOLD_CELL_SIZE == 576 ? 0 : 1; }\n' \
+      > /tmp/pqfold-downstream-cmake/main.c; \
+    printf 'cmake_minimum_required(VERSION 3.20)\nproject(downstream C)\nfind_package(pqfold_v2 CONFIG REQUIRED)\nadd_executable(downstream main.c)\ntarget_link_libraries(downstream PRIVATE pqfold_v2::pqfold_v2)\n' \
+      > /tmp/pqfold-downstream-cmake/CMakeLists.txt; \
+    cmake -S /tmp/pqfold-downstream-cmake -B /tmp/pqfold-downstream-cmake/build \
+      -DCMAKE_PREFIX_PATH=/tmp/pqfold-prefix \
+      -DCMAKE_BUILD_RPATH=/tmp/pqfold-prefix/lib:/opt/liboqs/lib \
+      && cmake --build /tmp/pqfold-downstream-cmake/build \
+      && /tmp/pqfold-downstream-cmake/build/downstream; \
+    cd /tmp/pqfold-downstream-pkgconfig; \
+    cp /tmp/pqfold-downstream-cmake/main.c main.c; \
+    cc main.c $(PKG_CONFIG_PATH=/tmp/pqfold-prefix/lib/pkgconfig pkg-config --cflags --libs pqfold_v2) \
+      -Wl,-rpath,/tmp/pqfold-prefix/lib:/opt/liboqs/lib -o downstream-pkgconfig; \
+    ./downstream-pkgconfig
+
+RUN set -eu; \
+    cd /workspace/pqfold_v2_cpp/bindings/rust/pqfold-sys; \
+    PQFOLD_LIB_DIR=/tmp/pqfold-prefix/lib \
+    PQFOLD_OQS_LIB_DIR=/opt/liboqs/lib \
+    PQFOLD_INCLUDE_DIR=/tmp/pqfold-prefix/include \
+    cargo test --offline
 
 RUN set -eu; \
     lib="$(find /workspace/build-x86_64 -type f -name libpqfold_v2.so -print -quit)"; \

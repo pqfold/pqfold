@@ -106,6 +106,8 @@ legal opinion. REUSE lint validates repository metadata, not legal clearance.
 Review the [audit pack](pqfold_v2_cpp/docs/audit_pack/), [security policy](SECURITY.md),
 [OEM AppSec brief](pqfold_v2_cpp/docs/audit_pack/APPSEC_BRIEF.md),
 [four-side Arena and wire-overhead ratio](pqfold_v2_cpp/apps/netem_demo/README.md),
+[OEM embedding guide](pqfold_v2_cpp/docs/EMBEDDING_GUIDE.md),
+[Rust FFI crate](pqfold_v2_cpp/bindings/rust/pqfold-sys/README.md),
 [license](LICENSE),
 [OEM licensing terms](pqfold_v2_cpp/COMMERCIAL_LICENSING.md),
 [third-party notices](pqfold_v2_cpp/THIRD_PARTY_NOTICES.md),

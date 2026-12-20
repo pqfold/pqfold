@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+prefix=@PQFOLD_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@PQFOLD_PC_LIBDIR@
+includedir=@PQFOLD_PC_INCLUDEDIR@
+
+Name: pqfold_v2
+Description: PQ-Fold v2 C ABI
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -lpqfold_v2
+Cflags: -I${includedir}
