@@ -102,7 +102,7 @@ void nack_burst() {
           "repeated NACK inflated EWMA");
     unsigned repairs = 0;
     std::optional<FecBuffer> recovered;
-    while (auto cell = a->poll_fec(120, streams)) {
+    while (auto cell = a->poll_fec(120, streams, 150)) {
         ++repairs;
         const auto inner = open_cell(b->rx_key, *cell, h0, text("A"), text("B"));
         const auto shard = inner.shard();
@@ -195,7 +195,7 @@ void rto_and_window_boundaries() {
     }
     epoch.rto_ms = 80;
     const auto low_rtt_delay = epoch.retransmit_delay(7, 5);
-    check(low_rtt_delay >= 224 && low_rtt_delay <= 336, "low-RTT backoff is not linear");
+    check(low_rtt_delay >= 164 && low_rtt_delay <= 246, "low-RTT backoff is not linear");
     epoch.rto_ms = 600;
     const auto high_rtt_delay = epoch.retransmit_delay(7, 2);
     check(high_rtt_delay >= 720 && high_rtt_delay <= 1080, "high-RTT backoff did not scale");

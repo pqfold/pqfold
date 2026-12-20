@@ -216,11 +216,20 @@ most 64 unacknowledged C0 frames.
 inner_type(1)=0x01 | c0_seq(8) | parent(32) | peer_rx_ack(8) |
 contrib_ack_digest(32) |
 ir_nack_msg_id(4) | ir_nack_missing(1) | deep_ack_id(4) |
-app_len(2) | app_payload(0..452) | zero_pad(452-app_len)
+length_flags(2) | [sack_mask(8)] | app_payload | zero_pad
 ```
 
-The fields total `1+8+32+8+32+4+1+4+2+452 = 544` bytes. `app_len`
-is at most 452. `c0_seq` starts at 1 and increases contiguously for C0
+The high bit of `length_flags` indicates the optional 8-byte big-endian
+SACK mask. Without it, the lower 15 bits specify up to 452 application
+bytes and the legacy encoding is unchanged. With it, they specify up to
+444 bytes; the nonzero mask precedes the application bytes. Unused bytes
+must be zero. Bit `i` acknowledges `peer_rx_ack + i + 1`; bit 0 must be
+zero because the cumulative acknowledgement is already contiguous. Reject
+masks referencing unsent sequences or overflowing the sequence space.
+Peers implementing this extension are not wire-compatible with peers that
+reject the SACK flag.
+
+`c0_seq` starts at 1 and increases contiguously for C0
 only, separately per `(sender, receiver, generation)`; reject zero and fail
 on exhaustion.
 `peer_rx_ack` is the highest contiguous `c0_seq` received and chain-validated
@@ -256,7 +265,10 @@ C0_LINK = SHA3-256(frame("PQFOLD_V2_C0_LINK", parent_32,
 Here `ciphertext_560` is the 544-byte ciphertext followed by its 16-byte
 tag, and `nonce_12` is the Format B AEAD nonce. Check adjacency using
 `c0_seq-1` and `c0_seq+1`; buffer authenticated out-of-order entries within
-the window until their neighbor is available. A wrong initial parent, a
+64 positions of the contiguous sequence until their neighbor is available.
+SACK feedback on an authenticated accepted C0 may be applied before its
+own chain becomes contiguous; other control fields are applied in order.
+A wrong initial parent, a
 proven inconsistency between authenticated adjacent entries, or two distinct
 authenticated cells for one sequence enters `FORK_LOCKED`; a missing
 predecessor alone does not.

@@ -54,6 +54,7 @@ std::unique_ptr<EpochState> EpochState::clone_for_test() const {
     result->rto_ms = rto_ms; result->ack_due_ms = ack_due_ms;
     result->rtx_cursor_seq = rtx_cursor_seq; result->last_dup_ack_ms = last_dup_ack_ms;
     result->last_acked_rx_contiguous = last_acked_rx_contiguous; result->dup_ack_retry_seq = dup_ack_retry_seq;
+    result->last_gap_ack_ms = last_gap_ack_ms;
     result->ack_pending_count = ack_pending_count;
     result->drain_expires = drain_expires; result->retired_deep_id = retired_deep_id;
     return result;
@@ -78,13 +79,15 @@ std::pair<std::uint64_t, Cell576> EpochState::make_c0(Bytes data, DeepManager& d
     if (!checked) check_monotonic(callback, context, seq);
     const auto deep_id = deep.pending_ack();
     const auto rx_ack = rx->contiguous();
-    auto inner = pack_c0(seq, tx_parent, rx_ack, peer_digest, nack_id, nack_missing, deep_id, data);
+    const auto sack = data.size() <= 444 ? rx->sack_mask() : 0;
+    auto inner = pack_c0(seq, tx_parent, rx_ack, peer_digest, nack_id, nack_missing, deep_id, data, sack);
     pqfold_v2::detail::WipeGuard guard(inner);
     auto cell = seal_cell(tx_key, 0x22, direction, generation, nonce + 1, h0, sender, receiver, inner);
     const auto next_parent = c0_link(tx_parent, seq, cell, generation);
     const bool eliciting = !data.empty() || nack_missing || deep_id != NO_DEEP_BINDING || peer_digest != sent_digest;
     auto [it, inserted] = unacked.emplace(seq,
-        Unacked{cell, {}, std::nullopt, 0, eliciting, !data.empty(), deep_id, rx_ack, !eliciting, peer_digest});
+        Unacked{cell, {}, std::nullopt, 0, eliciting, !data.empty(), deep_id, rx_ack, !eliciting, peer_digest,
+                sack});
     if (!inserted) throw std::logic_error("duplicate C0 sequence");
     if (deep_id != NO_DEEP_BINDING) {
         try { deep.ack_sent(deep_id); }
@@ -103,6 +106,7 @@ void EpochState::mark_sent(std::uint64_t seq, std::uint64_t now) {
     if (!entry.last_sent) entry.first_sent = now;
     else if (entry.retransmits != std::numeric_limits<std::uint32_t>::max()) ++entry.retransmits;
     entry.last_sent = now;
+    if (entry.sack_mask) last_gap_ack_ms = now;
     highest_sent = std::max(highest_sent, seq);
 }
 std::uint64_t EpochState::retransmit_delay(std::uint64_t seq, std::uint32_t retransmits) const {
@@ -153,6 +157,35 @@ bool EpochState::ack_is_possible(std::uint64_t ack) const {
     for (const auto& [seq, entry] : unacked)
         if (seq <= ack && !entry.last_sent) return false;
     return true;
+}
+bool EpochState::sack_is_possible(std::uint64_t ack, std::uint64_t mask) const {
+    if (mask & 1) return false;
+    for (unsigned i = 0; i < 64; ++i) {
+        if (!(mask & (std::uint64_t{1} << i))) continue;
+        if (ack > std::numeric_limits<std::uint64_t>::max() - i - 1) return false;
+        const auto seq = ack + i + 1;
+        if (seq > highest_sent) return false;
+        const auto it = unacked.find(seq);
+        if (it != unacked.end() && !it->second.last_sent) return false;
+    }
+    return true;
+}
+void EpochState::apply_sack(std::uint64_t ack, std::uint64_t mask) {
+    unsigned higher = 0;
+    for (unsigned i = 64; i-- > 0;) {
+        if (ack > std::numeric_limits<std::uint64_t>::max() - i - 1) continue;
+        const auto it = unacked.find(ack + i + 1);
+        if (mask & (std::uint64_t{1} << i)) {
+            ++higher;
+            if (it != unacked.end()) {
+                it->second.selectively_acked = true;
+                it->second.fast_nack_higher = 0;
+            }
+        } else if (higher && it != unacked.end() && it->second.last_sent &&
+                   !it->second.selectively_acked) {
+            it->second.fast_nack_higher = std::max(it->second.fast_nack_higher, higher);
+        }
+    }
 }
 bool EpochState::has_unacked_app() const {
     return std::any_of(unacked.begin(), unacked.end(),

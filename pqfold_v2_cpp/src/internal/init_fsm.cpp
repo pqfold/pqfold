@@ -333,8 +333,10 @@ std::optional<Cell576> InitFSM::poll(std::uint64_t now, NextNonceFn nonce, void*
     if (!s_->outbound) return {};
     if (now < s_->out_start || now < s_->last_retry) throw std::invalid_argument("invalid INIT time");
     if (now - s_->out_start >= 10000) throw FecTimeout("INIT delivery deadline exceeded");
-    if (!s_->outbound->pending() && now - s_->last_retry >= 150) {
-        s_->outbound->request(1, now, now);
+    const bool awaiting_cookie = s_->out_kind == 2 && !s_->cookie_received;
+    const auto retry_ms = awaiting_cookie ? 150u : 40u;
+    if (!s_->outbound->pending() && now - s_->last_retry >= retry_ms) {
+        s_->outbound->request(awaiting_cookie ? 1 : 3, now, now);
         s_->last_retry = now;
     }
     if (s_->out_kind == 4 && (!nonce || !s_->result || s_->hs_erased))

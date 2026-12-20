@@ -532,7 +532,7 @@ void drain_delivery_timeout_at_deadline() {
     f.a->send(text("old"), f.now);
     f.b->trigger_fold(f.now);
     const auto limit = f.now + 9000;
-    bool dropped_ack = false;
+    bool dropped_ack = false, dropped_first_app = false;
     while (f.now < limit && (f.a->info().generation < 2 || f.b->info().generation < 2)) {
         for (unsigned side = 0; side < 2; ++side) {
             auto& from = side == 0 ? f.a : f.b;
@@ -541,6 +541,12 @@ void drain_delivery_timeout_at_deadline() {
                 const auto inner = from->inspect_outgoing_for_test(*cell);
                 const auto generation = (std::uint32_t((*cell)[2]) << 24) |
                     (std::uint32_t((*cell)[3]) << 16) | (std::uint32_t((*cell)[4]) << 8) | (*cell)[5];
+                // Allow the peer's fold shards through before suppressing every ACK-bearing cell.
+                if (side == 0 && generation == 1 && inner.kind == 1 &&
+                    inner.c0_seq == app_seq && !dropped_first_app) {
+                    dropped_first_app = true;
+                    continue;
+                }
                 if (side == 1 && generation == 1 && (inner.kind == 1 || inner.kind == 2) &&
                     inner.peer_rx_ack >= app_seq) {
                     dropped_ack = true;
@@ -551,7 +557,7 @@ void drain_delivery_timeout_at_deadline() {
         }
         ++f.now;
     }
-    check(dropped_ack && f.a->info().generation == 2 && f.a->has_drain_for_test(1),
+    check(dropped_first_app && dropped_ack && f.a->info().generation == 2 && f.a->has_drain_for_test(1),
           "unacknowledged drain not established");
     const auto expiry = f.a->drain_expiry_for_test(1);
     check(expiry.has_value() && f.now < *expiry, "drain deadline unavailable");
@@ -634,7 +640,7 @@ void oldest_pending_app_precedes_newer_c0() {
     f.fold();
     for (unsigned i = 0; i < 100; ++i) f.pump();
     const std::uint64_t app_seq = f.a->info().c0_tx_seq + 1;
-    bool drop_ack = true, dropped_ack = false, delivered_old = false;
+    bool drop_ack = true, dropped_ack = false, delivered_old = false, dropped_first_app = false;
     auto pump = [&] {
         for (unsigned side = 0; side < 2; ++side) {
             auto& from = side == 0 ? f.a : f.b;
@@ -649,6 +655,12 @@ void oldest_pending_app_precedes_newer_c0() {
                 if (side == 1 && drop_ack && generation == 1 &&
                     (inner.kind == 1 || inner.kind == 2) && inner.peer_rx_ack >= app_seq) {
                     dropped_ack = true;
+                    continue;
+                }
+                // Allow the peer's fold shards through before suppressing every ACK-bearing cell.
+                if (side == 0 && generation == 1 && inner.kind == 1 &&
+                    inner.c0_seq == app_seq && !dropped_first_app) {
+                    dropped_first_app = true;
                     continue;
                 }
                 // Future-generation FEC cannot advance a peer that has not committed yet.
@@ -680,7 +692,8 @@ void oldest_pending_app_precedes_newer_c0() {
     f.b->trigger_fold(f.now);
     until([&] { return f.a->info().generation == 2 && f.b->info().generation == 2; },
           "first fold with lost ACK incomplete");
-    check(delivered_old && dropped_ack && f.a->has_drain_for_test(1) && f.b->has_drain_for_test(1),
+    check(dropped_first_app && delivered_old && dropped_ack &&
+          f.a->has_drain_for_test(1) && f.b->has_drain_for_test(1),
           "old application or dropped ACK not established");
     f.a->send(text("middle"), f.now);
     f.b->trigger_fold(f.now);
@@ -851,6 +864,38 @@ void alternative_commit() {
     }
     check(split && f.a->info().generation == 1 && f.b->info().generation == 1 &&
           f.a->current_rk() == f.b->current_rk(), "candidate C0 commit failed");
+}
+void alternative_commit_requires_first_frame() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 30; ++i) f.pump();
+    f.a->trigger_fold(f.now); f.b->trigger_fold(f.now);
+    std::optional<Cell576> first, second;
+    for (unsigned i = 0; i < 9000 && !second; ++i, ++f.now) {
+        if (auto cell = f.a->tx_cell(f.now)) f.b->rx_cell(*cell, text("A"), f.now);
+        if (auto cell = f.b->tx_cell(f.now)) {
+            const auto inner = f.b->inspect_outgoing_for_test(*cell);
+            if ((*cell)[5] == 1 && inner.kind == 1) {
+                if (inner.c0_seq == 1 && !first) {
+                    first = *cell;
+                    f.b->send(text("future"), f.now);
+                } else if (inner.c0_seq == 2) second = *cell;
+            } else if (inner.kind != 1) {
+                f.a->rx_cell(*cell, text("B"), f.now);
+            }
+        }
+    }
+    check(first && second && f.a->has_candidate_for_test() && f.a->info().generation == 0,
+          "next-generation reorder setup failed");
+    check(f.a->rx_cell(*second, text("B"), f.now) == RxStatus::rejected &&
+          f.a->info().generation == 0, "out-of-order next-generation cell committed");
+    check(f.a->rx_cell(*first, text("B"), f.now) == RxStatus::new_accept &&
+          f.a->info().generation == 1, "first next-generation cell failed to commit");
+    check(f.a->rx_cell(*second, text("B"), f.now) == RxStatus::new_accept,
+          "next-generation cell did not recover after commit");
+    std::array<std::uint8_t, 16> output{};
+    check(f.a->recv(output) == 6 && std::equal(output.begin(), output.begin() + 6, text("future").begin()),
+          "reordered next-generation data not delivered");
 }
 void delayed_offer_drain() {
     Fixture f(SessionMode::strict_wait_ack);
@@ -1863,6 +1908,92 @@ void retransmit_rotation() {
               "overdue retransmits did not rotate");
     }
 }
+void selective_retransmit(unsigned lost, bool lose_ack) {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    std::array<std::uint8_t, 7 * 452> payload{};
+    for (std::size_t i = 0; i < payload.size(); ++i) payload[i] = static_cast<std::uint8_t>(i);
+    f.a->send(payload, f.now);
+    std::array<Cell576, 7> cells{};
+    std::array<std::uint64_t, 7> seqs{};
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        const auto cell = f.a->tx_cell(f.now++);
+        check(cell.has_value(), "selective setup cell missing");
+        const auto inner = f.a->inspect_outgoing_for_test(*cell);
+        check(inner.kind == 1 && !inner.app().empty(), "selective setup not application data");
+        cells[i] = *cell;
+        seqs[i] = inner.c0_seq;
+    }
+    bool dropped_ack = false, saw_sack = false;
+    for (std::size_t i = lost; i < cells.size(); ++i) {
+        check(f.b->rx_cell(cells[i], text("A"), f.now) == RxStatus::new_accept,
+              "out-of-order C0 was not buffered");
+        if (const auto ack = f.b->tx_cell(f.now)) {
+            const auto inner = f.b->inspect_outgoing_for_test(*ack);
+            saw_sack |= inner.kind == 1 && inner.sack_mask() != 0;
+            if (lose_ack && !dropped_ack) dropped_ack = true;
+            else check(f.a->rx_cell(*ack, text("B"), f.now) == RxStatus::new_accept,
+                       "gap ACK rejected");
+        }
+        ++f.now;
+    }
+    f.now += 15;
+    const auto delayed_ack = f.b->tx_cell(f.now++);
+    check(delayed_ack.has_value(), "coalesced gap ACK missing");
+    const auto delayed_inner = f.b->inspect_outgoing_for_test(*delayed_ack);
+    saw_sack |= delayed_inner.kind == 1 && delayed_inner.sack_mask() != 0;
+    check(f.a->rx_cell(*delayed_ack, text("B"), f.now) == RxStatus::new_accept,
+          "coalesced gap ACK rejected");
+    check(saw_sack && (!lose_ack || dropped_ack), "SACK or dropped ACK missing");
+    std::array<bool, 3> recovered{};
+    std::vector<std::uint8_t> delivered;
+    std::array<std::uint8_t, 4096> buffer{};
+    const auto deadline = f.now + kInitialRtoMs;
+    while (f.now < deadline && delivered.size() < payload.size()) {
+        if (auto cell = f.a->tx_cell(f.now)) {
+            const auto inner = f.a->inspect_outgoing_for_test(*cell);
+            if (inner.kind == 1 && !inner.app().empty()) {
+                const auto it = std::find(seqs.begin(), seqs.end(), inner.c0_seq);
+                check(it != seqs.end(), "unexpected application retransmit");
+                const auto index = static_cast<std::size_t>(it - seqs.begin());
+                check(index < lost, "SACK-confirmed cell retransmitted");
+                recovered[index] = true;
+            }
+            check(f.b->rx_cell(*cell, text("A"), f.now) != RxStatus::fork_locked,
+                  "selective recovery forked");
+        }
+        if (auto cell = f.b->tx_cell(f.now)) f.a->rx_cell(*cell, text("B"), f.now);
+        const auto n = f.b->recv(buffer);
+        delivered.insert(delivered.end(), buffer.begin(), buffer.begin() + n);
+        ++f.now;
+    }
+    check(std::equal(delivered.begin(), delivered.end(), payload.begin(), payload.end()),
+          "selective recovery did not deliver the stream before RTO");
+    for (unsigned i = 0; i < lost; ++i) check(recovered[i], "missing cell was not retransmitted");
+}
+void impossible_sack_rejected() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    f.b->send(text("probe"), f.now);
+    const auto cell = f.b->tx_cell(f.now++);
+    check(cell.has_value(), "invalid SACK setup missing");
+    const auto inner = f.b->inspect_outgoing_for_test(*cell);
+    const auto before = f.a->info();
+    for (const auto mask : {std::uint64_t{1}, std::uint64_t{1} << 63}) {
+        const auto invalid = pack_c0(inner.c0_seq, inner.parent(), inner.peer_rx_ack,
+                                     inner.contrib_ack_digest(), inner.ir_nack_msg_id(),
+                                     inner.ir_nack_missing(), inner.deep_ack_id, inner.app(), mask);
+        const auto forged = f.b->seal_outgoing_for_test(*cell, invalid);
+        check(f.a->rx_cell(forged, text("B"), f.now) == RxStatus::rejected &&
+              f.a->info().c0_rx_contiguous == before.c0_rx_contiguous &&
+              f.a->info().tx_window_free == before.tx_window_free,
+              "impossible SACK changed session state");
+    }
+    check(f.a->rx_cell(*cell, text("B"), f.now) == RxStatus::new_accept,
+          "invalid SACK poisoned subsequent valid cell");
+}
 void periodic_loss_phase_matrix() {
     for (const unsigned period : {3u, 4u, 5u, 7u}) {
         for (unsigned phase = 0; phase < period; ++phase) {
@@ -1940,6 +2071,7 @@ int main() {
         scheduler();
         chaff();
         alternative_commit();
+        alternative_commit_requires_first_frame();
         delayed_offer_drain();
         drain_requeues_deep_ack();
         lost_unstarted_deep_offer_recovers_on_next_cycle();
@@ -1957,6 +2089,11 @@ int main() {
         duplicate_ack_storm_recovers();
         consecutive_ack_losses_bidirectional();
         retransmit_rotation();
+        selective_retransmit(1, false);
+        selective_retransmit(2, false);
+        selective_retransmit(3, false);
+        selective_retransmit(1, true);
+        impossible_sack_rejected();
         periodic_loss_phase_matrix();
     }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

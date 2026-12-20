@@ -4,6 +4,7 @@
 import tempfile
 import time
 import unittest
+import json
 import os
 import sys
 from pathlib import Path
@@ -125,6 +126,36 @@ class BenchStatisticsTests(unittest.TestCase):
         self.assertEqual([call.args for call in instance.run_trial.call_args_list], expected)
         instance.worker.assert_not_called()
         instance.exec.assert_not_called()
+
+    def test_dirty_core_is_rejected_by_default(self):
+        with patch("sys.argv", ["bench.py"]), patch.object(
+                bench.subprocess, "check_output", side_effect=["commit\n", "src/internal/x.cpp\n"]):
+            with self.assertRaisesRegex(RuntimeError, "audited core differs"):
+                bench.main()
+
+    def test_dirty_core_hash_change_fails_run(self):
+        instance = MagicMock()
+        instance.records = [{"profile": "15%", "system": "pqfold_f0",
+                             "completion": True, "status": "PASS", "duration_ms": 1}]
+        instance.resilience = []
+        instance.qdiscs = {}
+        instance.server = {}
+        instance.kernel = "test"
+        instance.filesystems = {}
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "ab.jsonl"
+            args = ["bench.py", "--allow-dirty-core", "--runs", "1", "--profiles", "15%",
+                    "--systems", "pqfold_f0", "--output", str(output)]
+            with patch("sys.argv", args), patch.object(
+                    bench.subprocess, "check_output", side_effect=["commit\n", "src/internal/x.cpp\n"]), \
+                    patch.object(bench, "core_source_hashes", side_effect=[{"x": "old"}, {"x": "new"}]), \
+                    patch.object(bench, "Bench", return_value=instance), patch.object(bench, "print_table"):
+                with self.assertRaisesRegex(RuntimeError, "changed during benchmark"):
+                    bench.main()
+            summary = json.loads(output.with_suffix(".summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["audited_core"]["sha256_lf"], {"x": "old"})
+            self.assertNotEqual(summary["status"], "completed")
+        instance.cleanup.assert_called_once()
 
 
 if __name__ == "__main__":

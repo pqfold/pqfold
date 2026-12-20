@@ -23,7 +23,11 @@ class EpochState:
         self.nonce = self.tx_seq = self.highest_sent = 0
         self.unacked = OrderedDict()
         self.sent_samples = {}
-        self.rto_ms = 150
+        self.sacked = set()
+        self.fast_pending = {}
+        self.sent_sack = {}
+        self.last_gap_ack_ms = self.gap_ack_due_ms = None
+        self.rto_ms = 100
         self.srtt_ms = self.rttvar_ms = None
         self.app = deque()
         self.urgent = False
@@ -63,8 +67,9 @@ class EpochState:
         if not checked:
             self.check_monotonic(callback, seq)
         deep_id = deep.pending_ack
+        sack_mask = self.rx.sack_mask() if len(data) <= 444 else 0
         payload = framing.pack_c0(seq, self.tx_parent, self.rx.contiguous, self.peer_digest,
-                                  self.nack[0], self.nack[1], deep_id, data)
+                                  self.nack[0], self.nack[1], deep_id, data, sack_mask)
         if self.nonce >= 2**64 - 1:
             raise OverflowError("cell nonce exhausted")
         nonce = self.nonce + 1
@@ -78,6 +83,9 @@ class EpochState:
                            self.peer_digest != self.sent_digest)
         self.sent_digest = self.peer_digest
         self.unacked[seq] = [cell, None, elicits_ack]
+        self.sent_sack[seq] = sack_mask
+        if sack_mask or not self.rx.sack_mask():
+            self.gap_ack_due_ms = None
         self.nack = (0, 0)
         if deep_id != NO_DEEP_BINDING:
             deep.ack_sent(deep_id)
@@ -85,12 +93,15 @@ class EpochState:
 
     def mark_sent(self, seq, now_ms):
         entry = self.unacked[seq]
+        self.fast_pending.pop(seq, None)
         if entry[1] is None:
             self.sent_samples[seq] = (now_ms, 0)
         else:
             first, retries = self.sent_samples[seq]
             self.sent_samples[seq] = (first, retries + 1)
         entry[1] = now_ms
+        if self.sent_sack[seq]:
+            self.last_gap_ack_ms = now_ms
         self.highest_sent = max(self.highest_sent, seq)
 
     def acknowledge(self, ack, now_ms):
@@ -106,18 +117,44 @@ class EpochState:
                 else:
                     self.rttvar_ms = 0.75 * self.rttvar_ms + 0.25 * abs(self.srtt_ms - rtt)
                     self.srtt_ms = 0.875 * self.srtt_ms + 0.125 * rtt
-                self.rto_ms = int(max(80, min(2000, self.srtt_ms + max(25.0, 4.0 * self.rttvar_ms))))
+                self.rto_ms = int(max(60, min(2000, self.srtt_ms + max(25.0, 4.0 * self.rttvar_ms))))
         for seq in acknowledged:
             if seq <= ack:
                 eliciting = eliciting or self.unacked[seq][2]
                 del self.unacked[seq]
                 self.sent_samples.pop(seq, None)
+                self.sent_sack.pop(seq, None)
+                self.sacked.discard(seq)
+                self.fast_pending.pop(seq, None)
         while self.app and self.app[0] not in self.unacked:
             self.app.popleft()
         return eliciting
 
     def ack_is_possible(self, ack):
         return all(seq > ack or entry[1] is not None for seq, entry in self.unacked.items())
+
+    def sack_is_possible(self, ack, mask):
+        if mask & 1:
+            return False
+        for i in range(64):
+            if mask & (1 << i):
+                seq = ack + i + 1
+                if seq > self.highest_sent or (seq in self.unacked and self.unacked[seq][1] is None):
+                    return False
+        return True
+
+    def apply_sack(self, ack, mask):
+        higher = 0
+        for i in reversed(range(64)):
+            seq = ack + i + 1
+            if mask & (1 << i):
+                higher += 1
+                if seq in self.unacked:
+                    self.sacked.add(seq)
+                    self.fast_pending.pop(seq, None)
+            elif (higher and seq in self.unacked and self.unacked[seq][1] is not None and
+                  seq not in self.sacked):
+                self.fast_pending[seq] = max(self.fast_pending.get(seq, 0), higher)
 
     def queue_fec(self, msg_id, stream, payload, now_ms):
         k = {0x11: 7, 0x12: 15, 0x13: 29}[stream]

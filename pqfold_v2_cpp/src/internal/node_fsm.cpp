@@ -102,6 +102,7 @@ std::unique_ptr<NodeFsm> NodeFsm::clone_for_test() const {
     result->x_sk_ = x_sk_; result->m_sk_ = m_sk_; result->peer_x_ = peer_x_; result->peer_m_ = peer_m_;
     result->ready_time_ = ready_time_; result->own_deep_ = own_deep_;
     result->next_msg_id_ = next_msg_id_; result->app_sent_ = app_sent_;
+    result->app_burst_ = app_burst_;
     result->last_tx_ms_ = last_tx_ms_;
     result->last_now_ms_ = last_now_ms_;
     result->init_timed_out_ = init_timed_out_;
@@ -464,6 +465,7 @@ RxStatus NodeFsm::receive_active(EpochState& e, std::span<const std::uint8_t, 57
     pqfold_v2::detail::WipeGuard guard(inner.raw);
     const auto ack = inner.kind == 1 || inner.kind == 2 ? inner.peer_rx_ack : 0;
     if (ack > e.highest_sent || !e.ack_is_possible(ack) ||
+        (inner.kind == 1 && !e.sack_is_possible(ack, inner.sack_mask())) ||
         (inner.kind == 1 && !deep_->knows_ack(inner.deep_ack_id))) {
         auto probe = e.rx->clone_for_test();
         SliceWipe wipe{rx_scratch_->data(), rx_scratch_->size()};
@@ -489,8 +491,10 @@ RxStatus NodeFsm::receive_active(EpochState& e, std::span<const std::uint8_t, 57
                 !e.nack_missing && deep_->pending_ack() == NO_DEEP_BINDING) {
                 for (auto it = e.unacked.rbegin(); it != e.unacked.rend(); ++it) {
                     if (it->second.pure_ack && it->second.last_sent &&
+                        !it->second.selectively_acked &&
                         it->second.peer_rx_ack == e.rx->contiguous() &&
-                        it->second.contrib_digest == e.peer_digest) {
+                        it->second.contrib_digest == e.peer_digest &&
+                        it->second.sack_mask == e.rx->sack_mask()) {
                         e.dup_ack_retry_seq = it->first;
                         reused = true;
                         break;
@@ -502,6 +506,8 @@ RxStatus NodeFsm::receive_active(EpochState& e, std::span<const std::uint8_t, 57
     }
     if (result.status != ChainStatus::new_accept) return chain_status(result.status);
     if (result.inner.kind == 1) {
+        e.apply_sack(result.inner.peer_rx_ack, result.inner.sack_mask());
+        if (result.inner.sack_mask()) acknowledge(e, result.inner.peer_rx_ack, now);
         e.controls.emplace(result.inner.c0_seq, result.inner);
         const auto contiguous = e.rx->contiguous();
         for (auto seq = previous; seq < contiguous;) {
@@ -518,6 +524,14 @@ RxStatus NodeFsm::receive_active(EpochState& e, std::span<const std::uint8_t, 57
         if (result.delivered) {
             schedule_ack(e, now);
         }
+        if (e.rx->sack_mask()) {
+            if (!e.last_gap_ack_ms || now - *e.last_gap_ack_ms >= 15) e.urgent = true;
+            else {
+                const auto due = *e.last_gap_ack_ms > std::numeric_limits<std::uint64_t>::max() - 15 ?
+                    std::numeric_limits<std::uint64_t>::max() : *e.last_gap_ack_ms + 15;
+                if (!e.ack_due_ms || due < *e.ack_due_ms) e.ack_due_ms = due;
+            }
+        } else e.last_gap_ack_ms.reset();
         if (e.generation == 0 && state_ == NodeState::init && config_.role == Role::initiator) {
             state_ = NodeState::active; e.urgent = true;
             if (config_.fold_interval_c0 && app_sent_ >= config_.fold_interval_c0) trigger_fold(now);
@@ -629,6 +643,8 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
             wipe.len = trial.delivered;
             pqfold_v2::detail::WipeGuard trial_guard(trial.inner.raw);
             if (trial.status != ChainStatus::new_accept || trial.inner.kind != 1 ||
+                probe->rx->contiguous() != 1 ||
+                !probe->sack_is_possible(trial.inner.peer_rx_ack, trial.inner.sack_mask()) ||
                 !deep_->knows_ack(trial.inner.deep_ack_id)) return RxStatus::rejected;
             epoch_->fold_acked = true;
             if (epoch_->fold && epoch_->fold->has_local() &&
@@ -796,8 +812,10 @@ std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
             const auto it = e.unacked.find(*e.dup_ack_retry_seq);
             e.dup_ack_retry_seq.reset();
             if (it != e.unacked.end() && it->second.last_sent && it->second.pure_ack &&
+                !it->second.selectively_acked &&
                 it->second.peer_rx_ack == e.rx->contiguous() &&
-                it->second.contrib_digest == e.peer_digest && !e.nack_missing &&
+                it->second.contrib_digest == e.peer_digest && it->second.sack_mask == e.rx->sack_mask() &&
+                !e.nack_missing &&
                 deep_->pending_ack() == NO_DEEP_BINDING) {
                 e.mark_sent(it->first, now);
                 e.last_dup_ack_ms = now;
@@ -805,13 +823,26 @@ std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
                 return it->second.cell;
             }
         }
+        const auto cooldown = static_cast<std::uint64_t>(
+            std::max(15.0, e.has_rtt ? e.srtt_ms : 15.0));
+        for (auto& [seq, item] : e.unacked) {
+            if (!item.fast_nack_higher || item.selectively_acked || !item.last_sent ||
+                now < *item.last_sent) continue;
+            const auto elapsed = now - *item.last_sent;
+            if ((item.retransmits && elapsed < cooldown) ||
+                (item.fast_nack_higher < 2 && elapsed < cooldown)) continue;
+            item.fast_nack_higher = 0;
+            e.mark_sent(seq, now);
+            e.rtx_cursor_seq = seq;
+            return item.cell;
+        }
         auto it = e.unacked.upper_bound(e.rtx_cursor_seq);
         for (std::size_t checked = 0; checked < e.unacked.size(); ++checked) {
             if (it == e.unacked.end()) it = e.unacked.begin();
             const auto seq = it->first;
             auto& item = it->second;
             ++it;
-            if (item.last_sent && now >= *item.last_sent &&
+            if (!item.selectively_acked && item.last_sent && now >= *item.last_sent &&
                 now - *item.last_sent >= e.retransmit_delay(seq, item.retransmits)) {
                 e.mark_sent(seq, now);
                 e.rtx_cursor_seq = seq;
@@ -842,6 +873,22 @@ std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
     if (epoch_) if (auto cell = epoch_->poll_fec(now, fast,
                                                  std::max(kFecMinRetryMs, epoch_->rto_ms)))
         return emit(std::move(*cell));
+    constexpr std::array<std::uint8_t, 2> deep{0x12, 0x13};
+    auto poll_deep = [&]() -> std::optional<Cell576> {
+        for (auto& [g, value] : drains_) {
+            (void)g;
+            if (auto cell = value->poll_fec(now, deep, std::max(kFecMinRetryMs, value->rto_ms)))
+                return cell;
+        }
+        if (epoch_) return epoch_->poll_fec(now, deep, std::max(kFecMinRetryMs, epoch_->rto_ms));
+        return {};
+    };
+    if (app_burst_ >= 8) {
+        if (auto cell = poll_deep()) {
+            app_burst_ = 0;
+            return emit(std::move(*cell));
+        }
+    }
     for (auto& [g, value] : drains_) {
         if (blocking_gen && g > *blocking_gen) continue;
         while (!value->app.empty()) {
@@ -849,6 +896,7 @@ std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
             const auto it = value->unacked.find(seq);
             if (it != value->unacked.end()) {
                 value->mark_sent(seq, now);
+                app_burst_ = std::min(app_burst_ + 1, 8u);
                 return emit(it->second.cell);
             }
         }
@@ -859,20 +907,15 @@ std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
             const auto it = epoch_->unacked.find(seq);
             if (it != epoch_->unacked.end()) {
                 epoch_->mark_sent(seq, now);
+                app_burst_ = std::min(app_burst_ + 1, 8u);
                 return emit(it->second.cell);
             }
         }
     }
-    constexpr std::array<std::uint8_t, 2> deep{0x12, 0x13};
-    for (auto& [g, value] : drains_) {
-        (void)g;
-        if (auto cell = value->poll_fec(now, deep,
-                                        std::max(kFecMinRetryMs, value->rto_ms)))
-            return emit(std::move(*cell));
-    }
-    if (epoch_) if (auto cell = epoch_->poll_fec(now, deep,
-                                                 std::max(kFecMinRetryMs, epoch_->rto_ms)))
+    if (auto cell = poll_deep()) {
+        app_burst_ = 0;
         return emit(std::move(*cell));
+    }
     if (state_ == NodeState::active && config_.chaff_enable) {
         const auto inner = pack_chaff();
         return emit(seal_cell(epoch_->tx_key, 0x22, epoch_->direction, epoch_->generation, epoch_->next_nonce(),

@@ -31,6 +31,10 @@ class FrameChain:
         self.locked = True
         return FORK_LOCKED, [], inner
 
+    def sack_mask(self):
+        return sum(1 << i for i in range(64)
+                   if self.contiguous + i + 1 in self.c0)
+
     def receive(self, key, context, cell, highest_sent):
         if self.locked:
             return FORK_LOCKED, [], None
@@ -67,7 +71,7 @@ class FrameChain:
             return (DUPLICATE, [], inner) if self.c0[seq]["cell"] == cell else self._fork(inner)
         if seq + 255 < self.max_seq or seq <= self.contiguous:
             return TOO_OLD, [], inner
-        if seq > self.contiguous + 256:
+        if seq > self.contiguous + 64:
             raise ValueError("C0 sequence outside receive window")
         parent = inner["parent"]
         if (seq == self.contiguous + 1 and parent != self.contiguous_link or

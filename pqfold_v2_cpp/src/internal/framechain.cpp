@@ -54,6 +54,14 @@ FrameChain::C0Entry* FrameChain::find(std::uint64_t seq) {
     auto& e = c0_[seq % c0_.size()];
     return e.seq == seq ? &e : nullptr;
 }
+std::uint64_t FrameChain::sack_mask() const {
+    std::uint64_t mask = 0;
+    for (unsigned i = 0; i < kC0WindowMax && i < std::numeric_limits<std::uint64_t>::max() - contiguous_; ++i) {
+        const auto seq = contiguous_ + i + 1;
+        if (c0_[seq % c0_.size()].seq == seq) mask |= std::uint64_t{1} << i;
+    }
+    return mask;
+}
 ChainResult FrameChain::fork(const InnerCell& inner) {
     locked_ = true;
     return {ChainStatus::fork_locked, inner, true, 0};
@@ -157,7 +165,7 @@ ChainResult FrameChain::receive(std::span<const std::uint8_t, 32> key, Bytes con
     }
     if ((seq < max_seq_ && max_seq_ - seq > 255) || seq <= contiguous_)
         return {ChainStatus::too_old, inner, true, 0};
-    if (seq - contiguous_ > 256) throw std::invalid_argument("C0 outside receive window");
+    if (seq - contiguous_ > kC0WindowMax) throw std::invalid_argument("C0 outside receive window");
     if (seq == contiguous_ + 1 && !std::equal(inner.parent().begin(), inner.parent().end(), contiguous_link_.begin()))
         return fork(inner);
     if (auto* previous = find(seq - 1))

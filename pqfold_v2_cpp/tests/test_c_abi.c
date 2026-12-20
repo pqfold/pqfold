@@ -590,7 +590,7 @@ static int drain_timeout_latch(void) {
     static const uint8_t payload[] = "unacknowledged";
     uint8_t a_ed[PQFOLD_ED25519_PK_LEN], b_ed[PQFOLD_ED25519_PK_LEN];
     uint8_t a_m[PQFOLD_MLDSA_PK_LEN], b_m[PQFOLD_MLDSA_PK_LEN];
-    uint8_t cell[PQFOLD_CELL_SIZE], out[32];
+    uint8_t cell[PQFOLD_CELL_SIZE], lost[PQFOLD_CELL_SIZE], out[32];
     pqfold_ctx *a = NULL, *b = NULL;
     pqfold_config ac = {0}, bc = {0};
     pqfold_info ai, bi;
@@ -614,16 +614,28 @@ static int drain_timeout_latch(void) {
     CHECK(ai.state == PQFOLD_STATE_ACTIVE && bi.state == PQFOLD_STATE_ACTIVE);
     for (i = 0; i < 100; ++i) CHECK(step(a, b, now++) == 0);
     CHECK(pqfold_tx_cell(a, cell, now) == PQFOLD_STATUS_NO_DATA);
+    CHECK(pqfold_get_info(a, &ai) == PQFOLD_OK);
     CHECK(pqfold_send(a, payload, sizeof(payload) - 1, now) == PQFOLD_OK);
     for (i = 0; i < 7; ++i) {
         CHECK(pqfold_tx_cell(a, cell, now) == PQFOLD_OK);
         CHECK(pqfold_rx_cell(b, cell, addr_a, sizeof(addr_a) - 1, now) == PQFOLD_OK);
         ++now;
     }
+    CHECK(pqfold_get_info(b, &bi) == PQFOLD_OK && bi.c0_rx_contiguous == ai.c0_tx_seq);
     CHECK(pqfold_tx_cell(a, cell, now++) == PQFOLD_OK);
+    CHECK(pqfold_tx_cell(a, cell, now++) == PQFOLD_OK);
+    memcpy(lost, cell, sizeof(lost));
     stop = now + 9000;
     do {
-        CHECK(step(a, b, now++) == 0);
+        const pqfold_status_t status = pqfold_tx_cell(a, cell, now);
+        CHECK(status == PQFOLD_OK || status == PQFOLD_STATUS_NO_DATA);
+        if (status == PQFOLD_OK && memcmp(cell, lost, sizeof(lost)) != 0) {
+            const pqfold_status_t received = pqfold_rx_cell(b, cell, addr_a, sizeof(addr_a) - 1, now);
+            CHECK(received == PQFOLD_OK || received == PQFOLD_STATUS_DUPLICATE ||
+                  received == PQFOLD_STATUS_REPLAY || received == PQFOLD_STATUS_TOO_OLD ||
+                  received == PQFOLD_STATUS_BUFFERED);
+        }
+        CHECK(transfer(b, a, addr_b, sizeof(addr_b) - 1, now++) == 0);
         CHECK(pqfold_get_info(a, &ai) == PQFOLD_OK);
     } while (now < stop && ai.generation == 0);
     CHECK(ai.generation == 1);

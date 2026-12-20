@@ -63,6 +63,7 @@ class PQFoldNode:
         self.epoch = None
         self.drains = {}
         self._app_unacked = {}
+        self._app_burst = 0
         self._peer_seen_next_gen = set()
         self.h0 = self.hinit = None
         self.x_sk = self.m_sk = self.peer_x = self.peer_m = None
@@ -335,10 +336,11 @@ class PQFoldNode:
         decoded = framing.open_cell(epoch.rx_key, cell, self.h0, identity.peer_id, identity.node_id)
         ack = (decoded["peer_rx_ack"] if decoded["kind"] == 1 else
                int.from_bytes(decoded["piggyback_ack"][:8], "big") if decoded["kind"] == 2 else 0)
-        if (not epoch.ack_is_possible(ack) or
+        if (ack > epoch.highest_sent or not epoch.ack_is_possible(ack) or
+                (decoded["kind"] == 1 and not epoch.sack_is_possible(ack, decoded["sack_mask"])) or
                 (decoded["kind"] == 1 and not self.deep.knows_ack(decoded["deep_ack_id"]))):
             probe = deepcopy(epoch.rx)
-            status, _, _ = probe.receive(epoch.rx_key, self.h0, cell, epoch.highest_sent)
+            status, _, _ = probe.receive(epoch.rx_key, self.h0, cell, 2**64 - 1)
             if status == FORK_LOCKED:
                 return self._lock()
             raise ValueError("invalid acknowledgement")
@@ -353,6 +355,12 @@ class PQFoldNode:
         if status != NEW_ACCEPT:
             return status
         if inner["kind"] == 1:
+            epoch.apply_sack(inner["peer_rx_ack"], inner["sack_mask"])
+            if inner["sack_mask"]:
+                if epoch.acknowledge(inner["peer_rx_ack"], now_ms):
+                    epoch.urgent = True
+                if epoch.generation in self._app_unacked:
+                    self._app_unacked[epoch.generation].intersection_update(epoch.unacked)
             epoch.controls[inner["c0_seq"]] = inner
             for seq in range(previous + 1, epoch.rx.contiguous + 1):
                 control = epoch.controls.pop(seq)
@@ -361,6 +369,14 @@ class PQFoldNode:
                 self.delivered.extend(data)
                 if data:
                     epoch.urgent = True
+            if epoch.rx.sack_mask():
+                if epoch.last_gap_ack_ms is None or now_ms - epoch.last_gap_ack_ms >= 15:
+                    epoch.urgent = True
+                else:
+                    due = epoch.last_gap_ack_ms + 15
+                    epoch.gap_ack_due_ms = min(epoch.gap_ack_due_ms or due, due)
+            else:
+                epoch.last_gap_ack_ms = epoch.gap_ack_due_ms = None
             if epoch.generation == 0 and self.state == "INIT" and self.direction == 1:
                 self.state = "ACTIVE"
                 epoch.urgent = True
@@ -461,7 +477,8 @@ class PQFoldNode:
                 probe = EpochState(generation, rk, self.h0, self.config.identity,
                                    self.direction, self.config.ewma_alpha)
                 status, _, inner = probe.rx.receive(probe.rx_key, self.h0, cell, 0)
-                if (status != NEW_ACCEPT or inner["kind"] != 1 or
+                if (status != NEW_ACCEPT or inner["kind"] != 1 or probe.rx.contiguous != 1 or
+                        not probe.sack_is_possible(inner["peer_rx_ack"], inner["sack_mask"]) or
                         not self.deep.knows_ack(inner["deep_ack_id"])):
                     return "REJECTED"
                 self._commit(now_ms)
@@ -529,7 +546,7 @@ class PQFoldNode:
             self.path_responses.popleft()
             return cell, addr
         pending = self.pending_roam
-        rto = self.epoch.rto_ms if self.epoch is not None else 150
+        rto = self.epoch.rto_ms if self.epoch is not None else 100
         if (self.state == "ACTIVE" and pending is not None and pending["credit"] and
                 (pending["probe_pending"] or now_ms - pending["last_probe"] >= max(150, min(rto, 1000)))):
             payload = framing.pack_path(4, pending["token"])
@@ -567,13 +584,24 @@ class PQFoldNode:
                     break
             if blocking_gen is not None and epoch.generation > blocking_gen:
                 continue
-            if epoch.urgent and len(epoch.unacked) < 64:
+            if ((epoch.urgent or (epoch.gap_ack_due_ms is not None and
+                                  now_ms >= epoch.gap_ack_due_ms)) and len(epoch.unacked) < 64):
                 _, cell = epoch.make_c0(b"", self.deep, self.config.monotonic_cb)
                 epoch.urgent = False
                 epoch.mark_sent(epoch.tx_seq, now_ms)
                 return cell
+            cooldown = max(15, epoch.srtt_ms or 15)
+            for seq, higher in sorted(epoch.fast_pending.items()):
+                cell, last, _ = epoch.unacked[seq]
+                retries = epoch.sent_samples[seq][1]
+                if last is not None and now_ms >= last and (
+                        (retries == 0 and higher >= 2) or now_ms - last >= cooldown):
+                    epoch.mark_sent(seq, now_ms)
+                    return cell
             for seq, (cell, last, _) in epoch.unacked.items():
-                if last is not None and now_ms - last >= NACK_MS:
+                retries = epoch.sent_samples[seq][1] if last is not None else 0
+                delay = min(2000, epoch.rto_ms + retries * max(25, epoch.rto_ms // 4))
+                if seq not in epoch.sacked and last is not None and now_ms - last >= delay:
                     epoch.mark_sent(seq, now_ms)
                     return cell
         if self.init.outbound is not None or self.init.retry_cell is not None:
@@ -584,6 +612,12 @@ class PQFoldNode:
             cell = epoch.poll_fec(now_ms, (0x11,))
             if cell is not None:
                 return cell
+        if self._app_burst >= 8:
+            for epoch in epochs:
+                cell = epoch.poll_fec(now_ms, (0x12, 0x13))
+                if cell is not None:
+                    self._app_burst = 0
+                    return cell
         for epoch in epochs:
             if blocking_gen is not None and (epoch is self.epoch or
                                              epoch.generation > blocking_gen):
@@ -592,10 +626,12 @@ class PQFoldNode:
                 seq = epoch.app.popleft()
                 if seq in epoch.unacked:
                     epoch.mark_sent(seq, now_ms)
+                    self._app_burst = min(8, self._app_burst + 1)
                     return epoch.unacked[seq][0]
         for epoch in epochs:
             cell = epoch.poll_fec(now_ms, (0x12, 0x13))
             if cell is not None:
+                self._app_burst = 0
                 return cell
         if self.state == "ACTIVE" and self.config.chaff_enable:
             ident = self.config.identity

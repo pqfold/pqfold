@@ -45,6 +45,7 @@ RUN set -eu; \
     cd /tmp/iproute2; make -j2
 
 COPY pqfold_v2_cpp/CMakeLists.txt pqfold_v2_cpp/pqfold_v2.pc.in /workspace/pqfold_v2_cpp/
+COPY pqfold_v2_cpp/cmake/ /workspace/pqfold_v2_cpp/cmake/
 COPY pqfold_v2_cpp/include/ /workspace/pqfold_v2_cpp/include/
 COPY pqfold_v2_cpp/src/ /workspace/pqfold_v2_cpp/src/
 COPY pqfold_v2_cpp/third_party/ /workspace/pqfold_v2_cpp/third_party/

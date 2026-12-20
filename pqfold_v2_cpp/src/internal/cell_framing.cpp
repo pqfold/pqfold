@@ -69,9 +69,15 @@ std::size_t aad(std::span<std::uint8_t> out, Bytes head, Bytes context, Bytes se
 }
 Bytes InnerCell::app() const {
     if (kind != 1) return {};
-    const auto length = wire::get(Bytes(raw).subspan(90, 2));
-    if (length > 452) throw std::invalid_argument("invalid C0 app length");
-    return Bytes(raw).subspan(92, static_cast<std::size_t>(length));
+    const auto header = wire::get(Bytes(raw).subspan(90, 2));
+    const auto offset = (header & 0x8000) ? 100u : 92u;
+    const auto length = header & 0x7fff;
+    if (length > raw.size() - offset) throw std::invalid_argument("invalid C0 app length");
+    return Bytes(raw).subspan(offset, static_cast<std::size_t>(length));
+}
+std::uint64_t InnerCell::sack_mask() const {
+    if (kind != 1 || raw[0] != 1) throw std::invalid_argument("wrong inner-cell kind");
+    return (raw[90] & 0x80) ? wire::get(Bytes(raw).subspan(92, 8)) : 0;
 }
 namespace {
 void require_kind(const InnerCell& cell, std::uint8_t kind) {
@@ -129,9 +135,11 @@ FormatA unpack_format_a(std::span<const std::uint8_t, 576> cell) {
     return a;
 }
 Inner544 pack_c0(std::uint64_t seq, Bytes parent, std::uint64_t ack, Bytes digest,
-                 std::uint32_t nack_id, std::uint8_t missing, std::uint32_t deep_id, Bytes app) {
+                 std::uint32_t nack_id, std::uint8_t missing, std::uint32_t deep_id, Bytes app,
+                 std::uint64_t sack_mask) {
     wire::size(parent, 32); wire::size(digest, 32); nack_check(nack_id, missing);
-    if (!seq || !deep_id || app.size() > 452) throw std::invalid_argument("invalid C0");
+    if (!seq || !deep_id || app.size() > (sack_mask ? 444u : 452u))
+        throw std::invalid_argument("invalid C0");
     Inner544 p{}; p[0] = 1;
     wire::put(std::span(p).subspan(1, 8), seq);
     std::copy(parent.begin(), parent.end(), p.begin() + 9);
@@ -139,8 +147,9 @@ Inner544 pack_c0(std::uint64_t seq, Bytes parent, std::uint64_t ack, Bytes diges
     std::copy(digest.begin(), digest.end(), p.begin() + 49);
     wire::put(std::span(p).subspan(81, 4), nack_id); p[85] = missing;
     wire::put(std::span(p).subspan(86, 4), deep_id);
-    wire::put(std::span(p).subspan(90, 2), app.size());
-    std::copy(app.begin(), app.end(), p.begin() + 92);
+    wire::put(std::span(p).subspan(90, 2), app.size() | (sack_mask ? 0x8000u : 0u));
+    if (sack_mask) wire::put(std::span(p).subspan(92, 8), sack_mask);
+    std::copy(app.begin(), app.end(), p.begin() + (sack_mask ? 100 : 92));
     return p;
 }
 Inner544 pack_fec(std::uint8_t stream, std::uint32_t msg_id, std::uint8_t index, std::uint8_t k,
@@ -174,9 +183,13 @@ InnerCell unpack_inner(std::span<const std::uint8_t, 544> payload, std::uint8_t 
         out.c0_seq = wire::get(p.subspan(1, 8));
         out.peer_rx_ack = wire::get(p.subspan(41, 8));
         out.deep_ack_id = static_cast<std::uint32_t>(wire::get(p.subspan(86, 4)));
-        const auto n = wire::get(p.subspan(90, 2));
+        const auto flags_and_length = wire::get(p.subspan(90, 2));
+        const auto n = flags_and_length & 0x7fff;
+        const auto offset = (flags_and_length & 0x8000) ? 100u : 92u;
         nack_check(static_cast<std::uint32_t>(wire::get(p.subspan(81, 4))), p[85]);
-        if (!out.c0_seq || !out.deep_ack_id || n > 452 || !wire::zero(p.subspan(92 + n)))
+        if (!out.c0_seq || !out.deep_ack_id || n > p.size() - offset ||
+            (offset == 100 && !wire::get(p.subspan(92, 8))) ||
+            !wire::zero(p.subspan(offset + n)))
             throw std::invalid_argument("invalid C0 payload");
     } else if (p[0] == 2) {
         fec_check(p, phase, direction, generation);

@@ -1112,6 +1112,19 @@ def print_table(records):
         print("| " + profile + " | " + " | ".join(cell(item) for item in row) + " |", flush=True)
 
 
+def core_source_hashes(root):
+    names = subprocess.check_output(
+        ["git", "-C", str(root), "ls-files", "--", "pqfold_v2_cpp/src/internal",
+         "pqfold_v2_cpp/include/pqfold_v2.h"], text=True).splitlines()
+    names = [name for name in names if name.endswith((".cpp", ".hpp", ".h"))]
+    audited = [name for name in names if Path(name).parent.as_posix() == "pqfold_v2_cpp/src/internal"
+               or name == "pqfold_v2_cpp/include/pqfold_v2.h"]
+    if len(audited) != 41:
+        raise RuntimeError(f"expected 41 audited core files, found {len(audited)}")
+    return {name: hashlib.sha256((root / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+            for name in names}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--worker", choices=["prepare", "trial", "stop", "fsync", "confirm",
@@ -1125,6 +1138,8 @@ def main():
     parser.add_argument("--store-fs", choices=["tmpfs", "overlayfs"], default="tmpfs")
     parser.add_argument("--store-lease", type=int, default=64)
     parser.add_argument("--trace-store", action="store_true")
+    parser.add_argument("--allow-dirty-core", action="store_true",
+                        help="benchmark uncommitted core with recorded source hashes")
     args = parser.parse_args()
     if args.worker:
         try:
@@ -1149,8 +1164,9 @@ def main():
     dirty = subprocess.check_output(["git", "-C", str(root), "diff", "--name-only", "HEAD", "--",
                                      "pqfold_v2_cpp/src/internal", "pqfold_v2_cpp/include/pqfold_v2.h"],
                                     text=True).strip()
-    if dirty:
+    if dirty and not args.allow_dirty_core:
         raise RuntimeError("audited core differs from HEAD:\n" + dirty)
+    core_sources = core_source_hashes(root) if args.allow_dirty_core else None
     output = args.output or (Path(__file__).with_name("results") /
                              ("iter3-" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + ".jsonl"))
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -1181,6 +1197,9 @@ def main():
             "quantiles": "p50 median; p95 and p99 nearest-rank; successful trials only",
             "confidence": "one-sided 95% exact Clopper-Pearson upper bound on failure fraction",
         }
+        if core_sources is not None:
+            summary["audited_core"] = {"base_commit": commit, "dirty_files": dirty.splitlines(),
+                                       "sha256_lf": core_sources}
         try:
             bench.setup()
             for profile in (["0%"] if args.smoke else profiles):
@@ -1204,6 +1223,8 @@ def main():
                 totals = [sample["total_ms"] for sample in fsync["samples"]]
                 print(f"fsync {fsync['filesystem']}: {fsync['fsync_calls']} calls; "
                       f"median/p95 {median(totals):.3f}/{percentile(totals, .95):.3f} ms", flush=True)
+            if core_sources is not None and core_source_hashes(root) != core_sources:
+                raise RuntimeError("audited core changed during benchmark")
             summary["status"] = "completed"
         finally:
             try:

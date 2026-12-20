@@ -9,15 +9,15 @@ inline constexpr std::uint64_t kControlDeadlineMs = 10000;
 inline constexpr std::size_t kC0WindowMax = 64;
 inline constexpr std::uint64_t kAckDelayMs = 20;
 inline constexpr unsigned kAckBatchThreshold = 4;
-inline constexpr std::uint64_t kInitialRtoMs = 150;
-inline constexpr std::uint64_t kMinRtoMs = 80;
+inline constexpr std::uint64_t kInitialRtoMs = 100;
+inline constexpr std::uint64_t kMinRtoMs = 60;
 inline constexpr std::uint64_t kMaxRtoMs = 2000;
 inline constexpr std::uint64_t kFecMinRetryMs = 100;
 inline constexpr std::uint64_t kFecMinCoolingMs = 150;
-inline constexpr std::uint64_t kDupAckMinMs = 50;
+inline constexpr std::uint64_t kDupAckMinMs = 30;
 inline constexpr std::uint64_t kDupAckMaxMs = 250;
 inline constexpr unsigned kRtxJitterPercent = 20;
-inline constexpr std::uint64_t kRtxLinearStepMinMs = 40;
+inline constexpr std::uint64_t kRtxLinearStepMinMs = 25;
 inline constexpr std::uint64_t kRtxLinearStepDivisor = 4;
 
 inline void secure_zero(void* p, std::size_t n) noexcept {

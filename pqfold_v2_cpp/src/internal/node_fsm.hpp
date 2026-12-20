@@ -142,6 +142,7 @@ private:
     std::optional<std::uint64_t> ready_time_;
     std::optional<std::uint32_t> own_deep_;
     std::uint64_t next_msg_id_ = 3, app_sent_ = 0;
+    unsigned app_burst_ = 0;
     std::optional<std::uint64_t> last_tx_ms_;
     std::uint64_t last_now_ms_ = 0;
     bool init_timed_out_ = false;

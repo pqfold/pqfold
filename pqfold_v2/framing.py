@@ -57,16 +57,19 @@ def _nack(msg_id, missing):
 
 
 def pack_c0(c0_seq, parent, peer_rx_ack, contrib_ack_digest, ir_nack_msg_id,
-            ir_nack_missing, deep_ack_id, app_payload):
-    if c0_seq == 0 or len(app_payload) > 452:
+            ir_nack_missing, deep_ack_id, app_payload, sack_mask=0):
+    _uint(sack_mask, 8)
+    if c0_seq == 0 or len(app_payload) > (444 if sack_mask else 452):
         raise ValueError("invalid C0 sequence or app length")
     if deep_ack_id == 0:
         raise ValueError("reserved deep acknowledgement ID")
     _nack(ir_nack_msg_id, ir_nack_missing)
     return (b"\x01" + _uint(c0_seq, 8) + _size(parent, 32, "parent") + _uint(peer_rx_ack, 8) +
             _size(contrib_ack_digest, 32, "contribution digest") + _uint(ir_nack_msg_id, 4) +
-            _uint(ir_nack_missing, 1) + _uint(deep_ack_id, 4) + _uint(len(app_payload), 2) +
-            app_payload + bytes(452 - len(app_payload)))
+            _uint(ir_nack_missing, 1) + _uint(deep_ack_id, 4) +
+            _uint(len(app_payload) | (0x8000 if sack_mask else 0), 2) +
+            (_uint(sack_mask, 8) if sack_mask else b"") + app_payload +
+            bytes((444 if sack_mask else 452) - len(app_payload)))
 
 
 def pack_fec(stream_type, msg_id, shard_idx, k, orig_len, shard, peer_rx_ack=0,
@@ -117,15 +120,19 @@ def unpack_inner(payload, phase, direction, generation):
     kind = payload[0]
     if kind == 1 and phase == 0x22:
         seq = int.from_bytes(payload[1:9], "big")
-        n = int.from_bytes(payload[90:92], "big")
+        flags_and_length = int.from_bytes(payload[90:92], "big")
+        n = flags_and_length & 0x7fff
+        offset = 100 if flags_and_length & 0x8000 else 92
+        sack_mask = int.from_bytes(payload[92:100], "big") if offset == 100 else 0
         _nack(int.from_bytes(payload[81:85], "big"), payload[85])
-        if not seq or n > 452 or int.from_bytes(payload[86:90], "big") == 0 or any(payload[92 + n:]):
+        if (not seq or n > 544 - offset or int.from_bytes(payload[86:90], "big") == 0 or
+                (offset == 100 and not sack_mask) or any(payload[offset + n:])):
             raise ValueError("invalid C0 payload")
         return dict(kind=kind, c0_seq=seq, parent=payload[9:41],
                     peer_rx_ack=int.from_bytes(payload[41:49], "big"),
                     contrib_ack_digest=payload[49:81], ir_nack_msg_id=int.from_bytes(payload[81:85], "big"),
                     ir_nack_missing=payload[85], deep_ack_id=int.from_bytes(payload[86:90], "big"),
-                    app_payload=payload[92:92 + n])
+                    app_payload=payload[offset:offset + n], sack_mask=sack_mask)
     if kind == 2:
         _fec_check(payload, phase, direction, generation)
         return dict(kind=kind, stream_type=payload[1], msg_id=int.from_bytes(payload[2:6], "big"),

@@ -20,7 +20,11 @@ overwritten. Each network trial is flushed as a separate JSONL record; a
 companion `.summary.json` records configuration, functional checks and the
 separate storage control. The audited core must match `HEAD`. The recorded
 commit identifies that core, while SHA-256 fingerprints of the benchmark
-sources identify the working-tree harness used for the run.
+sources identify the working-tree harness used for the run. For pre-commit
+experiments, `--allow-dirty-core` records the base commit, modified core paths,
+and LF-normalized SHA-256 fingerprints for all 41 core files and nested
+headers in the summary.
+The run fails if those fingerprints change during the measurement.
 
 For a selected network-only matrix, use for example
 `--runs 10 --profiles 30% gemodel --systems pqfold_f0 pqfold_f20`. Filtered

@@ -30,6 +30,7 @@ public:
                                                  std::uint64_t nonce,
                                                  std::span<const std::uint8_t, 576> cell);
     std::uint64_t contiguous() const { return contiguous_; }
+    std::uint64_t sack_mask() const;
     const Key32& contiguous_link() const { return contiguous_link_; }
     bool locked() const { return locked_; }
     std::unique_ptr<FrameChain> clone_for_test() const;

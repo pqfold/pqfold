@@ -51,6 +51,23 @@ void cookie_test(Fixture& f) {
               !b.is_validated_addr(text("A")), "cookie FEC allocation");
     }
 }
+void retry_pacing_test(Fixture& f) {
+    InitFSM a(*f.a, f.backend, Role::initiator, f.cookie_a);
+    InitFSM b(*f.b, f.backend, Role::responder, f.cookie_b);
+    a.connect(text("B"), 60000);
+    const auto first = a.poll(60000);
+    check(first.has_value(), "initial shard missing");
+    while (a.poll(60000)) {}
+    check(!a.poll(60149) && a.poll(60150).has_value(), "pre-cookie retry interval changed");
+    check(b.receive_open(*first, text("A"), 60150) == InitStatus::retry, "cookie setup failed");
+    const auto retry = b.poll(60150);
+    check(retry && a.receive_open(*retry, text("B"), 60150) == InitStatus::retry,
+          "cookie response rejected");
+    while (a.poll(60150)) {}
+    check(!a.poll(60189) && a.poll(60190).has_value(), "validated retry interval incorrect");
+    check(a.poll(60190).has_value() && a.poll(60190).has_value() && !a.poll(60190),
+          "validated retry batch incorrect");
+}
 void abort_test(Fixture& f) {
     InitFSM a(*f.a, f.backend, Role::initiator, f.cookie_a);
     InitFSM b(*f.b, f.backend, Role::responder, f.cookie_b);
@@ -323,6 +340,7 @@ int main() {
     try {
         Fixture f;
         cookie_test(f);
+        retry_pacing_test(f);
         abort_test(f);
         rebind_clone_test(f);
         invalid_init_a_key(f, true);

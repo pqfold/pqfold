@@ -69,8 +69,10 @@ class InitFSM:
             return cell
         if self.outbound is None:
             return None
-        if not self.outbound.pending and now_ms - self.last_retry >= NACK_MS:
-            self.outbound.request(1, now_ms, ("auto", now_ms))
+        awaiting_cookie = self.out_kind == 2 and self.cookie == bytes(20)
+        retry_ms = NACK_MS if awaiting_cookie else 40
+        if not self.outbound.pending and now_ms - self.last_retry >= retry_ms:
+            self.outbound.request(1 if awaiting_cookie else 3, now_ms, ("auto", now_ms))
             self.last_retry = now_ms
         result = self.outbound.next_shard(now_ms)
         if result is None:

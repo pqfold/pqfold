@@ -33,6 +33,9 @@ struct EpochState {
         std::uint64_t peer_rx_ack = 0;
         bool pure_ack = false;
         Key32 contrib_digest{};
+        std::uint64_t sack_mask = 0;
+        bool selectively_acked = false;
+        unsigned fast_nack_higher = 0;
     };
     struct Outbound {
         std::uint8_t stream;
@@ -56,6 +59,8 @@ struct EpochState {
     std::uint64_t retransmit_delay(std::uint64_t seq, std::uint32_t retransmits) const;
     bool acknowledge(std::uint64_t ack, std::uint64_t now_ms = 0);
     bool ack_is_possible(std::uint64_t ack) const;
+    bool sack_is_possible(std::uint64_t ack, std::uint64_t mask) const;
+    void apply_sack(std::uint64_t ack, std::uint64_t mask);
     bool has_unacked_app() const;
     void queue_fec(std::uint32_t id, std::uint8_t stream, Bytes data, std::uint64_t now_ms);
     void feedback(std::uint32_t id, unsigned missing, std::uint64_t now_ms, std::uint64_t feedback_id);
@@ -88,6 +93,7 @@ struct EpochState {
     std::uint64_t rto_ms = kInitialRtoMs;
     std::uint64_t rtx_cursor_seq = 0;
     std::optional<std::uint64_t> last_dup_ack_ms, last_acked_rx_contiguous, dup_ack_retry_seq;
+    std::optional<std::uint64_t> last_gap_ack_ms;
     std::optional<std::uint64_t> ack_due_ms;
     unsigned ack_pending_count = 0;
     std::optional<std::uint64_t> drain_expires;

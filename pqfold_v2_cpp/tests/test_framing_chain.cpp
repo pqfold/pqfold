@@ -48,6 +48,7 @@ int main() {
         auto result = chain->receive(key, h0, cell2, 0, delivery);
         check(result.status == ChainStatus::new_accept && result.has_inner &&
               result.inner.c0_seq == 2 && result.delivered == 0);
+        check(chain->sack_mask() == 2);
         auto snapshot = chain->clone_for_test();
         const auto fork_cell = c0(initial, 1, 9, text("clone"), key, h0);
         check(snapshot->receive(key, h0, fork_cell, 0, delivery).status == ChainStatus::fork_locked);
@@ -55,6 +56,7 @@ int main() {
         result = chain->receive(key, h0, cell1, 0, delivery);
         check(result.status == ChainStatus::new_accept && result.delivered == 6 &&
               std::equal(delivery.begin(), delivery.begin() + 6, text("onetwo").begin()));
+        check(chain->sack_mask() == 0);
         check(chain->receive(key, h0, cell1, 0, delivery).status == ChainStatus::duplicate);
         auto invalid_ack_inner = pack_c0(1, initial, 1, key, 0, 0, 0xffffffffu, text("other"));
         auto invalid_ack_cell = seal_cell(key, 0x22, 1, 0, 10, h0, text("A"), text("B"), invalid_ack_inner);
@@ -130,6 +132,18 @@ int main() {
         reject([&] { (void)modified_inner.app(); });
         plain = pack_c0(1, initial, 0, key, 0, 0, 0xffffffffu, text("x"));
         plain[543] = 1; reject([&] { (void)unpack_inner(plain, 0x22, 1, 0); });
+        auto extended = pack_c0(1, initial, 0, key, 0, 0, 0xffffffffu, text("x"),
+                                std::uint64_t{1} << 63);
+        auto parsed = unpack_inner(extended, 0x22, 1, 0);
+        check(parsed.sack_mask() == (std::uint64_t{1} << 63) &&
+              std::equal(parsed.app().begin(), parsed.app().end(), text("x").begin()));
+        extended[90] = 0x81; extended[91] = 0xbd;
+        reject([&] { (void)unpack_inner(extended, 0x22, 1, 0); });
+        extended = pack_c0(1, initial, 0, key, 0, 0, 0xffffffffu, {}, 2);
+        extended[99] = 0;
+        reject([&] { (void)unpack_inner(extended, 0x22, 1, 0); });
+        reject([&] { (void)pack_c0(1, initial, 0, key, 0, 0, 0xffffffffu,
+                                   std::array<std::uint8_t, 445>{}, 2); });
         auto forked = std::make_unique<FrameChain>(h0, 0, text("A"), text("B"), 1);
         (void)forked->receive(key, h0, cell2, 0, delivery);
         const auto clone = c0(initial, 1, 9, text("clone"), key, h0);

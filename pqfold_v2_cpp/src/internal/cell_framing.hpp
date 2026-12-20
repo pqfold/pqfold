@@ -24,6 +24,7 @@ struct InnerCell {
     std::uint32_t deep_ack_id = 0;
     Bytes parent() const { return Bytes(raw).subspan(9, 32); }
     Bytes app() const;
+    std::uint64_t sack_mask() const;
     Bytes contrib_ack_digest() const;
     std::uint32_t ir_nack_msg_id() const;
     std::uint8_t ir_nack_missing() const;
@@ -42,7 +43,8 @@ struct InnerCell {
 Cell576 pack_format_a(const FormatA& value);
 FormatA unpack_format_a(std::span<const std::uint8_t, 576> cell);
 Inner544 pack_c0(std::uint64_t seq, Bytes parent, std::uint64_t ack, Bytes digest,
-                 std::uint32_t nack_id, std::uint8_t missing, std::uint32_t deep_id, Bytes app);
+                 std::uint32_t nack_id, std::uint8_t missing, std::uint32_t deep_id, Bytes app,
+                 std::uint64_t sack_mask = 0);
 Inner544 pack_fec(std::uint8_t stream, std::uint32_t msg_id, std::uint8_t index, std::uint8_t k,
                   std::uint32_t orig_len, Bytes shard, std::uint64_t ack = 0,
                   std::uint32_t nack_id = 0, std::uint8_t missing = 0, std::uint16_t loss = 0);
