@@ -3,9 +3,10 @@
 
 # Future engineering backlog
 
-This register records only identified open engineering limitations. It is not
-a release guarantee or a claim that the corresponding platform, cryptographic,
-or supply-chain work is complete. Versioned gate IDs refer to
+This register records identified open engineering limitations and separates
+recently closed audit items below. It is not a release guarantee or a claim
+that the corresponding platform, cryptographic, or supply-chain work is
+complete. Versioned gate IDs refer to
 [V2_1_RELEASE_CHECKLIST.md](V2_1_RELEASE_CHECKLIST.md); product sequencing is
 outlined in [ROADMAP.md](ROADMAP.md).
 
@@ -42,18 +43,27 @@ outlined in [ROADMAP.md](ROADMAP.md).
 - **R02 / R07 / R10:** obtain external review of the 3-KEM combiner,
   DPI/observability boundaries, and the implementation/primitive analysis.
 
-## Audit and supply-chain closure
+## Closed in Iter 11
+
+- **R23:** the CycloneDX SBOM now records the current 41-file core scope,
+  C11 ABI v2/13 exports, direct runtime dependencies, test-vector datasets,
+  pinned benchmark inputs, licenses, and source/archive hashes. The SBOM
+  schema and dependency graph are validated. Immutable release build
+  provenance and signatures remain open under R24.
+- **R25:** third-party source notices, licenses, hashes, and runtime/test/
+  benchmark scope are consolidated in
+  [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); the root and C++
+  REUSE lint checks pass with zero unused license texts. This closes the
+  repository notice inventory, not jurisdiction-specific legal review.
+
+## Remaining audit and supply-chain closure
 
 - **R13:** complete the historical timing-signal analysis without treating
   simulator or timing observations as a general constant-time proof.
 - **R17 (future expansion):** `R17` P4A regression is closed on `54dd768`
   (libFuzzer, Memcheck 12/12, and `fuzz_timecop` 0 errors); expanding TIMECOP
   taint coverage to additional session/compiler targets remains future work.
-- **R23:** verify `sbom.cdx.json` component versions, licenses, and provenance
-  against actual release artifacts.
 - **R24:** publish verifiable release signatures and build provenance across
   sources, dependencies, and produced artifacts.
-- **R25:** verify third-party notices and license terms (NIST ACVP, HQC, IETF)
-  prior to public release.
 - **S16:** update and verify public project contacts (`github.com/pqfold` and
   `@pqfold.dev`) after publication.

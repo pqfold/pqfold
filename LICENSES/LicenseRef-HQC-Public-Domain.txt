@@ -1,6 +1,17 @@
-HQC test vector provenance and upstream LICENSE notices
+HQC source provenance and upstream LICENSE notices
 
-Source (f46e54222ffb76706678a9ec8a43cd2188a12ab1):
+The HQC KAT files retained in this repository are:
+
+- v5.0.0 historical reference, commit
+  f46e54222ffb76706678a9ec8a43cd2188a12ab1:
+  https://gitlab.com/pqc-hqc/hqc/-/tree/f46e54222ffb76706678a9ec8a43cd2188a12ab1
+- v5.1.0 selected KAT, commit
+  06567ccbad10580d78dd7863b15d23f41076d57f:
+  https://gitlab.com/pqc-hqc/hqc/-/tree/06567ccbad10580d78dd7863b15d23f41076d57f
+
+The following LICENSE text is reproduced verbatim from the LICENSE file at
+both source commits:
+
 This software is released into the public domain.
 
 You are free to use, modify, and distribute this software for any purpose, with or without fee, and without any warranty.
@@ -12,14 +23,8 @@ This project incorporates third-party code from the FIPS202 implementation used 
 
 All of the included code is believed to be in the public domain.
 
-Source (161cd4fdf6b4a5198cf40b3a1243f9f27f13e03d):
-This software is released into the public domain.
+Source LICENSE files:
+https://gitlab.com/pqc-hqc/hqc/-/raw/f46e54222ffb76706678a9ec8a43cd2188a12ab1/LICENSE
+https://gitlab.com/pqc-hqc/hqc/-/raw/06567ccbad10580d78dd7863b15d23f41076d57f/LICENSE
 
-You are free to use, modify, and distribute this software for any purpose, with or without fee, and without any warranty.
-
-This project incorporates third-party code from the FIPS202 implementation used in the PQClean project, which is itself based on public domain code:
-
-- crypto_hash/keccakc512/simple/ from http://bench.cr.yp.to/supercop.html by Ronny Van Keer
-- TweetFips202 by Gilles Van Assche, Daniel J. Bernstein, and Peter Schwabe (https://twitter.com/tweetfips202)
-
-All of the included code is believed to be in the public domain.
+The v5.0.0 corpus is retained only as a historical reference; the selected v2 profile uses the v5.1.0 KAT. This LicenseRef identifies the upstream public-domain notice applied to these test-vector files and is not a separate PQ-Fold license grant.

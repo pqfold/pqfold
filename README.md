@@ -74,10 +74,14 @@ The S2B netem demo includes the tunnel and FEC/NACK regression; its live
 `p521_mlkem1024` and ECDSA `secp384r1`. These results do not establish
 equivalent security or Internet performance.
 
-The `LICENSES/` directory contains SPDX texts and three LicenseRef notices.
-REUSE lint is a metadata check, not legal clearance: the NIST upstream
-notice and the applicable IETF and HQC terms still require legal review.
+The `LICENSES/` directory contains the project license texts and the three
+test-vector LicenseRef notices. The consolidated
+[third-party notice inventory](pqfold_v2_cpp/THIRD_PARTY_NOTICES.md) documents
+upstream sources, provenance, scope, and applicable notices; it is not a
+legal opinion. REUSE lint validates repository metadata, not legal clearance.
 
 Review the [audit pack](pqfold_v2_cpp/docs/audit_pack/), [security policy](SECURITY.md),
-[license](LICENSE), [commercial licensing](COMMERCIAL_LICENSING.md),
+[license](LICENSE),
+[OEM licensing terms](pqfold_v2_cpp/COMMERCIAL_LICENSING.md),
+[third-party notices](pqfold_v2_cpp/THIRD_PARTY_NOTICES.md),
 [contribution policy and DCO](CONTRIBUTING.md), and [REUSE metadata](REUSE.toml).

@@ -9,8 +9,27 @@
       "bom-ref": "pkg:generic/pqfold-v2@2.1.0-dev",
       "name": "pqfold_v2",
       "version": "2.1.0-dev",
-      "purl": "pkg:generic/pqfold-v2@2.1.0-dev"
-    }
+      "purl": "pkg:generic/pqfold-v2@2.1.0-dev",
+      "licenses": [
+        {
+          "expression": "AGPL-3.0-or-later"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "pqfold:coreScope",
+        "value": "41 files; 6462 lines; see AUDIT_SCOPE.md"
+      },
+      {
+        "name": "pqfold:abi",
+        "value": "C11 ABI v2; 13 dynamic exports"
+      },
+      {
+        "name": "pqfold:artifactBoundary",
+        "value": "This BOM describes library dependencies; test fixtures and demo/build tools below are excluded from the runtime dependency graph."
+      }
+    ]
   },
   "components": [
     {
@@ -103,7 +122,28 @@
       "version": "5.1.0",
       "scope": "required",
       "purl": "pkg:generic/hqc-5@5.1.0",
-      "description": "HQC-5 v5.1.0; official KAT commit 06567ccbad10580d78dd7863b15d23f41076d57f; independent audit remains open."
+      "description": "HQC-5 module selected in the liboqs build. The upstream HQC project LICENSE states that its software is released into the public domain; see the notice and third-party code caveat in LICENSES/LicenseRef-HQC-Public-Domain.txt. Independent audit remains open.",
+      "licenses": [
+        {
+          "expression": "LicenseRef-HQC-Public-Domain"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://gitlab.com/pqc-hqc/hqc/-/tree/06567ccbad10580d78dd7863b15d23f41076d57f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pqfold:sourceCommit",
+          "value": "06567ccbad10580d78dd7863b15d23f41076d57f"
+        },
+        {
+          "name": "pqfold:upstreamLicenseNotice",
+          "value": "The HQC project LICENSE includes a third-party FIPS202 code notice; see LICENSES/LicenseRef-HQC-Public-Domain.txt."
+        }
+      ]
     },
     {
       "type": "library",
@@ -113,6 +153,120 @@
       "scope": "optional",
       "purl": "pkg:generic/system-os-rng@1",
       "description": "Optional platform entropy source; quality and initialization are supplied by the operating system."
+    },
+    {
+      "type": "data",
+      "bom-ref": "pkg:generic/pqfold-test-vectors@2.1.0-dev",
+      "name": "PQ-Fold test vectors and validation datasets",
+      "version": "2.1.0-dev",
+      "scope": "excluded",
+      "description": "Repository test-only data; not linked into or distributed as part of the libpqfold_v2 runtime library. Per-file provenance and hashes are recorded in pqfold_v2_cpp/tests/vectors/SOURCES.txt and THIRD_PARTY_NOTICES.md.",
+      "properties": [
+        {
+          "name": "pqfold:dataset:HQC-v5.0.0-historical",
+          "value": "commit f46e54222ffb76706678a9ec8a43cd2188a12ab1; hqc5_v5_0_0.rsp SHA-256 43dd50d6f91d9d85085558e66e2ec0168b403ded47c6dad43cd2acfddca2f618"
+        },
+        {
+          "name": "pqfold:license:HQC-KAT",
+          "value": "LicenseRef-HQC-Public-Domain; upstream notice and third-party FIPS202 caveat in LICENSES/LicenseRef-HQC-Public-Domain.txt"
+        },
+        {
+          "name": "pqfold:dataset:HQC-v5.1.0-selected",
+          "value": "commit 06567ccbad10580d78dd7863b15d23f41076d57f; hqc5_v5_1_kat.rsp SHA-256 e5066df4ec3dbe012d60a4a66ce5e0c2f1996d11af8a8eb66333f15b51095edb"
+        },
+        {
+          "name": "pqfold:dataset:Wycheproof",
+          "value": "commit cb2308fa39a7451e03405ef4796d62dc9924d82d; aes_gcm_siv_test.json SHA-256 d96e4f8c0db1a5e3b395907120f9d417d599507e7a08a1f60babff09ae276a8d; x25519_test.json SHA-256 35c3f5231cf25cc640b524d403461deee9e49441d5d915a3a25b2c8ff5adbe7d; ed25519_test.json SHA-256 ea80ffebac085e21cb9d3e903e7fa2b448d96702da5b31f061d0b83b430b74b3"
+        },
+        {
+          "name": "pqfold:license:Wycheproof",
+          "value": "Apache-2.0; copyright 2016-2026 The Wycheproof Authors"
+        },
+        {
+          "name": "pqfold:dataset:NIST-ACVP",
+          "value": "commit c719d09ba78c58c8a2083f0967c23fafb2e088bc; ML-KEM keyGen prompt/expected SHA-256 41fba17a98bd1f1964b0aadc5ea0c719a25c2a147a953a8671e55a5008363fec / f88e02c023e01202529f4701fcfd81426ba6a074c0d2a64df044fbadf01e170f; ML-KEM encapDecap prompt/expected ace9bd00814c71c9b1043438533c28c81f57b880d795ff1ab0d0b5a5edc2f29d / 47709884b4d8b462f5fa7de8b5f88a06b9a774e223c55f32c004351c65fcf122; ML-DSA sigVer prompt/expected c079f98addbde09bb8a577fa37683fa592a32e82ea116f1de21c91eda8c8c9bb / 09404115e6ae01df4d7da39d26923f5e7d0f4f4aa8337968e06151ec322e4013"
+        },
+        {
+          "name": "pqfold:license:NIST-ACVP",
+          "value": "LicenseRef-NIST-ACVP-Notice; complete upstream notice reproduced in LICENSES/LicenseRef-NIST-ACVP-Notice.txt"
+        },
+        {
+          "name": "pqfold:dataset:RFC8452",
+          "value": "RFC 8452 Appendix C.2; tests/rfc8452_c2.txt SHA-256 31ebf07fce4b1dd7a6db2d00c4a71fa83bede87e1baf84a0aad69d36455baaeb"
+        },
+        {
+          "name": "pqfold:license:RFC8452",
+          "value": "LicenseRef-IETF-Trust-TLP; applicable RFC copyright and BCP 78/TLP terms in LICENSES/LicenseRef-IETF-Trust-TLP.txt"
+        },
+        {
+          "name": "pqfold:dataset:scope",
+          "value": "ML-DSA ACVP pure-signature groups are exercised; PreHash and internal-interface groups are not exposed. RFC 8452 vectors are test data, not a third-party runtime dependency."
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/iproute2@6.6.0",
+      "name": "iproute2",
+      "version": "6.6.0",
+      "scope": "excluded",
+      "purl": "pkg:generic/iproute2@6.6.0",
+      "description": "Benchmark/demo-container-only tool used for network emulation; not linked into or required by the libpqfold_v2 runtime library.",
+      "licenses": [
+        {
+          "expression": "GPL-2.0-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://www.kernel.org/pub/linux/utils/net/iproute2/iproute2-6.6.0.tar.xz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8738c804afd09f0bf756937f0c3de23117832a98d8cbbf50386cf5005cd613ce"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pqfold:distributionScope",
+          "value": "benchmark/demo container only; absent from libpqfold_v2 library dependency graph"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/openssl@3.5.10",
+      "name": "OpenSSL",
+      "version": "3.5.10",
+      "scope": "excluded",
+      "purl": "pkg:generic/openssl@3.5.10",
+      "description": "Build/demo-container and comparison-tool input; not linked into or required by the libpqfold_v2 runtime library.",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://www.openssl.org/source/openssl-3.5.10.tar.gz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pqfold:distributionScope",
+          "value": "demo/benchmark environment only; absent from libpqfold_v2 library dependency graph"
+        }
+      ]
     }
   ],
   "dependencies": [
@@ -140,6 +294,18 @@
     },
     {
       "ref": "pkg:generic/system-os-rng@1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:generic/pqfold-test-vectors@2.1.0-dev",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:generic/iproute2@6.6.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:generic/openssl@3.5.10",
       "dependsOn": []
     }
   ]

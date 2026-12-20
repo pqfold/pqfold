@@ -335,24 +335,30 @@ v2.0.2-rc2 — Hardening Candidate, не production-релиз и не
 собраны в [FUTURE_BACKLOG.md](FUTURE_BACKLOG.md).
   Источники: [COMMERCIAL_LICENSING.md:26](../COMMERCIAL_LICENSING.md#L26),
   [VERIFICATION_SUMMARY.md:36](audit_pack/VERIFICATION_SUMMARY.md#L36).
-- [ ] **R23.** Обновить и проверить состав, версии, лицензии и происхождение
-  `sbom.cdx.json` против фактических артефактов релиза; один только JSON parse
-  не проверяет полноту SBOM. Источники:
-  [sbom.cdx.json](audit_pack/sbom.cdx.json),
-  [VERIFICATION_SUMMARY.md:108](audit_pack/VERIFICATION_SUMMARY.md#L108).
+- [x] **R23.** SBOM актуализирован для `v2.1.0-dev`: 41 файл и 6 462 строки
+  критичного ядра, ABI v2/13 C-экспортов, runtime-компоненты отделены от
+  тестовых данных и Docker-инструментов; версии, лицензии и хэши источников
+  зафиксированы. JSON и dependency graph проверены по CycloneDX 1.5 schema.
+  Provenance конкретного релизного артефакта и подпись остаются R24.
+  Источники: [sbom.cdx.json](audit_pack/sbom.cdx.json),
+  [AUDIT_SCOPE.md](audit_pack/AUDIT_SCOPE.md).
 - [ ] **R24.** Опубликовать проверяемую подпись релиза и build provenance,
   сверив исходники, зависимости и полученные артефакты.
   Источник: [AUDIT_SCOPE.md:90](audit_pack/AUDIT_SCOPE.md#L90).
-- [ ] **R25.** Сверить и включить необходимые тексты лицензий и уведомления
-  третьих сторон, особенно NIST ACVP, HQC и IETF, до публикации.
-  Добавлены уведомления в корневом `LICENSES/`, не заменяющие юридическую
-  проверку: NIST upstream требует сохранения полного notice, а условия IETF
-  и применимость HQC к векторам необходимо сверить.
-  Источники: [REUSE.toml:31](../REUSE.toml#L31).
+- [x] **R25.** Сверены источники, версии, лицензии и обязательные уведомления
+  NIST ACVP, HQC, RFC 8452/IETF, Wycheproof, Monocypher и liboqs; сводка
+  содержит provenance, применимость и scope для runtime, test-only и
+  benchmark-only материалов. Полные LicenseRef notices сохранены в
+  `LICENSES/`; REUSE lint проходит без unused licenses. Это документальная
+  сверка источников, не заключение юриста и не заменяет проверку условий для
+  конкретного продукта и юрисдикции.
+  Источники: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md),
+  [REUSE.toml](../REUSE.toml).
 - [x] **S15.** `LicenseRef-PQFold-Commercial` и `CLA.md` выведены: проектный
   код распространяется под `AGPL-3.0-or-later`, спецификация и формальные
-  модели — под `BSD-2-Clause`, для вкладов применяется DCO. Уведомления
-  третьих сторон остаются без изменений и требуют сверки R25.
+  модели — под `BSD-2-Clause`, для вкладов применяется DCO. Сторонние
+  зависимости и тестовые данные сохраняют свои лицензии; см.
+  [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
   Источники: [REUSE.toml:14](../REUSE.toml#L14),
   [COMMERCIAL_LICENSING.md:3](../COMMERCIAL_LICENSING.md#L3).
 - [ ] **S16.** После фактической публикации обновить проверенные контакты на

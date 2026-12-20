@@ -105,10 +105,13 @@ not on the in-memory fast path. Full VM/storage rollback requires an external
 monotonic anchor. After rename but before directory sync, power loss may leave
 either version; the new lease is not issued until the disk cycle succeeds.
 
-The root `LICENSES/` directory contains SPDX texts and three LicenseRef
-notices. REUSE lint is a metadata check, not legal clearance: the NIST
-upstream notice and applicable IETF and HQC terms still require legal review.
+The root `LICENSES/` directory contains SPDX texts and three test-vector
+LicenseRef notices. The consolidated
+[third-party notice inventory](THIRD_PARTY_NOTICES.md) documents upstream
+provenance, scope, and applicable notices; it is not a legal opinion. REUSE
+lint validates repository metadata, not legal clearance.
 
 Review the [audit pack](docs/audit_pack/), [security policy](SECURITY.md),
 [license](LICENSE), [commercial licensing](COMMERCIAL_LICENSING.md),
+[third-party notices](THIRD_PARTY_NOTICES.md),
 [contribution policy and DCO](../CONTRIBUTING.md), and [REUSE metadata](REUSE.toml).

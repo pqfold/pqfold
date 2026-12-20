@@ -1,34 +1,112 @@
 <!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# OEM licensing contact
+# PQ-Fold v2 OEM licensing
 
-The public repository and all grant-funded project results are distributed
-exclusively under free licenses: `AGPL-3.0-or-later` for project code and
-`BSD-2-Clause` for the specification and formal models. Third-party
-components and vectors retain their own licenses and notices.
+## License model and scope
 
-An OEM exception for code owned by the author requires a separate bilateral
-agreement with the rights holder; this page grants no additional rights.
-Contact [PQ-Fold](https://github.com/pqfold/pqfold) or
-[pqfold@proton.me](mailto:pqfold@proton.me).
+The public project code is available under `AGPL-3.0-or-later`. This includes
+the sans-IO `libpqfold_v2` library, its public C11 ABI, examples, and the
+reference `pqfold_tunnel` utility. An OEM exception is a separate, signed
+bilateral license for the rights-holder-owned project code; it is not an
+assignment of copyright and does not change the public license for other
+recipients.
 
-## Verification snapshot
+Third-party libraries, test vectors, and tooling are not relicensed by an
+OEM agreement. They remain subject to their own notices and terms listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
+[sbom.cdx.json](docs/audit_pack/sbom.cdx.json). The exact core inventory is
+the 41-file, 6,462-line scope in
+[AUDIT_SCOPE.md](docs/audit_pack/AUDIT_SCOPE.md).
 
-Current v2.1.0-dev verification targets use C11 ABI v2 and exactly 13
-dynamic exports. Windows MSVC x64 and Linux x86_64 Docker verify 37/37 CTests.
-ARM64 is verified through the Docker cross build: 8/8 fast checks and the
-selected AEAD run reports `(ARMv8 hardware)`; physical ARM64 and a clean
-full 37/37 QEMU matrix remain outside the verified claim. The earlier full
-QEMU attempt passed 28/37.
-The backend is liboqs `0.17.0`; HQC-5 is v5.1.0.
+## One-time OEM rates
 
-The `v2.0.2-rc2` tag (`41d5c49`, core `28800bf`) remains a historical snapshot:
-it recorded Windows MSVC Release and Linux Docker verification at 28/28 CTests
-each, with 10 Linux dynamic exports. ARM64/QEMU passed 7/7 selected tests and
-verified 10 exports. Iter 3 compared the system against OpenSSL 3.5.10
-`TLSv1.3/SecP384r1MLKEM1024/mldsa87`; see the
-[verification summary](docs/audit_pack/VERIFICATION_SUMMARY.md)
-for the measured baseline failures and methodology. A historical live
-file-counter rollback check did not fail closed; tmpfs does not protect
-against rollback or restart.
+The rates below are one-time, paid-up license fees: 0% royalties and no
+subscription. Pre-Audit Rates apply before completion of independent
+cryptographic audits R02/R10. The indicated Post-Audit Rates are planned
+rates, not a binding offer or a guarantee that an audit will be completed.
+No commercial rights arise until a separate agreement is executed by the
+rights holder and licensee.
+
+| Tier | Pre-Audit Rate | Planned Post-Audit Rate | Licensed scope |
+|---|---:|---:|---|
+| Single Product Line OEM | $24,000 USD | $45,000 USD | Unlimited devices in one named product line of one legal entity; perpetual for the `v2.x` major branch. |
+| Single-Entity Multi-Line OEM | $75,000 USD | $120,000 USD | All internal product lines of one legal entity; excludes affiliates; perpetual for the `v2.x` major branch. |
+| Corporate Group / Custom / Redlines | Custom Quote (on request) | Custom Quote (on request) | Holding-company or subsidiary structures, requested contract redlines, or non-standard distribution. |
+
+The quoted branch scope does not include `v3.x` or later. These public
+summary terms are subject to the signed agreement and applicable law.
+
+## Seven standard-license conditions
+
+1. **Major-branch limit.** The standard grant covers `v2.x` only. It does
+   not include `v3.x` or any later major branch.
+2. **One legal entity; controlled manufacturing.** A named Single Product
+   Line grant is for one product line of one legal entity; a Multi-Line
+   grant is for the internal product lines of one legal entity. Affiliates,
+   subsidiaries, and holding companies are excluded unless separately
+   included in a Custom Quote. The licensee may provide object-code
+   firmware to its contracted ODM/CM solely to manufacture the named
+   licensed product line, under confidentiality and use restrictions, with
+   no independent distribution or reuse rights.
+3. **No standalone resale.** The licensee may not resell, sublicense, or
+   distribute the software as a standalone SDK, cryptographic library, or
+   general-purpose tunnel for third-party developers.
+4. **Separate intellectual-property boundaries.** The rights holder
+   represents that the project-owned PQ-Fold core identified by the
+   41-file `AUDIT_SCOPE.md`, the public C header, and the project examples
+   are authored and owned 100% by Andrii Kostin, with no third-party CLA
+   grant and no third-party copyleft code in that project-owned portion.
+   This representation does not extend to separately identified
+   third-party code or data. Monocypher, liboqs, HQC material, and test
+   vectors retain their own notices and licenses; see
+   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the SBOM. The
+   representation is not a substitute for transaction-specific
+   chain-of-title review.
+5. **AS-IS; no services.** The grant is `AS IS`. The standard fee includes
+   zero NRE, zero integration or customization work, zero support, and zero
+   SLA. Any such work requires a separate written agreement.
+6. **Liability and regulatory responsibility.** To the maximum extent
+   permitted by law, the standard agreement caps the rights holder's
+   aggregate liability at the license fees paid and excludes indirect,
+   incidental, special, consequential, exemplary, and punitive damages.
+   The licensee is solely responsible for export/import controls,
+   cryptographic and dual-use compliance, product approvals, and local law
+   for its products and deployments.
+7. **No Redlines at standard rates.** Standard tier rates require execution
+   of the unmodified short-form agreement. Any requested legal changes,
+   redlines, or non-standard terms move the transaction to Custom Quote.
+
+These are a commercial summary, not the agreement itself. If a term here
+conflicts with the executed agreement, the executed agreement controls.
+
+## Self-Serve Verification & Purchase Process
+
+1. Evaluate the public `AGPL-3.0-or-later` build before requesting a separate
+   license. Verification materials include the local `netem_demo`, KAT
+   files under `pqfold_v2_cpp/tests/vectors/`, and the current
+   [verification summary](docs/audit_pack/VERIFICATION_SUMMARY.md).
+2. Prepare the legal entity name and address, the requested tier, and the
+   exact product-line name (for a Single Product Line OEM request).
+3. Obtain and execute a separate bilateral agreement before using the
+   software under an OEM exception.
+
+**Contact status: pre-publication.** S16 remains open. No verified public
+commercial email address, purchase inbox, or contact domain is published
+yet, so this repository cannot accept or process a purchase request through
+a contact channel. Do not treat a placeholder or an unverified profile as
+an active sales contact. The contact process will be added only after S16
+has been completed and the channel verified.
+
+## Third-party materials and verification boundaries
+
+No third-party copyleft library is linked into the `libpqfold_v2` runtime
+artifact. Its direct third-party runtime libraries are Monocypher
+(`BSD-2-Clause OR CC0-1.0`) and liboqs (`MIT`); the HQC-5 module within
+liboqs carries its upstream public-domain notice. The benchmark-only
+`iproute2` tool is GPL-2.0-or-later and is not a runtime dependency or
+part of the OEM library grant.
+
+An independent cryptographic audit has not been completed (R02/R10 remain
+open). This page does not claim certification, legal clearance, security
+fitness, or a completed release signature/provenance package (R24).
