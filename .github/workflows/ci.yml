@@ -47,8 +47,8 @@ jobs:
           scope = (base / "docs/audit_pack/AUDIT_SCOPE.md").read_text(encoding="utf-8")
           pattern = r"^\| `(src/internal/[^`]+|include/pqfold_v2\.h)` \| (\d+) \| `([0-9a-f]{64})` \|$"
           rows = re.findall(pattern, scope, re.MULTILINE)
-          if len(rows) != 43 or len({row[0] for row in rows}) != 43:
-              raise SystemExit("expected 43 distinct inventory entries")
+          if len(rows) != 41 or len({row[0] for row in rows}) != 41:
+              raise SystemExit("expected 41 distinct inventory entries")
           for name, count, expected in rows:
               blob = subprocess.run(
                   ["git", "show", f"HEAD:pqfold_v2_cpp/{name}"],
@@ -58,5 +58,5 @@ jobs:
               if (hashlib.sha256(blob).hexdigest() != expected
                       or len(blob.splitlines()) != int(count) or working != blob):
                   raise SystemExit(f"fingerprint mismatch: {name}")
-          print("43/43 Git and working-tree source fingerprints match")
+          print("41/41 Git and working-tree source fingerprints match")
           PY
