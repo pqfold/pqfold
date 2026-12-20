@@ -57,7 +57,7 @@ RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build-x86_64 -G Ninja \
       -DCMAKE_CXX_COMPILER=clang++ \
       -DBUILD_TESTING=ON \
       -DPQFOLD_OQS_DIR=/opt/liboqs \
-    && grep -Fxq 'Version: 2.2.0' /workspace/build-x86_64/pqfold_v2.pc \
+    && grep -Fxq 'Version: 2.2.1' /workspace/build-x86_64/pqfold_v2.pc \
     && cmake --build /workspace/build-x86_64 --parallel 2 \
     && ctest --test-dir /workspace/build-x86_64 --output-on-failure
 

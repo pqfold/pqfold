@@ -1,7 +1,23 @@
 <!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# PQ-Fold v2 OEM licensing
+# PQ-Fold v2.2.1 licensing
+
+## Licensing and engagement tracks
+
+1. **Open Source / Evaluation.** The public project code is available under
+   `AGPL-3.0-or-later` for evaluation and deployments that comply with its
+   terms.
+2. **Commercial OEM.** A separate, signed bilateral license can remove
+   project-code copyleft obligations for closed-source firmware and
+   applications. It covers only rights-holder-owned project code; third-party
+   libraries, vectors, and tooling retain their own licenses.
+3. **Enterprise / Co-funded External Audit.** Enterprise engagements can
+   fund independent work on open audit gates R02/R10. Scope, auditor
+   independence, deliverables, and terms require a separate written
+   agreement; funding does not represent a completed audit.
+
+Licensing and OEM inquiries: [pqfold@proton.me](mailto:pqfold@proton.me).
 
 ## License model and scope
 
@@ -22,7 +38,7 @@ Third-party libraries, test vectors, and tooling are not relicensed by an
 OEM agreement. They remain subject to their own notices and terms listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
 [sbom.cdx.json](docs/audit_pack/sbom.cdx.json). The exact core inventory is
-the 41-file, 6,891-line scope in
+the 41-file, 7,557-line scope in
 [AUDIT_SCOPE.md](docs/audit_pack/AUDIT_SCOPE.md).
 
 ## One-time OEM rates
@@ -97,12 +113,8 @@ conflicts with the executed agreement, the executed agreement controls.
 3. Obtain and execute a separate bilateral agreement before using the
    software under an OEM exception.
 
-**Contact status: pre-publication.** S16 remains open. No verified public
-commercial email address, purchase inbox, or contact domain is published
-yet, so this repository cannot accept or process a purchase request through
-a contact channel. Do not treat a placeholder or an unverified profile as
-an active sales contact. The contact process will be added only after S16
-has been completed and the channel verified.
+For licensing inquiries, contact [pqfold@proton.me](mailto:pqfold@proton.me).
+No rights are granted until a separate agreement is executed.
 
 ## Third-party materials and verification boundaries
 

@@ -3,15 +3,16 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1400" height="675" viewBox="0 0 1400 675" role="img" aria-labelledby="title description">
 <title id="title">PQ-Fold Arena v2.2 completion and p95 latency</title>
-<desc id="description">Five systems and five loss profiles; latency is logarithmic and includes only completed trials. Cross marks indicate no successful trials.</desc>
+<desc id="description">Five systems and five loss profiles; latency is logarithmic and includes only completed trials. Failures are shown in a separate band above 100,000 milliseconds.</desc>
 <rect width="1400" height="675" fill="#101827"/>
 <g font-family="sans-serif" fill="#f3f6fb">
 <text x="50" y="46" font-size="26" font-weight="bold">Arena v2.2: completion and p95 latency</text>
-<text x="50" y="72" font-size="15" fill="#c5d0df">64 KiB, 10 trials per system/profile, overlayfs lease 64, core 6d227e5</text>
+<text x="50" y="72" font-size="15" fill="#c5d0df">Arena v2.2: 4-way n=10 on 6d227e5; PQ-Fold confirmation n=30 (150/150 each variant) on 1f6e93d</text>
 <rect x="65" y="150" width="600" height="425" rx="8" fill="#192638" stroke="#45566e"/>
 <text x="83" y="180" font-size="20" font-weight="bold">A  Completion rate (%)</text>
 <rect x="735" y="150" width="600" height="425" rx="8" fill="#192638" stroke="#45566e"/>
-<text x="753" y="180" font-size="20" font-weight="bold">B  p95 latency (ms, log scale)</text>
+<rect x="810" y="176" width="490" height="28" fill="#263346"/>
+<text x="753" y="172" font-size="20" font-weight="bold">B  p95 latency (ms, log scale)</text>
 <circle cx="65" cy="110" r="7" fill="#4cc9f0"/><text x="79" y="115" font-size="16">PQ-Fold f0</text>
 <circle cx="265" cy="110" r="7" fill="#80ed99"/><text x="279" y="115" font-size="16">PQ-Fold f20</text>
 <circle cx="485" cy="110" r="7" fill="#ffd166"/><text x="499" y="115" font-size="16">PQ-TLS</text>
@@ -88,15 +89,17 @@
 <text x="1153" y="538" text-anchor="middle" font-size="15">40%</text>
 <circle cx="1127" cy="355.76" r="5.5" fill="#4cc9f0" stroke="#101827" stroke-width="1"><title>40%, PQ-Fold f0: 10/10, p95 2929.82 ms</title></circle>
 <circle cx="1140" cy="352.88" r="5.5" fill="#80ed99" stroke="#101827" stroke-width="1"><title>40%, PQ-Fold f20: 10/10, p95 3134.18 ms</title></circle>
-<g stroke="#ffd166" stroke-width="2.5"><title>40%, PQ-TLS: 0/10, p95 not available</title><line x1="1148" y1="493" x2="1158" y2="503"/><line x1="1158" y1="493" x2="1148" y2="503"/></g>
+<g stroke="#ffd166" stroke-width="2.5"><title>40%, PQ-TLS: FAIL (0/10), p95 unavailable</title><line x1="1148" y1="177" x2="1158" y2="187"/><line x1="1158" y1="177" x2="1148" y2="187"/></g>
+<text x="825" y="189" font-size="12" fill="#ffd166">FAIL (0/10): PQ-TLS, 40%</text>
 <circle cx="1166" cy="240.00" r="5.5" fill="#f78c6b" stroke="#101827" stroke-width="1"><title>40%, PQ-QUIC: 4/10, p95 44061.20 ms</title></circle>
-<g stroke="#d4a5ff" stroke-width="2.5"><title>40%, WireGuard/TCP: 0/10, p95 not available</title><line x1="1174" y1="493" x2="1184" y2="503"/><line x1="1184" y1="493" x2="1174" y2="503"/></g>
+<g stroke="#d4a5ff" stroke-width="2.5"><title>40%, WireGuard/TCP: FAIL (0/10), p95 unavailable</title><line x1="1174" y1="190" x2="1184" y2="200"/><line x1="1184" y1="190" x2="1174" y2="200"/></g>
+<text x="825" y="202" font-size="12" fill="#d4a5ff">FAIL (0/10): WireGuard/TCP, 40%</text>
 <text x="1251" y="538" text-anchor="middle" font-size="15">gemodel</text>
 <circle cx="1225" cy="392.69" r="5.5" fill="#4cc9f0" stroke="#101827" stroke-width="1"><title>gemodel, PQ-Fold f0: 10/10, p95 1233.97 ms</title></circle>
 <circle cx="1238" cy="383.26" r="5.5" fill="#80ed99" stroke="#101827" stroke-width="1"><title>gemodel, PQ-Fold f20: 10/10, p95 1538.84 ms</title></circle>
 <circle cx="1251" cy="272.23" r="5.5" fill="#ffd166" stroke="#101827" stroke-width="1"><title>gemodel, PQ-TLS: 9/10, p95 20717.82 ms</title></circle>
 <circle cx="1264" cy="316.18" r="5.5" fill="#f78c6b" stroke="#101827" stroke-width="1"><title>gemodel, PQ-QUIC: 8/10, p95 7402.36 ms</title></circle>
 <circle cx="1277" cy="311.54" r="5.5" fill="#d4a5ff" stroke="#101827" stroke-width="1"><title>gemodel, WireGuard/TCP: 9/10, p95 8251.22 ms</title></circle>
-<text x="65" y="615" font-size="15" fill="#c5d0df">Each dot represents one system; crosses on the p95 panel mean no successful trials.</text>
-<text x="65" y="640" font-size="15" fill="#c5d0df">p95 uses successful trials only; bounded local simulation, not an equivalent-security comparison.</text>
+<text x="65" y="615" font-size="15" fill="#c5d0df">The upper band marks complete failure (0/10); it is not a latency value. Percentiles use successful trials only.</text>
+<text x="65" y="640" font-size="15" fill="#c5d0df">Bounded local system comparison, not Internet performance or an equivalent-security comparison.</text>
 </g></svg>

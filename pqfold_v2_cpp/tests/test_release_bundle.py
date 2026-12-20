@@ -12,13 +12,14 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "build_release_bundle.py"
 RELEASE_DOCS = (
+    "SECURITY.md",
     "pqfold_v2_cpp/docs/audit_pack/sbom.cdx.json",
     "pqfold_v2_cpp/docs/audit_pack/AUDIT_SCOPE.md",
     "pqfold_v2_cpp/docs/audit_pack/APPSEC_BRIEF.md",
     "pqfold_v2_cpp/THIRD_PARTY_NOTICES.md",
     "pqfold_v2_cpp/COMMERCIAL_LICENSING.md",
     "pqfold_v2_cpp/docs/audit_pack/VERIFICATION_SUMMARY.md",
-    "pqfold_v2_cpp/docs/RELEASE_NOTES_V2_2_0.md",
+    "pqfold_v2_cpp/docs/RELEASE_NOTES_V2_2_1.md",
     "pqfold_v2_cpp/docs/assets/arena-v22-comparison.svg",
 )
 
@@ -56,7 +57,7 @@ class ReleaseBundleTests(unittest.TestCase):
         ] + ["include/pqfold_v2.h"]
         rows = []
         for index, name in enumerate(core_paths):
-            line_count = 169 if index < 3 else 168
+            line_count = 185 if index < 13 else 184
             contents = b"core fixture line\n" * line_count
             path = self.repo / "pqfold_v2_cpp" / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -68,7 +69,7 @@ class ReleaseBundleTests(unittest.TestCase):
 
         scope = (
             "# Audit scope fixture\n\n"
-            "This fixture records 41 critical files and 6,891 lines.\n\n"
+            "This fixture records 41 critical files and 7,557 lines.\n\n"
             "| File | Lines | SHA-256 |\n|---|---:|---|\n"
             + "\n".join(rows)
             + "\n"
@@ -83,22 +84,22 @@ class ReleaseBundleTests(unittest.TestCase):
             "metadata": {
                 "component": {
                     "type": "library",
-                    "bom-ref": "pkg:generic/pqfold-v2@2.2.0",
+                    "bom-ref": "pkg:generic/pqfold-v2@2.2.1",
                     "name": "pqfold_v2",
-                    "version": "2.2.0",
-                    "purl": "pkg:generic/pqfold-v2@2.2.0",
+                    "version": "2.2.1",
+                    "purl": "pkg:generic/pqfold-v2@2.2.1",
                     "licenses": [{"expression": "AGPL-3.0-or-later"}],
                 },
                 "properties": [
                     {
                         "name": "pqfold:coreScope",
-                        "value": "41 files; 6891 lines; see AUDIT_SCOPE.md",
+                        "value": "41 files; 7557 lines; see AUDIT_SCOPE.md",
                     }
                 ],
             },
             "components": [],
             "dependencies": [
-                {"ref": "pkg:generic/pqfold-v2@2.2.0", "dependsOn": []}
+                {"ref": "pkg:generic/pqfold-v2@2.2.1", "dependsOn": []}
             ],
         }
         sbom_path = self.repo / "pqfold_v2_cpp/docs/audit_pack/sbom.cdx.json"
@@ -129,7 +130,7 @@ class ReleaseBundleTests(unittest.TestCase):
         output = self.base / "bundle-repro"
         result = self.run_cli(
             "--version",
-            "2.2.0",
+            "2.2.1",
             "--ref",
             "HEAD",
             "--output-dir",
@@ -138,14 +139,18 @@ class ReleaseBundleTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Reproducibility check: PASS (2/2)", result.stdout)
-        archive = output / "pqfold-v2.2.0-src.tar.gz"
+        archive = output / "pqfold-v2.2.1-src.tar.gz"
         self.assertTrue(archive.is_file())
         manifest = json.loads((output / "RELEASE_MANIFEST.json").read_text())
         self.assertEqual(manifest["core_inventory_files"], 41)
-        self.assertEqual(manifest["core_inventory_lines"], 6891)
-        self.assertTrue((output / "RELEASE_NOTES_V2_2_0.md").is_file())
-        self.assertTrue((output / "assets/arena-v22-comparison.svg").is_file())
+        self.assertEqual(manifest["core_inventory_lines"], 7557)
+        self.assertTrue((output / "SECURITY.md").is_file())
+        self.assertTrue((output / "RELEASE_NOTES_V2_2_1.md").is_file())
+        self.assertTrue((output / "arena-v22-comparison.svg").is_file())
+        self.assertFalse((output / "assets").exists())
         self.assertEqual(manifest["abi_exports"], 13)
+        sums = (output / "SHA256SUMS.txt").read_text(encoding="utf-8")
+        self.assertIn("  arena-v22-comparison.svg", sums)
 
     def test_refuses_output_inside_repository(self) -> None:
         output = self.repo / "nested-bundle"
@@ -157,13 +162,13 @@ class ReleaseBundleTests(unittest.TestCase):
     def test_rejects_outdated_core_line_count(self) -> None:
         scope_path = self.repo / "pqfold_v2_cpp/docs/audit_pack/AUDIT_SCOPE.md"
         scope = scope_path.read_text(encoding="utf-8")
-        scope_path.write_text(scope.replace(" | 169 | ", " | 168 | ", 1),
+        scope_path.write_text(scope.replace(" | 185 | ", " | 184 | ", 1),
                               encoding="utf-8", newline="\n")
         git(self.repo, "add", str(scope_path))
         git(self.repo, "commit", "--quiet", "-m", "stale scope")
         result = self.run_cli("--output-dir", str(self.base / "stale-bundle"))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("expected 6891", result.stderr)
+        self.assertIn("expected 7557", result.stderr)
 
     def test_verify_bundle_and_external_attachment(self) -> None:
         output = self.base / "bundle-verify"

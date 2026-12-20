@@ -1,10 +1,30 @@
-# PQ-Fold v2
+# PQ-Fold v2.2.1
 
-Experimental post-quantum transport with 576-byte cells and adaptive IR-RS
-Cauchy FEC, evaluated on lossy simulated channels. It combines X25519,
-ML-KEM-1024 and periodic HQC-5 with Zero-Glare Duplex Fold.
-It supports opt-in authenticated UDP/NAT roaming, pacing/chaff, and C0 fork
-detection. Clone and rollback detection have explicit limits below.
+**PQ-Fold is an embeddable C11 sans-IO library, not a standalone VPN.** ABI
+v2 exposes exactly 13 functions over a 41-file, 7,557-LOC audited core.
+It combines ML-KEM-1024, HQC-5, ML-DSA-87, and adaptive GF(2^8) FEC for
+post-quantum streams over lossy channels.
+
+[Project site](../docs/index.html) · [Security policy](../SECURITY.md) ·
+[Commercial licensing](COMMERCIAL_LICENSING.md) ·
+[pqfold@proton.me](mailto:pqfold@proton.me)
+
+## 60-Second Proof
+
+Run a Docker-backed one-trial smoke test at 30% loss (first image build may
+take longer; this is a quick check, not the 30-run release result):
+
+```sh
+python3 pqfold_v2_cpp/apps/netem_demo/bench.py --runs 1 --profiles 30% --systems pqfold_f0 --store-fs overlayfs --store-lease 64 --output "$(mktemp -d)/pqfold-30pct.jsonl"
+```
+
+## Architecture
+
+The sans-IO API leaves transport, clocks, and storage to the embedding
+application. `FrameChain` locks the session on authenticated fork evidence.
+The audited core has no OpenSSL API calls; the build uses liboqs and
+Monocypher. Supported build paths include x86_64, ARM64, musl, and the
+offline Rust `pqfold-sys` FFI.
 
 ## Target Operating Regimes
 
@@ -13,7 +33,7 @@ post-quantum streams (`X25519 + ML-KEM-1024 + HQC-5 v5.1.0`, `ML-DSA-87`,
 `AES-256-GCM-SIV`) under channel and host conditions where standard TLS 1.3
 and QUIC degrade or stall:
 
-- **Severe & bursty packet loss:** PQ-Fold f0 and f20 each completed 50/50
+- **Severe & bursty packet loss:** PQ-Fold f0 and f20 each completed 150/150
   transfers across the five v2.2 Arena profiles, including 40% symmetric loss
   and burst loss. The data plane uses adaptive C0 FEC and selective repair.
 - **Endpoint IP/port mobility (`F01`):** authenticated peer-address migration
@@ -24,7 +44,7 @@ and QUIC degrade or stall:
   testing remain open under `R21`).
 
 <!-- ARENA_V22_START -->
-## Arena v2.2 (`6d227e5`)
+## Four-way Arena v2.2 (`6d227e5`, n=10)
 
 ![Arena v2.2 completion and p95 latency](docs/assets/arena-v22-comparison.svg)
 
@@ -36,11 +56,35 @@ and QUIC degrade or stall:
 | 40% | 10/10; 2929.82; 6.01x | 10/10; 3134.18; 6.84x | 0/10; n/a; n/a | 4/10; 44061.20; 2.51x | 0/10; n/a; n/a |
 | gemodel | 10/10; 1233.97; 4.32x | 10/10; 1538.84; 4.66x | 9/10; 20717.82; 1.66x | 8/10; 7402.36; 1.85x | 9/10; 8251.22; 1.42x |
 
-Each cell is **completion; p95 milliseconds; median wire ratio**. Percentiles and wire ratios cover successful trials only; p95 is nearest-rank. Wire ratio is total endpoint transmitted bytes divided by the 65,536-byte payload. PQ-Fold f0 and f20 each completed **50/50** trials. The 250-trial matrix used Docker Desktop/WSL2, overlayfs and lease 64; it is a bounded system comparison, not Internet performance or equivalent security. WireGuard/TCP uses classical X25519, not a PQ KEM.
+Each cell is **completion; p95 milliseconds; median wire ratio**. Percentiles and wire ratios cover successful trials only; p95 is nearest-rank. Wire ratio is total endpoint transmitted bytes divided by the 65,536-byte payload. This five-system, 250-trial baseline used 10 trials per system/profile. Both are bounded local system comparisons, not Internet performance or equivalent-security claims. WireGuard/TCP uses classical X25519, not a PQ KEM.
 
 For selected loss cases, p95 is 3.6x lower for f20 than PQ-TLS at 15% (793.82 vs 2827.64 ms; both 10/10) and 46.1x lower for f0 than WireGuard/TCP at 30% (1315.91 vs 60607.99 ms; 10/10 vs 5/10). These are conditional comparisons, not a universal speedup; at 0% PQ-TLS and WireGuard/TCP have lower p95. The C11 ABI v2 is frozen at 13 exported functions.
 
-Details and open gates: [v2.2.0 release notes](docs/RELEASE_NOTES_V2_2_0.md).
+## PQ-Fold stability confirmation (v2.2.1, n=30)
+
+The independent confirmation ran on core `1f6e93d`, with overlayfs storage
+and lease 64. Each cell reports **completion; p50/p95 milliseconds; median
+wire ratio**.
+
+| Profile | PQ-Fold f0 | PQ-Fold f20 |
+|---|---|---|
+| 0% | 30/30; 256.19/262.65; 2.4226x | 30/30; 331.85/347.84; 4.1911x |
+| 15% | 30/30; 626.31/834.73; 3.4315x | 30/30; 670.91/945.87; 3.8087x |
+| 30% | 30/30; 1235.31/1813.05; 4.7234x | 30/30; 1167.26/1526.52; 5.0579x |
+| 40% | 30/30; 1894.75/2771.26; 5.7840x | 30/30; 2102.66/2902.41; 6.8769x |
+| gemodel | 30/30; 864.97/1521.96; 4.0303x | 30/30; 900.67/1708.47; 4.5254x |
+
+Both variants completed **150/150** trials. The one-sided exact
+Clopper-Pearson 95% upper bound on failure probability is 9.5034% per
+30-trial profile and 1.9773% per 150-trial variant aggregate. p50 is the
+median; p95 uses nearest rank. Percentiles and wire ratios use successful
+trials only. The f20 0% latency spread is consistent with the transfer
+finishing just before or after its 20-outgoing-C0-cell fold threshold; this
+is a cell-count boundary, not a 20 ms timer.
+Across all 150 trials, f0 measured p50/p95 894.67/2,119.53 ms and median
+wire ratio 4.0303x; f20 measured 914.22/2,347.17 ms and 4.5160x.
+
+Details and open gates: [v2.2.1 release notes](docs/RELEASE_NOTES_V2_2_1.md).
 <!-- ARENA_V22_END -->
 
 ## Local channel simulator
@@ -88,6 +132,30 @@ On Windows, run the same CMake commands with
 liboqs DLL must be available to the tests. The default CMake liboqs path
 points outside the standalone tree; supply this option explicitly.
 
+## Embedding
+
+The host application owns networking, clocks, storage, and event-loop policy.
+Build and install liboqs with ML-KEM-1024, HQC-5, and ML-DSA-87 first.
+
+Use CMake `FetchContent` from a consumer project:
+
+```cmake
+include(FetchContent)
+set(PQFOLD_OQS_DIR "/opt/liboqs" CACHE PATH "" FORCE)
+FetchContent_Declare(pqfold
+  GIT_REPOSITORY https://github.com/pqfold/pqfold.git
+  GIT_TAG v2.2.1
+  SOURCE_SUBDIR pqfold_v2_cpp
+)
+FetchContent_MakeAvailable(pqfold)
+target_link_libraries(my_app PRIVATE pqfold_v2::pqfold_v2)
+```
+
+For installed builds, link with `pkg-config --cflags --libs pqfold_v2`.
+Rust applications can use the offline `pqfold-sys` crate at
+`bindings/rust/pqfold-sys`; set `PQFOLD_LIB_DIR`, `PQFOLD_OQS_LIB_DIR`, and
+`PQFOLD_INCLUDE_DIR` to the installed components.
+
 ## Verification snapshot
 
 | Check | Recorded result and boundary |
@@ -99,12 +167,13 @@ points outside the standalone tree; supply this option explicitly.
 | ProVerif 2.05 | 21 reachable, 25 security queries proven, 0 unproved under the modeled assumptions. |
 | Fuzzing / Memcheck / TIMECOP | R17: 3 libFuzzer ASan/UBSan targets completed 3.3M+ runs with 0 crashes; Valgrind Memcheck passed 12/12 with 0 errors; `fuzz_timecop` on `54dd768` reported 0 errors for branchless POLYVAL. The external raw log SHA-256 is recorded in [R17_FUZZ_MEMCHECK_REPORT.md](docs/audit_pack/R17_FUZZ_MEMCHECK_REPORT.md). |
 
-## Current status & caveats
+## Scope & open gates
 
-No independent external audit has been completed. The v2.2.0 profile uses
+No independent external audit has been completed. The v2.2.1 profile uses
 liboqs 0.17.0, HQC-5 v5.1.0, ML-KEM-1024, ML-DSA-87, and 0 custom
 cryptographic primitives in the core. Independent audits R02/R10 remain open;
-physical ARM64 R19 and real KVM/TPM R21 remain open, and S16 remains open.
+physical ARM64 R19 and real KVM/TPM R21 remain open. The public security
+contact is [pqfold@proton.me](mailto:pqfold@proton.me).
 Roaming does not use a `PATH_CHALLENGE`: an on-path
 interceptor of a first undelivered packet may act as a NAT proxy. Hardware
 monotonic storage is needed for full-state rollback protection.
@@ -156,7 +225,8 @@ Review the [audit pack](docs/audit_pack/),
 [four-side Arena and wire-overhead ratio](apps/netem_demo/README.md),
 [OEM embedding guide](docs/EMBEDDING_GUIDE.md),
 [Rust FFI crate](bindings/rust/pqfold-sys/README.md),
-[security policy](SECURITY.md),
+[security policy](../SECURITY.md),
 [license](LICENSE), [commercial licensing](COMMERCIAL_LICENSING.md),
+[commercial OEM and audit inquiries](mailto:pqfold@proton.me),
 [third-party notices](THIRD_PARTY_NOTICES.md),
 [contribution policy and DCO](../CONTRIBUTING.md), and [REUSE metadata](REUSE.toml).

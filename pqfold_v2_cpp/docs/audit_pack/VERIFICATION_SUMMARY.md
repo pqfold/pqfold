@@ -3,23 +3,24 @@
 
 # P4D verification summary
 
-## v2.2.0 core snapshot `6d227e5`
+## v2.2.1 release baseline `1f6e93d`
 
-The 41 core files at `6d227e5761de5066d32de2420c812444c4469c87` match
-[AUDIT_SCOPE.md](AUDIT_SCOPE.md): 41/41 SHA-256 fingerprints and 6,891
+The 41 core files at `1f6e93d` match
+[AUDIT_SCOPE.md](AUDIT_SCOPE.md): 41/41 SHA-256 fingerprints and 7,557
 lines. Linux x86_64 Docker verification passed 36/36 CTests, the two sans-IO
-examples, and the offline Rust test; the first x86 run exposed an overly
-strict roaming duplicate-status assertion and the corrected rerun passed.
-ARM64/QEMU passed 7/7 selected tests; a direct AEAD test printed `(ARMv8
-hardware)` under emulation. Both builds checked exactly 13 dynamic exports.
-KAT and Python/C++ interoperability passed. Physical ARM64 remains open.
+examples, and the offline Rust test. ARM64/QEMU passed 7/7 selected tests;
+a direct AEAD test printed `(ARMv8 hardware)` under emulation. Both builds
+checked exactly 13 dynamic exports. KAT and Python/C++ interoperability
+passed. Physical ARM64 remains open.
 
-The v2.2 Arena used this core, five profiles, 10 trials per system, a 65,536
-byte stream, overlayfs and lease 64. PQ-Fold f0 and f20 each completed
-50/50. Failed comparator trials are retained, and latency percentiles cover
-only successful trials. See [v2.2.0 release notes](../RELEASE_NOTES_V2_2_0.md)
-for the results and limitations. The raw JSONL and summary are external
-release evidence, not included in the repository.
+The four-way v2.2 Arena baseline used five systems, five profiles, and
+10 trials per system/profile. The independent v2.2.1 confirmation on core
+`1f6e93d` used 30 trials per profile for f0 and f20; each completed 150/150
+overall (30/30 in every profile). The exact one-sided 95% Clopper-Pearson
+upper failure bound is 9.50% per 30-trial profile and 1.98% per 150-trial
+system aggregate. Latency and wire-overhead summaries use successful trials.
+Raw JSONL and summary files are external release evidence. See the
+[v2.2.1 release notes](../RELEASE_NOTES_V2_2_1.md) for tables and scope.
 
 ## Dependency and regression verification at `2bb5382`
 
@@ -305,8 +306,8 @@ for `node_fsm.cpp` without warnings.
 | Arena P2A | Prior project statement reports a 28–40% overhead reduction | Raw benchmark inputs and logs are not included here; this figure was not independently reproduced in P4D and is not security evidence. |
 
 The NLM-512 research implementation and diagnostic material were spun out
-into the standalone `D:\projekt\nlm512` project; they are not part of the
-PQ-Fold protocol or this repository's current verification scope.
+into a standalone NLM-512 repository; they are not part of the PQ-Fold
+protocol or this repository's current verification scope.
 
 `GATE3_REPORT.md` further records that ML-DSA ACVP SigVer covered 15/60
 cases and that the HQC vectors use revision `161cd4f`, not the final NIST
