@@ -1972,6 +1972,157 @@ void selective_retransmit(unsigned lost, bool lose_ack) {
           "selective recovery did not deliver the stream before RTO");
     for (unsigned i = 0; i < lost; ++i) check(recovered[i], "missing cell was not retransmitted");
 }
+void fast_nack_rearms_after_lost_retry() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    std::array<std::uint8_t, 4 * 452> payload{};
+    f.a->send(payload, f.now);
+    std::array<Cell576, 4> cells{};
+    for (auto& cell : cells) {
+        const auto sent = f.a->tx_cell(f.now++);
+        check(sent.has_value(), "fast rearm setup missing C0");
+        cell = *sent;
+    }
+    for (unsigned i : {1u, 2u})
+        check(f.b->rx_cell(cells[i], text("A"), f.now) == RxStatus::new_accept,
+              "fast rearm setup rejected C0");
+    const auto ack = f.b->tx_cell(f.now);
+    check(ack && f.a->rx_cell(*ack, text("B"), f.now) == RxStatus::new_accept,
+          "fast rearm setup missing SACK");
+    const auto retry = f.a->tx_cell(f.now);
+    check(retry && *retry == cells[0], "initial fast retransmit missing");
+    const auto retry_time = f.now;
+    f.now += 16;
+    check(f.b->rx_cell(cells[3], text("A"), f.now) == RxStatus::new_accept,
+          "fresh SACK setup rejected C0");
+    const auto fresh_ack = f.b->tx_cell(f.now);
+    check(fresh_ack && f.b->inspect_outgoing_for_test(*fresh_ack).sack_mask() != 0 &&
+          f.a->rx_cell(*fresh_ack, text("B"), f.now) == RxStatus::new_accept,
+          "fresh SACK rejected");
+    std::optional<Cell576> second;
+    for (f.now = retry_time + 25; f.now < retry_time + 150 && !second; ++f.now) {
+        for (unsigned i = 0; i < 4 && !second; ++i) {
+            const auto sent = f.a->tx_cell(f.now);
+            if (sent && *sent == cells[0]) second = sent;
+        }
+    }
+    check(second && *second == cells[0], "fresh SACK did not rearm fast retransmit");
+    check(f.b->rx_cell(*second, text("A"), f.now) == RxStatus::new_accept,
+          "rearmed retransmit rejected");
+    std::array<std::uint8_t, 4 * 452> output{};
+    check(f.b->recv(output) == payload.size() && output == payload, "rearmed delivery failed");
+}
+void tail_retry_is_bounded() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    std::array<std::uint8_t, 68> payload{};
+    f.a->send(payload, f.now);
+    const auto original = f.a->tx_cell(f.now++);
+    check(original && f.a->inspect_outgoing_for_test(*original).app().size() == payload.size(),
+          "tail setup missing application C0");
+    for (unsigned retry = 0; retry < 8; ++retry) {
+        const auto deadline = f.now + 100;
+        std::optional<Cell576> found;
+        while (f.now <= deadline && !found) {
+            const auto sent = f.a->tx_cell(f.now++);
+            if (sent && *sent == *original) found = sent;
+        }
+        check(found.has_value(), "tail retry exceeded probe interval");
+        if (retry == 7) {
+            check(f.b->rx_cell(*found, text("A"), f.now) == RxStatus::new_accept,
+                  "tail probe rejected");
+            std::array<std::uint8_t, 68> output{};
+            check(f.b->recv(output) == payload.size() && output == payload, "tail probe delivery failed");
+        }
+    }
+}
+void zero_loss_has_no_c0_parity() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    std::array<std::uint8_t, 4 * 452> payload{};
+    f.a->send(payload, f.now);
+    std::array<std::uint8_t, 4 * 452> output{};
+    std::size_t received = 0;
+    for (unsigned tick = 0; tick < 200; ++tick, ++f.now) {
+        if (auto cell = f.a->tx_cell(f.now)) {
+            check(f.a->inspect_outgoing_for_test(*cell).kind != 6, "zero loss emitted C0 parity");
+            check(f.b->rx_cell(*cell, text("A"), f.now) != RxStatus::fork_locked, "clean C0 forked");
+        }
+        if (auto cell = f.b->tx_cell(f.now)) {
+            check(f.b->inspect_outgoing_for_test(*cell).kind != 6, "zero loss emitted reverse C0 parity");
+            check(f.a->rx_cell(*cell, text("B"), f.now) != RxStatus::fork_locked, "clean ACK forked");
+        }
+        received += f.b->recv(std::span(output).subspan(received));
+    }
+    check(received == payload.size() && output == payload, "clean C0 delivery failed");
+    check(f.a->info().p_hat == 0 && f.b->info().p_hat == 0, "clean C0 estimated loss");
+}
+void train_c0_loss(Fixture& f) {
+    std::array<std::uint8_t, 3 * 452> training{};
+    f.a->send(training, f.now);
+    std::array<Cell576, 3> initial{};
+    unsigned collected = 0;
+    for (unsigned i = 0; i < 20 && collected < initial.size(); ++i) {
+        auto cell = f.a->tx_cell(f.now);
+        if (!cell) continue;
+        const auto inner = f.a->inspect_outgoing_for_test(*cell);
+        if (inner.kind == 1 && !inner.app().empty()) initial[collected++] = *cell;
+        else check(f.b->rx_cell(*cell, text("A"), f.now) != RxStatus::fork_locked, "training control forked");
+    }
+    check(collected == initial.size(), "FEC training cells missing");
+    check(f.b->rx_cell(initial[1], text("A"), f.now) == RxStatus::new_accept &&
+          f.b->rx_cell(initial[2], text("A"), f.now) == RxStatus::new_accept, "FEC training gap rejected");
+    const auto ack = f.b->tx_cell(f.now);
+    check(ack && f.a->rx_cell(*ack, text("B"), f.now) == RxStatus::new_accept &&
+          f.a->info().p_hat >= 0.02, "FEC training did not estimate loss");
+    bool repaired_training = false;
+    for (unsigned i = 0; i < 10 && !repaired_training; ++i) {
+        auto cell = f.a->tx_cell(f.now);
+        if (cell && *cell == initial[0]) {
+            check(f.b->rx_cell(*cell, text("A"), f.now) == RxStatus::new_accept, "training repair rejected");
+            repaired_training = true;
+        }
+    }
+    check(repaired_training, "FEC training retransmit missing");
+    std::array<std::uint8_t, 3 * 452> discarded{};
+    check(f.b->recv(discarded) == training.size(), "FEC training delivery missing");
+}
+void c0_fec_recovers_block_and_tail() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    for (unsigned i = 0; i < 100; ++i) f.pump();
+    train_c0_loss(f);
+    std::array<std::uint8_t, 9 * 434 - 3> payload{};
+    for (std::size_t i = 0; i < payload.size(); ++i) payload[i] = static_cast<std::uint8_t>(i);
+    const auto base = f.a->info().c0_tx_seq + 1;
+    f.a->send(payload, f.now);
+    std::array<bool, 9> sent{};
+    unsigned parity_count = 0;
+    std::array<std::uint8_t, 9 * 434> output{};
+    std::size_t received = 0;
+    for (unsigned attempt = 0; attempt < 80 && received < payload.size(); ++attempt) {
+        const auto cell = f.a->tx_cell(f.now);
+        if (!cell) break;
+        const auto inner = f.a->inspect_outgoing_for_test(*cell);
+        if (inner.kind == 1 && inner.c0_seq >= base && inner.c0_seq < base + sent.size()) {
+            const auto index = static_cast<std::size_t>(inner.c0_seq - base);
+            check(!sent[index], "C0 FEC needed a retransmission");
+            sent[index] = true;
+            check(inner.c0_fec_enabled(), "C0 FEC source flag missing");
+            if (index == 1 || index == 4 || index == 8) continue;
+        } else if (inner.kind == 6) {
+            ++parity_count;
+        }
+        check(f.b->rx_cell(*cell, text("A"), f.now) == RxStatus::new_accept, "C0 FEC cell rejected");
+        received += f.b->recv(std::span(output).subspan(received));
+    }
+    check(parity_count >= 3 && received == payload.size() &&
+          std::equal(payload.begin(), payload.end(), output.begin()), "C0 FEC recovery failed");
+    check(f.b->info().state == NodeState::active, "C0 FEC violated FrameChain");
+}
 void impossible_sack_rejected() {
     Fixture f(SessionMode::strict_wait_ack);
     f.ready();
@@ -2093,6 +2244,10 @@ int main() {
         selective_retransmit(2, false);
         selective_retransmit(3, false);
         selective_retransmit(1, true);
+        fast_nack_rearms_after_lost_retry();
+        tail_retry_is_bounded();
+        zero_loss_has_no_c0_parity();
+        c0_fec_recovers_block_and_tail();
         impossible_sack_rejected();
         periodic_loss_phase_matrix();
     }

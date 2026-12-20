@@ -1,5 +1,6 @@
 """Generation-local state retained while old traffic drains."""
 from collections import OrderedDict, deque
+import math
 
 from . import framing, ir_fec, primitives as p
 from .duplex import NO_DEEP_BINDING
@@ -34,6 +35,10 @@ class EpochState:
         self.nack = (0, 0)
         self.controls = {}
         self.fec = FecManager(alpha)
+        self.c0_loss = ir_fec.LossEstimator(alpha)
+        self.c0_loss_sampled = set()
+        self.c0_fec_tx = deque()
+        self.c0_fec_rx = {}
         self.outbound = OrderedDict()
         self.completed = {}
         self.fold = self.candidate = None
@@ -60,7 +65,7 @@ class EpochState:
             if accepted is False:
                 raise RollbackRejected("monotonic callback rejected C0")
 
-    def make_c0(self, data, deep, callback, *, checked=False):
+    def make_c0(self, data, deep, callback, *, checked=False, c0_fec=False):
         if len(self.unacked) >= 64 or self.tx_seq >= 2**64 - 1:
             raise RuntimeError("C0 window full or sequence exhausted")
         seq = self.tx_seq + 1
@@ -69,7 +74,7 @@ class EpochState:
         deep_id = deep.pending_ack
         sack_mask = self.rx.sack_mask() if len(data) <= 444 else 0
         payload = framing.pack_c0(seq, self.tx_parent, self.rx.contiguous, self.peer_digest,
-                                  self.nack[0], self.nack[1], deep_id, data, sack_mask)
+                                  self.nack[0], self.nack[1], deep_id, data, sack_mask, c0_fec)
         if self.nonce >= 2**64 - 1:
             raise OverflowError("cell nonce exhausted")
         nonce = self.nonce + 1
@@ -99,6 +104,9 @@ class EpochState:
         else:
             first, retries = self.sent_samples[seq]
             self.sent_samples[seq] = (first, retries + 1)
+            if entry[2] and seq not in self.c0_loss_sampled:
+                self.c0_loss.update(1.0)
+                self.c0_loss_sampled.add(seq)
         entry[1] = now_ms
         if self.sent_sack[seq]:
             self.last_gap_ack_ms = now_ms
@@ -121,11 +129,15 @@ class EpochState:
         for seq in acknowledged:
             if seq <= ack:
                 eliciting = eliciting or self.unacked[seq][2]
+                if (seq in self.sent_samples and not self.sent_samples[seq][1] and
+                        seq not in self.c0_loss_sampled):
+                    self.c0_loss.update(0.0)
                 del self.unacked[seq]
                 self.sent_samples.pop(seq, None)
                 self.sent_sack.pop(seq, None)
                 self.sacked.discard(seq)
                 self.fast_pending.pop(seq, None)
+                self.c0_loss_sampled.discard(seq)
         while self.app and self.app[0] not in self.unacked:
             self.app.popleft()
         return eliciting
@@ -152,9 +164,131 @@ class EpochState:
                 if seq in self.unacked:
                     self.sacked.add(seq)
                     self.fast_pending.pop(seq, None)
+                    if not self.sent_samples[seq][1] and seq not in self.c0_loss_sampled:
+                        self.c0_loss.update(0.0)
+                        self.c0_loss_sampled.add(seq)
             elif (higher and seq in self.unacked and self.unacked[seq][1] is not None and
                   seq not in self.sacked):
                 self.fast_pending[seq] = max(self.fast_pending.get(seq, 0), higher)
+                if seq not in self.c0_loss_sampled:
+                    self.c0_loss.update(1.0)
+                    self.c0_loss_sampled.add(seq)
+
+    @staticmethod
+    def _c0_fec_source(cell, inner):
+        if inner["kind"] != 1 or not inner["c0_fec"]:
+            raise ValueError("invalid C0 FEC source")
+        raw = framing.pack_c0(inner["c0_seq"], inner["parent"], inner["peer_rx_ack"],
+                              inner["contrib_ack_digest"], inner["ir_nack_msg_id"],
+                              inner["ir_nack_missing"], inner["deep_ack_id"],
+                              inner["app_payload"], inner["sack_mask"], True)
+        if any(raw[534:]):
+            raise ValueError("invalid compact C0")
+        return cell[6:14] + raw[9:534]
+
+    def queue_c0_fec(self, base, k, loss):
+        if not 1 <= base < 2**64 or not 1 <= k <= 8 or base + k > 2**64 or not 0.02 <= loss <= 0.5:
+            raise ValueError("invalid C0 FEC block")
+        count = min(4, math.ceil(k * loss * 1.25))
+        if len(self.c0_fec_tx) + count > 256:
+            raise RuntimeError("C0 FEC queue limit exceeded")
+        data = []
+        for seq in range(base, base + k):
+            cell = self.unacked[seq][0]
+            inner = framing.open_cell(self.tx_key, cell, self.h0, self.sender, self.receiver)
+            if inner["c0_seq"] != seq:
+                raise ValueError("invalid C0 FEC sequence")
+            data.append(self._c0_fec_source(cell, inner))
+        for index in range(count):
+            self.c0_fec_tx.append((base, k, index, ir_fec.encode_shard(data, k + index)))
+
+    def poll_c0_fec(self):
+        while self.c0_fec_tx:
+            base, k, index, shard = self.c0_fec_tx[0]
+            entries = [self.unacked[seq] for seq in range(base, base + k) if seq in self.unacked]
+            if not entries:
+                self.c0_fec_tx.popleft()
+                continue
+            if any(entry[1] is None for entry in entries):
+                return None
+            if sum(entry[1] is not None and seq not in self.sacked
+                   for seq, entry in self.unacked.items()) >= 64:
+                return None
+            if self.nonce >= 2**32:
+                raise OverflowError("epoch cell limit reached")
+            payload = framing.pack_c0_fec(base, k, index, shard)
+            cell = framing.seal_cell(self.tx_key, 0x22, self.direction, self.generation,
+                                     (self.nonce + 1) | framing.C0_FEC_NONCE_DOMAIN,
+                                     self.h0, self.sender, self.receiver, payload)
+            self.nonce += 1
+            self.c0_fec_tx.popleft()
+            return cell
+        return None
+
+    def receive_c0_fec(self, inner, now_ms):
+        base, k = inner["c0_fec_base"], inner["c0_fec_k"]
+        end = base + k - 1
+        if end <= self.rx.contiguous:
+            return
+        if end - self.rx.contiguous > 64:
+            raise ValueError("C0 FEC outside receive window")
+        self.c0_fec_rx = {key: value for key, value in self.c0_fec_rx.items()
+                          if key[0] + key[1] - 1 > self.rx.contiguous and
+                          now_ms - value[0] < 10000}
+        key = (base, k)
+        if key not in self.c0_fec_rx:
+            if len(self.c0_fec_rx) >= 16:
+                raise ValueError("C0 FEC reassembly limit exceeded")
+            self.c0_fec_rx[key] = (now_ms, {})
+        shards = self.c0_fec_rx[key][1]
+        index, shard = inner["c0_fec_index"], inner["c0_fec_shard"]
+        if index in shards and shards[index] != shard:
+            raise ValueError("conflicting C0 FEC shard")
+        shards[index] = shard
+
+    def recover_c0_fec(self, now_ms):
+        for (base, k), (started, parity) in list(self.c0_fec_rx.items()):
+            key = (base, k)
+            if base + k - 1 <= self.rx.contiguous or now_ms - started >= 10000:
+                del self.c0_fec_rx[key]
+                continue
+            shards, indices, missing = [], [], []
+            invalid = False
+            for i in range(k):
+                item = self.rx.c0.get(base + i)
+                if item is None:
+                    missing.append(i)
+                    continue
+                cell = item["cell"]
+                inner = framing.open_cell(self.rx_key, cell, self.h0, self.receiver, self.sender)
+                if inner["kind"] != 1 or not inner["c0_fec"]:
+                    invalid = True
+                    break
+                shards.append(self._c0_fec_source(cell, inner))
+                indices.append(i)
+            if invalid:
+                del self.c0_fec_rx[key]
+                continue
+            for index in range(4):
+                if len(shards) == k:
+                    break
+                if index in parity:
+                    shards.append(parity[index])
+                    indices.append(k + index)
+            if len(shards) < k or not missing:
+                continue
+            data = ir_fec.decode_shards(shards, indices, k * framing.C0_FEC_SHARD_SIZE)
+            shard = data[missing[0] * framing.C0_FEC_SHARD_SIZE:(missing[0] + 1) * framing.C0_FEC_SHARD_SIZE]
+            nonce = int.from_bytes(shard[:8], "big")
+            if not 1 <= nonce <= 2**32:
+                raise ValueError("invalid reconstructed C0 nonce")
+            plain = b"\x01" + (base + missing[0]).to_bytes(8, "big") + shard[8:] + bytes(10)
+            inner = framing.unpack_inner(plain, 0x22, 3 - self.direction, self.generation)
+            if not inner["c0_fec"]:
+                raise ValueError("invalid reconstructed C0")
+            return framing.seal_cell(self.rx_key, 0x22, 3 - self.direction, self.generation,
+                                     nonce, self.h0, self.receiver, self.sender, plain)
+        return None
 
     def queue_fec(self, msg_id, stream, payload, now_ms):
         k = {0x11: 7, 0x12: 15, 0x13: 29}[stream]

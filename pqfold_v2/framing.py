@@ -2,6 +2,9 @@
 from .primitives import (_size, _u32, aes256_gcm_siv_open, aes256_gcm_siv_seal,
                          frame, validate_ids)
 
+C0_FEC_SHARD_SIZE = 533
+C0_FEC_NONCE_DOMAIN = 1 << 63
+
 
 def _uint(n, width):
     if not isinstance(n, int) or not 0 <= n < 1 << (width * 8):
@@ -57,9 +60,9 @@ def _nack(msg_id, missing):
 
 
 def pack_c0(c0_seq, parent, peer_rx_ack, contrib_ack_digest, ir_nack_msg_id,
-            ir_nack_missing, deep_ack_id, app_payload, sack_mask=0):
+            ir_nack_missing, deep_ack_id, app_payload, sack_mask=0, c0_fec=False):
     _uint(sack_mask, 8)
-    if c0_seq == 0 or len(app_payload) > (444 if sack_mask else 452):
+    if c0_seq == 0 or len(app_payload) > (434 if c0_fec else 444 if sack_mask else 452):
         raise ValueError("invalid C0 sequence or app length")
     if deep_ack_id == 0:
         raise ValueError("reserved deep acknowledgement ID")
@@ -67,7 +70,7 @@ def pack_c0(c0_seq, parent, peer_rx_ack, contrib_ack_digest, ir_nack_msg_id,
     return (b"\x01" + _uint(c0_seq, 8) + _size(parent, 32, "parent") + _uint(peer_rx_ack, 8) +
             _size(contrib_ack_digest, 32, "contribution digest") + _uint(ir_nack_msg_id, 4) +
             _uint(ir_nack_missing, 1) + _uint(deep_ack_id, 4) +
-            _uint(len(app_payload) | (0x8000 if sack_mask else 0), 2) +
+            _uint(len(app_payload) | (0x8000 if sack_mask else 0) | (0x4000 if c0_fec else 0), 2) +
             (_uint(sack_mask, 8) if sack_mask else b"") + app_payload +
             bytes((444 if sack_mask else 452) - len(app_payload)))
 
@@ -87,6 +90,11 @@ def pack_fec(stream_type, msg_id, shard_idx, k, orig_len, shard, peer_rx_ack=0,
 
 def pack_chaff():
     return b"\x03" + bytes(543)
+
+def pack_c0_fec(base, k, index, shard):
+    if not 1 <= base < 2**64 or not 1 <= k <= 8 or index not in range(4) or base + k > 2**64:
+        raise ValueError("invalid C0 FEC header")
+    return b"\x06" + _uint(base, 8) + bytes((k, index)) + _size(shard, C0_FEC_SHARD_SIZE, "C0 FEC shard")
 
 
 def pack_path(kind, token):
@@ -121,18 +129,21 @@ def unpack_inner(payload, phase, direction, generation):
     if kind == 1 and phase == 0x22:
         seq = int.from_bytes(payload[1:9], "big")
         flags_and_length = int.from_bytes(payload[90:92], "big")
-        n = flags_and_length & 0x7fff
+        n = flags_and_length & 0x3fff
         offset = 100 if flags_and_length & 0x8000 else 92
         sack_mask = int.from_bytes(payload[92:100], "big") if offset == 100 else 0
         _nack(int.from_bytes(payload[81:85], "big"), payload[85])
-        if (not seq or n > 544 - offset or int.from_bytes(payload[86:90], "big") == 0 or
+        if (not seq or n > 544 - offset or
+                (flags_and_length & 0x4000 and n > 434) or
+                int.from_bytes(payload[86:90], "big") == 0 or
                 (offset == 100 and not sack_mask) or any(payload[offset + n:])):
             raise ValueError("invalid C0 payload")
         return dict(kind=kind, c0_seq=seq, parent=payload[9:41],
                     peer_rx_ack=int.from_bytes(payload[41:49], "big"),
                     contrib_ack_digest=payload[49:81], ir_nack_msg_id=int.from_bytes(payload[81:85], "big"),
                     ir_nack_missing=payload[85], deep_ack_id=int.from_bytes(payload[86:90], "big"),
-                    app_payload=payload[offset:offset + n], sack_mask=sack_mask)
+                    app_payload=payload[offset:offset + n], sack_mask=sack_mask,
+                    c0_fec=bool(flags_and_length & 0x4000))
     if kind == 2:
         _fec_check(payload, phase, direction, generation)
         return dict(kind=kind, stream_type=payload[1], msg_id=int.from_bytes(payload[2:6], "big"),
@@ -140,6 +151,12 @@ def unpack_inner(payload, phase, direction, generation):
                     shard=payload[12:524], piggyback_ack=payload[524:])
     if kind == 3 and phase == 0x22 and not any(payload[1:]):
         return dict(kind=kind)
+    if kind == 6 and phase == 0x22:
+        base, k, index = int.from_bytes(payload[1:9], "big"), payload[9], payload[10]
+        if not base or not 1 <= k <= 8 or index >= 4 or base + k > 2**64:
+            raise ValueError("invalid C0 FEC header")
+        return dict(kind=kind, c0_fec_base=base, c0_fec_k=k,
+                    c0_fec_index=index, c0_fec_shard=payload[11:])
     if kind in (4, 5) and phase == 0x22 and payload[1] == 8 and not any(payload[10:]):
         return dict(kind=kind, path_token=payload[2:10])
     raise ValueError("invalid inner payload or phase")
@@ -158,7 +175,9 @@ def seal_cell(key, phase, direction, generation, cell_nonce, context, sender, re
     validate_ids(sender, receiver)
     _size(context, 32, "context")
     header = _header(phase, direction, generation, cell_nonce)
-    unpack_inner(payload, phase, direction, generation)
+    inner = unpack_inner(payload, phase, direction, generation)
+    if bool(cell_nonce & C0_FEC_NONCE_DOMAIN) != (inner["kind"] == 6):
+        raise ValueError("invalid cell nonce domain")
     nonce = header[2:14]
     return header + aes256_gcm_siv_seal(key, nonce, payload, frame(b"PQFOLD_V2_CELL", header, context, sender, receiver))
 
@@ -174,4 +193,7 @@ def open_cell(key, cell, context, sender, receiver):
         raise ValueError("nonzero reserved")
     payload = aes256_gcm_siv_open(key, header[2:14], cell[16:],
                                    frame(b"PQFOLD_V2_CELL", header, context, sender, receiver))
-    return unpack_inner(payload, phase, direction, generation)
+    inner = unpack_inner(payload, phase, direction, generation)
+    if bool(nonce & C0_FEC_NONCE_DOMAIN) != (inner["kind"] == 6):
+        raise ValueError("invalid cell nonce domain")
+    return inner

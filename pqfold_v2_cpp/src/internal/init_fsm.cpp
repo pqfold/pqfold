@@ -58,7 +58,7 @@ struct InitFSM::State {
     std::uint64_t max_nonce = 0, last_retry = 0, out_start = 0, last_tx_nonce = 0;
     std::uint32_t out_id = 1;
     std::uint8_t out_kind = 0;
-    unsigned attempts = 0;
+    unsigned attempts = 0, cookie_retry_count = 0;
     std::size_t verify_count = 0;
     bool started = false, responder_state = false, locked = false, hs_erased = false, cookie_received = false;
     explicit State(double value) : fec(value), alpha(value) {}
@@ -130,6 +130,7 @@ std::unique_ptr<InitFSM> InitFSM::clone_for_test(const Identity& identity) const
     }
     d.nonces = s_->nonces; d.validated_init = s_->validated_init;
     d.max_nonce = s_->max_nonce; d.last_retry = s_->last_retry; d.out_start = s_->out_start;
+    d.cookie_retry_count = s_->cookie_retry_count;
     d.last_tx_nonce = s_->last_tx_nonce; d.out_id = s_->out_id; d.out_kind = s_->out_kind;
     d.attempts = s_->attempts; d.verify_count = s_->verify_count;
     d.started = s_->started; d.responder_state = s_->responder_state;
@@ -179,7 +180,7 @@ void InitFSM::start_outbound(std::uint8_t kind, Bytes data, unsigned k, Bytes pr
     s_->out_prefix.fill(0);
     if (kind != 4) copy(prefix, s_->out_prefix);
     s_->outbound = std::move(outbound);
-    s_->out_kind = kind; s_->out_start = now; s_->last_retry = now;
+    s_->out_kind = kind; s_->out_start = now; s_->last_retry = now; s_->cookie_retry_count = 0;
 }
 void InitFSM::connect(Bytes addr, std::uint64_t now) {
     if (role_ != Role::initiator || s_->started || addr.empty()) throw std::invalid_argument("invalid connect");
@@ -334,10 +335,14 @@ std::optional<Cell576> InitFSM::poll(std::uint64_t now, NextNonceFn nonce, void*
     if (now < s_->out_start || now < s_->last_retry) throw std::invalid_argument("invalid INIT time");
     if (now - s_->out_start >= 10000) throw FecTimeout("INIT delivery deadline exceeded");
     const bool awaiting_cookie = s_->out_kind == 2 && !s_->cookie_received;
-    const auto retry_ms = awaiting_cookie ? 150u : 40u;
+    constexpr std::array<unsigned, 4> cookie_retry_ms{50, 75, 110, 160};
+    const auto retry_ms = awaiting_cookie ?
+        cookie_retry_ms[std::min<std::size_t>(s_->cookie_retry_count, cookie_retry_ms.size() - 1)] : 40u;
     if (!s_->outbound->pending() && now - s_->last_retry >= retry_ms) {
         s_->outbound->request(awaiting_cookie ? 1 : 3, now, now);
         s_->last_retry = now;
+        if (awaiting_cookie && s_->cookie_retry_count < cookie_retry_ms.size() - 1)
+            ++s_->cookie_retry_count;
     }
     if (s_->out_kind == 4 && (!nonce || !s_->result || s_->hs_erased))
         throw std::invalid_argument("missing INIT nonce generator or handshake key");

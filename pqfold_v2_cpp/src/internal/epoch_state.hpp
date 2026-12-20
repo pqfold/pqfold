@@ -36,6 +36,7 @@ struct EpochState {
         std::uint64_t sack_mask = 0;
         bool selectively_acked = false;
         unsigned fast_nack_higher = 0;
+        bool loss_sampled = false;
     };
     struct Outbound {
         std::uint8_t stream;
@@ -46,6 +47,16 @@ struct EpochState {
         std::optional<std::uint64_t> last_feedback;
         std::deque<std::uint64_t> feedback_ids;
     };
+    struct C0FecTx {
+        std::uint64_t base;
+        std::uint8_t k, index;
+        std::array<std::uint8_t, kC0FecShardSize> shard{};
+    };
+    struct C0FecRx {
+        std::uint64_t started;
+        std::uint8_t mask = 0;
+        std::array<std::array<std::uint8_t, kC0FecShardSize>, 4> shards{};
+    };
     EpochState(std::uint32_t generation, Bytes rk, Bytes h0, Bytes sender, Bytes receiver,
                std::uint8_t direction, double alpha);
     ~EpochState();
@@ -54,13 +65,18 @@ struct EpochState {
     std::uint64_t next_nonce();
     void check_monotonic(MonotonicFn callback, void* context, std::uint64_t seq) const;
     std::pair<std::uint64_t, Cell576> make_c0(Bytes data, DeepManager& deep,
-                                               MonotonicFn callback, void* context, bool checked = false);
+                                               MonotonicFn callback, void* context, bool checked = false,
+                                               bool c0_fec = false);
     void mark_sent(std::uint64_t seq, std::uint64_t now_ms);
     std::uint64_t retransmit_delay(std::uint64_t seq, std::uint32_t retransmits) const;
     bool acknowledge(std::uint64_t ack, std::uint64_t now_ms = 0);
     bool ack_is_possible(std::uint64_t ack) const;
     bool sack_is_possible(std::uint64_t ack, std::uint64_t mask) const;
     void apply_sack(std::uint64_t ack, std::uint64_t mask);
+    void queue_c0_fec(std::uint64_t base, std::uint8_t k, double loss);
+    std::optional<Cell576> poll_c0_fec();
+    void receive_c0_fec(const InnerCell& inner, std::uint64_t now);
+    std::optional<Cell576> recover_c0_fec(std::uint64_t now);
     bool has_unacked_app() const;
     void queue_fec(std::uint32_t id, std::uint8_t stream, Bytes data, std::uint64_t now_ms);
     void feedback(std::uint32_t id, unsigned missing, std::uint64_t now_ms, std::uint64_t feedback_id);
@@ -74,6 +90,9 @@ struct EpochState {
     std::uint8_t direction;
     std::unique_ptr<FrameChain> rx;
     FecManager fec;
+    LossEstimator c0_loss;
+    std::deque<C0FecTx> c0_fec_tx;
+    std::map<std::pair<std::uint64_t, std::uint8_t>, C0FecRx> c0_fec_rx;
     std::map<std::uint64_t, Unacked> unacked;
     std::deque<std::uint64_t> app;
     std::map<std::uint64_t, InnerCell> controls;

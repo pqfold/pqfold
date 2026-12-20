@@ -24,8 +24,10 @@ class FrameChain:
         self.contiguous = 0
         self.max_seq = 0
         self.max_nonce = 0
+        self.max_parity_nonce = 0
         self.c0 = {}
         self.other = {}
+        self.parity = {}
 
     def _fork(self, inner):
         self.locked = True
@@ -51,6 +53,15 @@ class FrameChain:
         if ack > highest_sent:
             raise ValueError("ACK exceeds highest sent C0")
         nonce = int.from_bytes(cell[6:14], "big")
+        if inner["kind"] == 6:
+            if nonce in self.parity:
+                return (REPLAY, [], inner) if self.parity[nonce] == cell else self._fork(inner)
+            if self.max_parity_nonce and nonce + 255 < self.max_parity_nonce:
+                return TOO_OLD, [], inner
+            self.max_parity_nonce = max(self.max_parity_nonce, nonce)
+            self.parity[nonce] = cell
+            self.parity = {n: v for n, v in self.parity.items() if n + 255 >= self.max_parity_nonce}
+            return NEW_ACCEPT, [], inner
         for saved in self.c0.values():
             if saved["nonce"] == nonce and saved["cell"] != cell:
                 return self._fork(inner)

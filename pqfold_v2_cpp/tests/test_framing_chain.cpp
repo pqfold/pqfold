@@ -178,6 +178,34 @@ int main() {
         check(window->receive(key, h0, cell1, 0, delivery).status == ChainStatus::too_old);
         const auto wrong = c0(initial, 258, 258, {}, key, h0);
         check(window->receive(key, h0, wrong, 0, delivery).status == ChainStatus::fork_locked);
+        std::array<std::uint8_t, kC0FecShardSize> c0_shard{};
+        auto parity = pack_c0_fec(1, 8, 3, c0_shard);
+        check(unpack_inner(parity, 0x22, 1, 0).c0_fec_base() == 1);
+        reject([&] { (void)pack_c0_fec(0, 8, 0, c0_shard); });
+        reject([&] { (void)pack_c0_fec(1, 0, 0, c0_shard); });
+        reject([&] { (void)pack_c0_fec(1, 9, 0, c0_shard); });
+        reject([&] { (void)pack_c0_fec(1, 8, 4, c0_shard); });
+        reject([&] { (void)pack_c0_fec(std::numeric_limits<std::uint64_t>::max(), 2, 0, c0_shard); });
+        reject([&] { (void)unpack_inner(parity, 0x21, 1, 0); });
+        reject([&] { (void)seal_cell(key, 0x22, 1, 0, 1, h0, text("A"), text("B"), parity); });
+        reject([&] { (void)seal_cell(key, 0x22, 1, 0, kC0FecNonceDomain | 1, h0,
+                                     text("A"), text("B"), chaff); });
+        auto parity_cell = seal_cell(key, 0x22, 1, 0, kC0FecNonceDomain | 1,
+                                     h0, text("A"), text("B"), parity);
+        auto parity_chain = std::make_unique<FrameChain>(h0, 0, text("A"), text("B"), 1);
+        check(parity_chain->receive(key, h0, parity_cell, 0, delivery).status == ChainStatus::new_accept);
+        check(parity_chain->receive(key, h0, cell1, 0, delivery).status == ChainStatus::new_accept);
+        check(parity_chain->receive(key, h0, parity_cell, 0, delivery).status == ChainStatus::replay);
+        parity_cell[50] ^= 1;
+        reject([&] { (void)parity_chain->receive(key, h0, parity_cell, 0, delivery); });
+        parity[10] = 4;
+        reject([&] { (void)unpack_inner(parity, 0x22, 1, 0); });
+        const auto compact = pack_c0(1, initial, 0, key, 0, 0, 0xffffffffu,
+                                     std::array<std::uint8_t, 434>{}, 2, true);
+        check(unpack_inner(compact, 0x22, 1, 0).c0_fec_enabled());
+        check(std::all_of(compact.begin() + 534, compact.end(), [](auto byte) { return byte == 0; }));
+        reject([&] { (void)pack_c0(1, initial, 0, key, 0, 0, 0xffffffffu,
+                                   std::array<std::uint8_t, 435>{}, 0, true); });
         std::cout << "framing and FrameChain passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n'; return 1;

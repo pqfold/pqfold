@@ -31,6 +31,7 @@ public:
                                                  std::span<const std::uint8_t, 576> cell);
     std::uint64_t contiguous() const { return contiguous_; }
     std::uint64_t sack_mask() const;
+    const Cell576* c0_cell(std::uint64_t seq) const;
     const Key32& contiguous_link() const { return contiguous_link_; }
     bool locked() const { return locked_; }
     std::unique_ptr<FrameChain> clone_for_test() const;
@@ -48,11 +49,13 @@ private:
     ChainResult fork(const InnerCell& inner);
     std::array<C0Entry, 256> c0_{};
     std::array<OtherEntry, 256> other_{};
+    std::array<OtherEntry, 256> parity_{};
     std::array<std::uint8_t, 205> sender_{}, receiver_{};
     std::size_t sender_size_ = 0, receiver_size_ = 0;
     std::uint32_t generation_;
     std::uint8_t direction_;
     std::uint64_t contiguous_ = 0, max_seq_ = 0, max_nonce_ = 0;
+    std::uint64_t max_parity_nonce_ = 0;
     Key32 contiguous_link_{};
     bool locked_ = false;
 };

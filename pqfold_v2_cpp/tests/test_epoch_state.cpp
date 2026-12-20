@@ -244,6 +244,43 @@ void rtt_uses_newest_clean_frame_once() {
     check(epoch.acknowledge(seq, 400), "unsent batch lost eliciting status");
     check(epoch.srtt_ms == 20 && epoch.rttvar_ms == 10, "unsent frame changed RTT");
 }
+void c0_loss_samples() {
+    PqBackend backend;
+    DeepManager deep(backend, Role::initiator);
+    Key32 root{}, hash{};
+    EpochState pure_ack(0, root, hash, text("A"), text("B"), 1, 0.25);
+    const auto [ack_seq, ack_cell] = pure_ack.make_c0({}, deep, nullptr, nullptr);
+    (void)ack_cell;
+    pure_ack.mark_sent(ack_seq, 1);
+    pure_ack.mark_sent(ack_seq, 100);
+    check(pure_ack.c0_loss.p_hat() == 0, "pure ACK retry reported C0 loss");
+    pure_ack.c0_loss.update(1);
+    const auto previous_loss = pure_ack.c0_loss.p_hat();
+    pure_ack.acknowledge(ack_seq, 110);
+    check(pure_ack.c0_loss.p_hat() == previous_loss, "retried pure ACK was sampled as clean");
+    EpochState epoch(0, root, hash, text("A"), text("B"), 1, 0.25);
+    for (unsigned i = 0; i < 3; ++i) {
+        const auto [seq, cell] = epoch.make_c0(text("x"), deep, nullptr, nullptr);
+        (void)cell;
+        epoch.mark_sent(seq, 1);
+    }
+    check(epoch.c0_loss.p_hat() == 0, "clean C0 changed loss estimate");
+    epoch.apply_sack(0, 0b110);
+    const auto loss = epoch.c0_loss.p_hat();
+    check(loss > 0, "SACK gap did not update C0 loss");
+    epoch.apply_sack(0, 0b110);
+    check(epoch.c0_loss.p_hat() == loss, "duplicate SACK resampled C0 loss");
+    epoch.mark_sent(1, 30);
+    check(epoch.c0_loss.p_hat() == loss, "retransmit resampled detected loss");
+    const auto cloned = epoch.clone_for_test();
+    check(cloned->c0_loss.p_hat() == loss, "clone lost C0 loss estimate");
+    epoch.acknowledge(3, 60);
+    const auto [seq, cell] = epoch.make_c0(text("x"), deep, nullptr, nullptr);
+    (void)cell;
+    epoch.mark_sent(seq, 61);
+    epoch.acknowledge(seq, 80);
+    check(epoch.c0_loss.p_hat() < loss, "clean C0 acknowledgement did not decay loss");
+}
 void secret_wipe_before_storage_release() {
     Key32 root{}, hash{};
     root.fill(0x5a);
@@ -270,6 +307,6 @@ void secret_wipe_before_storage_release() {
 int main() {
     try { run(); nack_burst(); nack_cooldown_and_pending(); epoch_cell_limit();
           rto_and_window_boundaries(); rtt_not_poisoned_by_hol_retransmit();
-          rtt_uses_newest_clean_frame_once(); secret_wipe_before_storage_release(); }
+          rtt_uses_newest_clean_frame_once(); c0_loss_samples(); secret_wipe_before_storage_release(); }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

@@ -493,6 +493,96 @@ class Interoperability(unittest.TestCase):
         self.assertGreater(link.reordered, 0)
         self.assertTrue(all(1 <= delay <= 8 for delay in link.delays))
 
+    def test_c0_fec_python_to_cpp(self):
+        link = self.make_link(True, "STRICT_WAIT_ACK")
+        link.handshake()
+        for _ in range(100):
+            link.step()
+        link.py.epoch.c0_loss.p_hat = 0.25
+        payload = bytes(range(251)) * 15 + b"tail"
+        base = link.py.epoch.tx_seq + 1
+        link.py.send(payload, link.now)
+        seen = set()
+        parity = 0
+        for _ in range(40):
+            cell = link.py.tx_cell(link.now)
+            if cell is None:
+                break
+            inner = framing.open_cell(link.py.epoch.tx_key, cell, link.py.h0, PY_ID, CPP_ID)
+            if inner["kind"] == 1 and base <= inner["c0_seq"] < base + 9:
+                index = inner["c0_seq"] - base
+                self.assertNotIn(index, seen, "C0 retransmission before FEC recovery")
+                seen.add(index)
+                self.assertTrue(inner["c0_fec"])
+                if index in (1, 4, 8):
+                    continue
+            elif inner["kind"] == 6:
+                parity += 1
+            status = link.driver.rx(cell, link.now)
+            self.assertIn(status, (0, 3) if inner["kind"] == 1 and
+                          inner["c0_seq"] < base else (0,), (inner, status))
+        self.assertEqual(seen, set(range(9)))
+        self.assertGreaterEqual(parity, 3)
+        self.assertEqual(link.driver.recv(), payload)
+
+    def test_c0_fec_cpp_to_python(self):
+        link = self.make_link(True, "STRICT_WAIT_ACK")
+        link.handshake()
+        for _ in range(100):
+            link.step()
+        training = bytes(3 * 452)
+        link.driver.send(training, link.now)
+        initial = []
+        for _ in range(20):
+            cell = link.driver.tx(link.now)
+            if cell is None:
+                continue
+            inner = framing.open_cell(link.py.epoch.rx_key, cell, link.py.h0, CPP_ID, PY_ID)
+            if inner["kind"] == 1 and inner["app_payload"]:
+                initial.append(cell)
+                if len(initial) == 3:
+                    break
+            else:
+                self.assertNotEqual(link.py.rx_cell(cell, CPP_ADDR, link.now), "FORK_LOCKED")
+        self.assertEqual(len(initial), 3)
+        for cell in initial[1:]:
+            self.assertEqual(link.py.rx_cell(cell, CPP_ADDR, link.now), "NEW_ACCEPT")
+        ack = link.py.tx_cell(link.now)
+        self.assertIsNotNone(ack)
+        self.assertEqual(link.driver.rx(ack, link.now), 0)
+        for _ in range(10):
+            cell = link.driver.tx(link.now)
+            if cell == initial[0]:
+                self.assertEqual(link.py.rx_cell(cell, CPP_ADDR, link.now), "NEW_ACCEPT")
+                break
+        else:
+            self.fail("C++ loss-estimator training retransmit missing")
+        self.assertEqual(link.py.recv(), training)
+        payload = bytes(range(251)) * 15 + b"tail"
+        base = link.driver.info()[2] + 1
+        link.driver.send(payload, link.now)
+        seen = set()
+        parity = 0
+        for _ in range(40):
+            cell = link.driver.tx(link.now)
+            if cell is None:
+                break
+            inner = framing.open_cell(link.py.epoch.rx_key, cell, link.py.h0, CPP_ID, PY_ID)
+            if inner["kind"] == 1 and base <= inner["c0_seq"] < base + 9:
+                index = inner["c0_seq"] - base
+                self.assertNotIn(index, seen, "C0 retransmission before FEC recovery")
+                seen.add(index)
+                self.assertTrue(inner["c0_fec"])
+                if index in (1, 4, 8):
+                    continue
+            elif inner["kind"] == 6:
+                parity += 1
+            status = link.py.rx_cell(cell, CPP_ADDR, link.now)
+            self.assertIn(status, ("NEW_ACCEPT", "DUPLICATE"))
+        self.assertEqual(seen, set(range(9)))
+        self.assertGreaterEqual(parity, 3)
+        self.assertEqual(link.py.recv(), payload)
+
     def test_python_snapshot_fork(self):
         link = self.make_link(True, "FAST_START_1RTT")
         for _ in range(4000):

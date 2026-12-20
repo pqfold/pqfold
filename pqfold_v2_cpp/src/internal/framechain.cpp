@@ -37,15 +37,17 @@ FrameChain::FrameChain(Bytes h0, std::uint32_t generation, Bytes sender, Bytes r
 FrameChain::~FrameChain() {
     secure_zero(c0_.data(), sizeof(c0_));
     secure_zero(other_.data(), sizeof(other_));
+    secure_zero(parity_.data(), sizeof(parity_));
     secure_zero(contiguous_link_.data(), contiguous_link_.size());
 }
 std::unique_ptr<FrameChain> FrameChain::clone_for_test() const {
     auto result = std::unique_ptr<FrameChain>(new FrameChain());
-    result->c0_ = c0_; result->other_ = other_;
+    result->c0_ = c0_; result->other_ = other_; result->parity_ = parity_;
     result->sender_ = sender_; result->receiver_ = receiver_;
     result->sender_size_ = sender_size_; result->receiver_size_ = receiver_size_;
     result->generation_ = generation_; result->direction_ = direction_;
     result->contiguous_ = contiguous_; result->max_seq_ = max_seq_; result->max_nonce_ = max_nonce_;
+    result->max_parity_nonce_ = max_parity_nonce_;
     result->contiguous_link_ = contiguous_link_; result->locked_ = locked_;
     return result;
 }
@@ -53,6 +55,11 @@ FrameChain::C0Entry* FrameChain::find(std::uint64_t seq) {
     if (!seq) return nullptr;
     auto& e = c0_[seq % c0_.size()];
     return e.seq == seq ? &e : nullptr;
+}
+const Cell576* FrameChain::c0_cell(std::uint64_t seq) const {
+    if (!seq) return nullptr;
+    const auto& entry = c0_[seq % c0_.size()];
+    return entry.seq == seq ? &entry.cell : nullptr;
 }
 std::uint64_t FrameChain::sack_mask() const {
     std::uint64_t mask = 0;
@@ -139,6 +146,22 @@ ChainResult FrameChain::receive(std::span<const std::uint8_t, 32> key, Bytes con
     pqfold_v2::detail::WipeGuard guard(inner.raw);
     if (inner.peer_rx_ack > highest_sent) throw std::invalid_argument("ACK exceeds highest sent");
     const auto nonce = wire::get(cell.subspan(6, 8));
+    if (inner.kind == 6) {
+        auto& existing = parity_[nonce % parity_.size()];
+        if (existing.nonce == nonce) {
+            if (!std::equal(cell.begin(), cell.end(), existing.cell.begin())) return fork(inner);
+            return {ChainStatus::replay, inner, true, 0};
+        }
+        if (nonce < max_parity_nonce_ && max_parity_nonce_ - nonce > 255)
+            return {ChainStatus::too_old, inner, true, 0};
+        max_parity_nonce_ = std::max(max_parity_nonce_, nonce);
+        for (auto& entry : parity_)
+            if (entry.nonce && entry.nonce < max_parity_nonce_ && max_parity_nonce_ - entry.nonce > 255)
+                secure_zero(&entry, sizeof(entry));
+        existing.nonce = nonce;
+        std::copy(cell.begin(), cell.end(), existing.cell.begin());
+        return {ChainStatus::new_accept, inner, true, 0};
+    }
     for (const auto& entry : c0_)
         if (entry.seq && entry.nonce == nonce && !std::equal(cell.begin(), cell.end(), entry.cell.begin()))
             return fork(inner);

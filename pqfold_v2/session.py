@@ -169,18 +169,25 @@ class PQFoldNode:
         self._check_send()
         if not isinstance(data, bytes):
             raise TypeError("application data must be bytes")
-        count = (len(data) + 451) // 452
+        loss = self.epoch.c0_loss.p_hat
+        c0_fec = loss >= 0.02
+        chunk = 434 if c0_fec else 452
+        count = (len(data) + chunk - 1) // chunk
         if len(self.epoch.unacked) + count > 64:
             raise RuntimeError("C0 window full")
         if self.epoch.tx_seq + count >= 2**64 or self.epoch.nonce + count >= 2**64:
             raise OverflowError("C0 sequence or nonce exhausted")
         for offset in range(1, count + 1):
             self.epoch.check_monotonic(self.config.monotonic_cb, self.epoch.tx_seq + offset)
+        first_seq = self.epoch.tx_seq + 1
         for index in range(count):
-            seq, _ = self.epoch.make_c0(data[index * 452:(index + 1) * 452], self.deep,
-                                        self.config.monotonic_cb, checked=True)
+            seq, _ = self.epoch.make_c0(data[index * chunk:(index + 1) * chunk], self.deep,
+                                        self.config.monotonic_cb, checked=True, c0_fec=c0_fec)
             self.epoch.app.append(seq)
             self._app_unacked.setdefault(self.epoch.generation, set()).add(seq)
+        if c0_fec:
+            for index in range(0, count, 8):
+                self.epoch.queue_c0_fec(first_seq + index, min(8, count - index), loss)
 
     def recv(self):
         data = bytes(self.delivered)
@@ -249,6 +256,7 @@ class PQFoldNode:
         self.epoch = EpochState(old.generation + 1, rk, self.h0, self.config.identity,
                                 self.direction, self.config.ewma_alpha)
         self.epoch.fec.loss.p_hat = old.fec.loss.p_hat
+        self.epoch.c0_loss.p_hat = old.c0_loss.p_hat
         self.epoch.urgent = True
         if self.deep.offer_due and not any(
                 record["own"] for record in self.deep._records.values()):
@@ -384,15 +392,17 @@ class PQFoldNode:
             if epoch is self.epoch:
                 for generation in list(self.drains):
                     if generation < epoch.generation:
-                        if self._app_unacked.get(generation):
+                        if self._app_unacked.get(generation) or self.drains[generation].c0_fec_rx:
                             self._peer_seen_next_gen.add(generation)
                         else:
                             self._release_drain(generation)
         elif inner["kind"] == 2:
             self._receive_fec(epoch, inner, now_ms)
+        elif inner["kind"] == 6:
+            epoch.receive_c0_fec(inner, now_ms)
         if (self.drains.get(epoch.generation) is epoch and
                 epoch.generation in self._peer_seen_next_gen and
-                not self._app_unacked.get(epoch.generation)):
+                not self._app_unacked.get(epoch.generation) and not epoch.c0_fec_rx):
             self._release_drain(epoch.generation)
         return status
 
@@ -488,6 +498,20 @@ class PQFoldNode:
             identity = self.config.identity
             inner = framing.open_cell(epoch.rx_key, cell, self.h0, identity.peer_id, identity.node_id)
             result = self._receive_active(epoch, cell, now_ms)
+            if result == NEW_ACCEPT:
+                for _ in range(64):
+                    current = (self.epoch if self.epoch.generation == generation
+                               else self.drains.get(generation))
+                    if current is None:
+                        break
+                    repaired = current.recover_c0_fec(now_ms)
+                    if repaired is None:
+                        break
+                    repaired_status = self._receive_active(current, repaired, now_ms)
+                    if repaired_status == FORK_LOCKED:
+                        return repaired_status
+                    if repaired_status != NEW_ACCEPT:
+                        raise ValueError("reconstructed C0 rejected")
             if result == NEW_ACCEPT and self.state == "ACTIVE":
                 pending = self.pending_roam
                 if (roaming and inner["kind"] == 5 and pending is not None and
@@ -590,7 +614,7 @@ class PQFoldNode:
                 epoch.urgent = False
                 epoch.mark_sent(epoch.tx_seq, now_ms)
                 return cell
-            cooldown = max(15, epoch.srtt_ms or 15)
+            cooldown = max(25, epoch.srtt_ms or 25)
             for seq, higher in sorted(epoch.fast_pending.items()):
                 cell, last, _ = epoch.unacked[seq]
                 retries = epoch.sent_samples[seq][1]
@@ -598,9 +622,17 @@ class PQFoldNode:
                         (retries == 0 and higher >= 2) or now_ms - last >= cooldown):
                     epoch.mark_sent(seq, now_ms)
                     return cell
+            outstanding = sum(last is not None and seq not in epoch.sacked
+                              for seq, (_, last, _) in epoch.unacked.items())
+            tail = (not epoch.app and self._app_unacked.get(epoch.generation) and outstanding <= 2 and
+                    all(last is not None for _, last, _ in epoch.unacked.values()))
+            tail_delay = max(80, min(2000, 2 * epoch.srtt_ms + 20
+                                     if epoch.srtt_ms is not None else 100))
             for seq, (cell, last, _) in epoch.unacked.items():
                 retries = epoch.sent_samples[seq][1] if last is not None else 0
                 delay = min(2000, epoch.rto_ms + retries * max(25, epoch.rto_ms // 4))
+                if tail:
+                    delay = min(delay, tail_delay)
                 if seq not in epoch.sacked and last is not None and now_ms - last >= delay:
                     epoch.mark_sent(seq, now_ms)
                     return cell
@@ -618,6 +650,13 @@ class PQFoldNode:
                 if cell is not None:
                     self._app_burst = 0
                     return cell
+        for epoch in epochs:
+            if blocking_gen is not None and epoch.generation > blocking_gen:
+                continue
+            cell = epoch.poll_c0_fec()
+            if cell is not None:
+                self._app_burst = min(8, self._app_burst + 1)
+                return cell
         for epoch in epochs:
             if blocking_gen is not None and (epoch is self.epoch or
                                              epoch.generation > blocking_gen):
@@ -648,7 +687,8 @@ class PQFoldNode:
                     deep_overdue=self.deep.deep_overdue if self.deep else False,
                     active_init_buffers=len(self.init.fec.inbound) if self.init else 0,
                     early_c0_buffered=len(self.early),
-                    p_hat=epoch.fec.loss.p_hat if epoch else (self.init.fec.loss.p_hat if self.init else 0),
+                    p_hat=max(epoch.fec.loss.p_hat, epoch.c0_loss.p_hat) if epoch else
+                    (self.init.fec.loss.p_hat if self.init else 0),
                     hs_a_cached=bool(self.init and
                                      ((self.init.ready and "hs_a" in self.init.ready) or
                                       (self.init.b_state and "hs_a" in self.init.b_state))))

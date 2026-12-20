@@ -4,6 +4,7 @@
 #include "wire_util.hpp"
 
 #include <algorithm>
+#include <limits>
 
 namespace pqfold_v2 {
 namespace {
@@ -71,9 +72,13 @@ Bytes InnerCell::app() const {
     if (kind != 1) return {};
     const auto header = wire::get(Bytes(raw).subspan(90, 2));
     const auto offset = (header & 0x8000) ? 100u : 92u;
-    const auto length = header & 0x7fff;
+    const auto length = header & 0x3fff;
     if (length > raw.size() - offset) throw std::invalid_argument("invalid C0 app length");
     return Bytes(raw).subspan(offset, static_cast<std::size_t>(length));
+}
+bool InnerCell::c0_fec_enabled() const {
+    if (kind != 1 || raw[0] != 1) throw std::invalid_argument("wrong inner-cell kind");
+    return (raw[90] & 0x40) != 0;
 }
 std::uint64_t InnerCell::sack_mask() const {
     if (kind != 1 || raw[0] != 1) throw std::invalid_argument("wrong inner-cell kind");
@@ -111,6 +116,14 @@ Bytes InnerCell::path_token() const {
     if ((kind != 4 && kind != 5) || raw[0] != kind) throw std::invalid_argument("wrong inner-cell kind");
     return Bytes(raw).subspan(2, 8);
 }
+std::uint64_t InnerCell::c0_fec_base() const {
+    require_kind(*this, 6); return wire::get(Bytes(raw).subspan(1, 8));
+}
+std::uint8_t InnerCell::c0_fec_k() const { require_kind(*this, 6); return raw[9]; }
+std::uint8_t InnerCell::c0_fec_index() const { require_kind(*this, 6); return raw[10]; }
+Bytes InnerCell::c0_fec_shard() const {
+    require_kind(*this, 6); return Bytes(raw).subspan(11, kC0FecShardSize);
+}
 Cell576 pack_format_a(const FormatA& a) {
     check_a(a);
     Cell576 out{};
@@ -136,9 +149,9 @@ FormatA unpack_format_a(std::span<const std::uint8_t, 576> cell) {
 }
 Inner544 pack_c0(std::uint64_t seq, Bytes parent, std::uint64_t ack, Bytes digest,
                  std::uint32_t nack_id, std::uint8_t missing, std::uint32_t deep_id, Bytes app,
-                 std::uint64_t sack_mask) {
+                 std::uint64_t sack_mask, bool c0_fec) {
     wire::size(parent, 32); wire::size(digest, 32); nack_check(nack_id, missing);
-    if (!seq || !deep_id || app.size() > (sack_mask ? 444u : 452u))
+    if (!seq || !deep_id || app.size() > (c0_fec ? 434u : sack_mask ? 444u : 452u))
         throw std::invalid_argument("invalid C0");
     Inner544 p{}; p[0] = 1;
     wire::put(std::span(p).subspan(1, 8), seq);
@@ -147,7 +160,8 @@ Inner544 pack_c0(std::uint64_t seq, Bytes parent, std::uint64_t ack, Bytes diges
     std::copy(digest.begin(), digest.end(), p.begin() + 49);
     wire::put(std::span(p).subspan(81, 4), nack_id); p[85] = missing;
     wire::put(std::span(p).subspan(86, 4), deep_id);
-    wire::put(std::span(p).subspan(90, 2), app.size() | (sack_mask ? 0x8000u : 0u));
+    wire::put(std::span(p).subspan(90, 2),
+              app.size() | (sack_mask ? 0x8000u : 0u) | (c0_fec ? 0x4000u : 0u));
     if (sack_mask) wire::put(std::span(p).subspan(92, 8), sack_mask);
     std::copy(app.begin(), app.end(), p.begin() + (sack_mask ? 100 : 92));
     return p;
@@ -168,6 +182,17 @@ Inner544 pack_fec(std::uint8_t stream, std::uint32_t msg_id, std::uint8_t index,
     return p;
 }
 Inner544 pack_chaff() { Inner544 p{}; p[0] = 3; return p; }
+Inner544 pack_c0_fec(std::uint64_t base, std::uint8_t k, std::uint8_t index, Bytes shard) {
+    wire::size(shard, kC0FecShardSize);
+    if (!base || !k || k > 8 || index >= 4 ||
+        base > std::numeric_limits<std::uint64_t>::max() - (k - 1))
+        throw std::invalid_argument("invalid C0 FEC header");
+    Inner544 p{}; p[0] = 6;
+    wire::put(std::span(p).subspan(1, 8), base);
+    p[9] = k; p[10] = index;
+    std::copy(shard.begin(), shard.end(), p.begin() + 11);
+    return p;
+}
 Inner544 pack_path(std::uint8_t kind, std::span<const std::uint8_t, 8> token) {
     if (kind != 4 && kind != 5) throw std::invalid_argument("invalid path message kind");
     Inner544 p{}; p[0] = kind; p[1] = 8;
@@ -184,16 +209,22 @@ InnerCell unpack_inner(std::span<const std::uint8_t, 544> payload, std::uint8_t 
         out.peer_rx_ack = wire::get(p.subspan(41, 8));
         out.deep_ack_id = static_cast<std::uint32_t>(wire::get(p.subspan(86, 4)));
         const auto flags_and_length = wire::get(p.subspan(90, 2));
-        const auto n = flags_and_length & 0x7fff;
+        const auto n = flags_and_length & 0x3fff;
         const auto offset = (flags_and_length & 0x8000) ? 100u : 92u;
         nack_check(static_cast<std::uint32_t>(wire::get(p.subspan(81, 4))), p[85]);
         if (!out.c0_seq || !out.deep_ack_id || n > p.size() - offset ||
+            ((flags_and_length & 0x4000) && n > 434) ||
             (offset == 100 && !wire::get(p.subspan(92, 8))) ||
             !wire::zero(p.subspan(offset + n)))
             throw std::invalid_argument("invalid C0 payload");
     } else if (p[0] == 2) {
         fec_check(p, phase, direction, generation);
         out.peer_rx_ack = wire::get(p.subspan(524, 8));
+    } else if (p[0] == 6 && phase == 0x22) {
+        const auto base = wire::get(p.subspan(1, 8));
+        if (!base || !p[9] || p[9] > 8 || p[10] >= 4 ||
+            base > std::numeric_limits<std::uint64_t>::max() - (p[9] - 1))
+            throw std::invalid_argument("invalid C0 FEC header");
     } else if ((p[0] == 4 || p[0] == 5) && phase == 0x22 && p[1] == 8 && wire::zero(p.subspan(10))) {
     } else if (!(p[0] == 3 && phase == 0x22 && wire::zero(p.subspan(1))))
         throw std::invalid_argument("invalid inner payload");
@@ -205,6 +236,8 @@ Cell576 seal_cell(std::span<const std::uint8_t, 32> key, std::uint8_t phase, std
                   Bytes receiver, std::span<const std::uint8_t, 544> payload) {
     auto parsed = unpack_inner(payload, phase, direction, generation);
     pqfold_v2::detail::WipeGuard guard(parsed.raw);
+    if (((nonce & kC0FecNonceDomain) != 0) != (parsed.kind == 6))
+        throw std::invalid_argument("invalid cell nonce domain");
     const auto h = header(phase, direction, generation, nonce);
     std::array<std::uint8_t, 512> ad{};
     const auto n = aad(ad, h, context, sender, receiver);
@@ -229,6 +262,9 @@ InnerCell open_cell(std::span<const std::uint8_t, 32> key, std::span<const std::
     if (status == AeadStatus::authentication_failed)
         throw CellAuthenticationFailed("cell authentication failed");
     if (status != AeadStatus::ok) throw std::runtime_error("cell decryption failed");
-    return unpack_inner(plain, cell[0], cell[1], g);
+    auto parsed = unpack_inner(plain, cell[0], cell[1], g);
+    if (((wire::get(cell.subspan(6, 8)) & kC0FecNonceDomain) != 0) != (parsed.kind == 6))
+        throw std::invalid_argument("invalid cell nonce domain");
+    return parsed;
 }
 }

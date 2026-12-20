@@ -152,7 +152,10 @@ void NodeFsm::release_drain(std::uint32_t generation) {
 }
 bool NodeFsm::has_inbound_fec(std::uint32_t generation) const {
     const auto it = inbound_.lower_bound({generation, 0});
-    return it != inbound_.end() && it->first.first == generation;
+    if (it != inbound_.end() && it->first.first == generation) return true;
+    const auto* epoch = epoch_ && epoch_->generation == generation ? epoch_.get() :
+        (drains_.contains(generation) ? drains_.at(generation).get() : nullptr);
+    return epoch && !epoch->c0_fec_rx.empty();
 }
 bool NodeFsm::can_initiate_local_fold() const {
     if (!epoch_ || epoch_->candidate || drains_.size() >= 2) return false;
@@ -239,7 +242,10 @@ void NodeFsm::prepare(Bytes addr, std::uint64_t now) {
 }
 void NodeFsm::send(Bytes data, std::uint64_t now) {
     if (state_ == NodeState::fork_locked) throw std::runtime_error("session is fork locked");
-    const auto count = data.size() / 452 + (data.size() % 452 != 0);
+    const auto loss = epoch_ ? epoch_->c0_loss.p_hat() : 0.0;
+    const bool c0_fec = loss >= 0.02;
+    const std::size_t chunk = c0_fec ? 434 : 452;
+    const auto count = data.size() / chunk + (data.size() % chunk != 0);
     if (epoch_ && (count > kC0WindowMax || epoch_->unacked.size() > kC0WindowMax - count))
         throw WindowFull();
     now = clock_now(now);
@@ -255,12 +261,17 @@ void NodeFsm::send(Bytes data, std::uint64_t now) {
         throw std::overflow_error("C0 sequence or nonce exhausted");
     for (std::size_t i = 1; i <= count; ++i)
         epoch_->check_monotonic(config_.monotonic_cb, config_.monotonic_ctx, epoch_->tx_seq + i);
+    const auto first_seq = epoch_->tx_seq + 1;
     for (std::size_t i = 0; i < count; ++i) {
-        const auto offset = i * 452;
-        auto [seq, cell] = epoch_->make_c0(data.subspan(offset, std::min<std::size_t>(452, data.size() - offset)),
-                                            *deep_, config_.monotonic_cb, config_.monotonic_ctx, true);
+        const auto offset = i * chunk;
+        auto [seq, cell] = epoch_->make_c0(data.subspan(offset, std::min(chunk, data.size() - offset)),
+                                            *deep_, config_.monotonic_cb, config_.monotonic_ctx, true, c0_fec);
         (void)cell;
         epoch_->app.push_back(seq);
+    }
+    if (c0_fec) {
+        for (std::size_t i = 0; i < count; i += 8)
+            epoch_->queue_c0_fec(first_seq + i, static_cast<std::uint8_t>(std::min<std::size_t>(8, count - i)), loss);
     }
     app_sent_ += count;
     if (state_ == NodeState::active && config_.fold_interval_c0 && app_sent_ >= config_.fold_interval_c0)
@@ -336,6 +347,7 @@ void NodeFsm::commit(std::uint64_t now) {
     auto next = std::make_unique<EpochState>(old.generation + 1, old.candidate->rk_next, h0_,
                                              identity_->node_id, identity_->peer_id, direction, config_.ewma_alpha);
     next->fec.loss = old.fec.loss;
+    next->c0_loss = old.c0_loss;
     next->has_rtt = old.has_rtt;
     next->srtt_ms = old.srtt_ms;
     next->rttvar_ms = old.rttvar_ms;
@@ -549,6 +561,7 @@ RxStatus NodeFsm::receive_active(EpochState& e, std::span<const std::uint8_t, 57
             }
         }
     } else if (result.inner.kind == 2) receive_fec(e, result.inner, now);
+    else if (result.inner.kind == 6) e.receive_c0_fec(result.inner, now);
     if (&e != epoch_.get() && e.peer_seen_next_gen && !e.has_unacked_app() && !has_inbound_fec(e.generation))
         release_drain(e.generation);
     try_commit_pending(now);
@@ -666,6 +679,19 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
         auto path = open_cell(target->rx_key, cell, h0_, identity_->peer_id, identity_->node_id);
         pqfold_v2::detail::WipeGuard path_guard(path.raw);
         const auto status = receive_active(*target, cell, now);
+        if (status == RxStatus::new_accept) {
+            for (unsigned recovered = 0; recovered < kC0WindowMax; ++recovered) {
+                auto* current = generation == epoch_->generation ? epoch_.get() :
+                    (drains_.contains(generation) ? drains_.at(generation).get() : nullptr);
+                if (!current) break;
+                auto repaired = current->recover_c0_fec(now);
+                if (!repaired) break;
+                const auto repaired_status = receive_active(*current, *repaired, now);
+                if (repaired_status == RxStatus::fork_locked) return repaired_status;
+                if (repaired_status != RxStatus::new_accept)
+                    throw std::invalid_argument("reconstructed C0 rejected");
+            }
+        }
         if (status == RxStatus::new_accept && state_ == NodeState::active) {
             if (roaming && path.kind == 5 && pending_roam_ &&
                 now < pending_roam_->deadline && equal(addr, pending_roam_->addr) &&
@@ -824,7 +850,7 @@ std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
             }
         }
         const auto cooldown = static_cast<std::uint64_t>(
-            std::max(15.0, e.has_rtt ? e.srtt_ms : 15.0));
+            std::max(25.0, e.has_rtt ? e.srtt_ms : 25.0));
         for (auto& [seq, item] : e.unacked) {
             if (!item.fast_nack_higher || item.selectively_acked || !item.last_sent ||
                 now < *item.last_sent) continue;
@@ -836,14 +862,24 @@ std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
             e.rtx_cursor_seq = seq;
             return item.cell;
         }
+        const auto outstanding = std::count_if(e.unacked.begin(), e.unacked.end(), [](const auto& entry) {
+            return entry.second.last_sent && !entry.second.selectively_acked;
+        });
+        const bool tail = e.app.empty() && e.has_unacked_app() && outstanding <= 2 &&
+            std::all_of(e.unacked.begin(), e.unacked.end(), [](const auto& entry) {
+                return entry.second.last_sent.has_value();
+            });
+        const auto tail_delay = static_cast<std::uint64_t>(std::clamp(
+            e.has_rtt ? 2 * e.srtt_ms + kAckDelayMs : 100.0, 80.0, 2000.0));
         auto it = e.unacked.upper_bound(e.rtx_cursor_seq);
         for (std::size_t checked = 0; checked < e.unacked.size(); ++checked) {
             if (it == e.unacked.end()) it = e.unacked.begin();
             const auto seq = it->first;
             auto& item = it->second;
             ++it;
+            const auto retry_delay = e.retransmit_delay(seq, item.retransmits);
             if (!item.selectively_acked && item.last_sent && now >= *item.last_sent &&
-                now - *item.last_sent >= e.retransmit_delay(seq, item.retransmits)) {
+                now - *item.last_sent >= (tail ? std::min(retry_delay, tail_delay) : retry_delay)) {
                 e.mark_sent(seq, now);
                 e.rtx_cursor_seq = seq;
                 return item.cell;
@@ -891,6 +927,19 @@ std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
     }
     for (auto& [g, value] : drains_) {
         if (blocking_gen && g > *blocking_gen) continue;
+        if (auto cell = value->poll_c0_fec()) {
+            app_burst_ = std::min(app_burst_ + 1, 8u);
+            return emit(std::move(*cell));
+        }
+    }
+    if (epoch_ && !blocking_gen) {
+        if (auto cell = epoch_->poll_c0_fec()) {
+            app_burst_ = std::min(app_burst_ + 1, 8u);
+            return emit(std::move(*cell));
+        }
+    }
+    for (auto& [g, value] : drains_) {
+        if (blocking_gen && g > *blocking_gen) continue;
         while (!value->app.empty()) {
             const auto seq = value->app.front(); value->app.pop_front();
             const auto it = value->unacked.find(seq);
@@ -930,7 +979,8 @@ NodeInfo NodeFsm::info() const {
     return {state_, epoch_ ? epoch_->generation : 0, epoch_ ? epoch_->tx_seq : 0,
             epoch_ ? epoch_->rx->contiguous() : 0, deep_ && deep_->deep_overdue(),
             init_ ? init_->active_fec() : 0, early_.size(),
-            epoch_ ? epoch_->fec.loss.p_hat() : (init_ ? init_->p_hat() : 0),
+            epoch_ ? std::max(epoch_->fec.loss.p_hat(), epoch_->c0_loss.p_hat()) :
+                     (init_ ? init_->p_hat() : 0),
             init_ && init_->hs_a_cached(),
             can_send ? static_cast<std::uint32_t>(kC0WindowMax - epoch_->unacked.size()) : 0u,
             can_send ? static_cast<std::uint32_t>(kC0WindowMax) : 0u};

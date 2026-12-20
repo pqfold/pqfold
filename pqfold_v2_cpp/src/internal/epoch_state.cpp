@@ -11,7 +11,7 @@ namespace pqfold_v2 {
 EpochState::EpochState(std::uint32_t gen, Bytes root, Bytes hash, Bytes from, Bytes to,
                        std::uint8_t dir, double alpha)
     : generation(gen), sender(from.begin(), from.end()), receiver(to.begin(), to.end()),
-      direction(dir), fec(alpha) {
+      direction(dir), fec(alpha), c0_loss(alpha) {
     validate_ids(from, to);
     if (root.size() != 32 || hash.size() != 32 || (dir != 1 && dir != 2))
         throw std::invalid_argument("invalid epoch parameters");
@@ -28,11 +28,15 @@ EpochState::EpochState(std::uint32_t gen, Bytes root, Bytes hash, Bytes from, By
 EpochState::~EpochState() {
     for (auto* key : {&tx_key, &rx_key, &rk, &tx_parent}) secure_zero(key->data(), key->size());
     for (auto& [seq, cell] : controls) { (void)seq; secure_zero(cell.raw.data(), cell.raw.size()); }
+    for (auto& item : c0_fec_tx) secure_zero(item.shard.data(), item.shard.size());
+    for (auto& [key, item] : c0_fec_rx) { (void)key; secure_zero(item.shards.data(), sizeof(item.shards)); }
 }
 std::unique_ptr<EpochState> EpochState::clone_for_test() const {
     auto result = std::make_unique<EpochState>(generation, rk, h0, sender, receiver, direction, 0.25);
     result->rx = rx->clone_for_test();
     result->fec = std::move(*fec.clone_for_test());
+    result->c0_loss = c0_loss;
+    result->c0_fec_tx = c0_fec_tx; result->c0_fec_rx = c0_fec_rx;
     result->unacked = unacked; result->app = app; result->controls = controls; result->completed = completed;
     for (const auto& [id, out] : outbound)
         result->outbound.emplace(id, Outbound{out.stream, out.fec->clone_for_test(), out.deep_id,
@@ -71,7 +75,8 @@ void EpochState::check_monotonic(MonotonicFn callback, void* context, std::uint6
     if (!accepted) throw RollbackRejected("monotonic callback rejected C0");
 }
 std::pair<std::uint64_t, Cell576> EpochState::make_c0(Bytes data, DeepManager& deep,
-                                                       MonotonicFn callback, void* context, bool checked) {
+                                                       MonotonicFn callback, void* context, bool checked,
+                                                       bool c0_fec) {
     if (unacked.size() >= kC0WindowMax || tx_seq == std::numeric_limits<std::uint64_t>::max())
         throw std::runtime_error("C0 window full or sequence exhausted");
     if (nonce >= kMaxEpochCells) throw std::overflow_error("epoch cell limit reached");
@@ -80,7 +85,7 @@ std::pair<std::uint64_t, Cell576> EpochState::make_c0(Bytes data, DeepManager& d
     const auto deep_id = deep.pending_ack();
     const auto rx_ack = rx->contiguous();
     const auto sack = data.size() <= 444 ? rx->sack_mask() : 0;
-    auto inner = pack_c0(seq, tx_parent, rx_ack, peer_digest, nack_id, nack_missing, deep_id, data, sack);
+    auto inner = pack_c0(seq, tx_parent, rx_ack, peer_digest, nack_id, nack_missing, deep_id, data, sack, c0_fec);
     pqfold_v2::detail::WipeGuard guard(inner);
     auto cell = seal_cell(tx_key, 0x22, direction, generation, nonce + 1, h0, sender, receiver, inner);
     const auto next_parent = c0_link(tx_parent, seq, cell, generation);
@@ -104,7 +109,13 @@ void EpochState::mark_sent(std::uint64_t seq, std::uint64_t now) {
     auto& entry = unacked.at(seq);
     if (entry.last_sent && now < *entry.last_sent) throw std::invalid_argument("invalid send time");
     if (!entry.last_sent) entry.first_sent = now;
-    else if (entry.retransmits != std::numeric_limits<std::uint32_t>::max()) ++entry.retransmits;
+    else {
+        if (entry.elicits_ack && !entry.loss_sampled) {
+            c0_loss.update(1);
+            entry.loss_sampled = true;
+        }
+        if (entry.retransmits != std::numeric_limits<std::uint32_t>::max()) ++entry.retransmits;
+    }
     entry.last_sent = now;
     if (entry.sack_mask) last_gap_ack_ms = now;
     highest_sent = std::max(highest_sent, seq);
@@ -130,6 +141,10 @@ bool EpochState::acknowledge(std::uint64_t ack, std::uint64_t now) {
     for (auto it = unacked.begin(); it != end; ++it) {
         eliciting |= it->second.elicits_ack;
         batch_clean &= it->second.first_sent.has_value() && it->second.retransmits == 0;
+        if (it->second.first_sent && !it->second.retransmits && !it->second.loss_sampled) {
+            c0_loss.update(0);
+            it->second.loss_sampled = true;
+        }
     }
     if (batch_clean && end != unacked.begin()) {
         const auto first_sent = std::prev(end)->second.first_sent;
@@ -180,12 +195,167 @@ void EpochState::apply_sack(std::uint64_t ack, std::uint64_t mask) {
             if (it != unacked.end()) {
                 it->second.selectively_acked = true;
                 it->second.fast_nack_higher = 0;
+                if (!it->second.retransmits && !it->second.loss_sampled) {
+                    c0_loss.update(0);
+                    it->second.loss_sampled = true;
+                }
             }
         } else if (higher && it != unacked.end() && it->second.last_sent &&
                    !it->second.selectively_acked) {
             it->second.fast_nack_higher = std::max(it->second.fast_nack_higher, higher);
+            if (!it->second.loss_sampled) {
+                c0_loss.update(1);
+                it->second.loss_sampled = true;
+            }
         }
     }
+}
+void EpochState::queue_c0_fec(std::uint64_t base, std::uint8_t k, double loss) {
+    if (!base || !k || k > 8 || !std::isfinite(loss) || loss < 0.02 || loss > 0.5 ||
+        base > std::numeric_limits<std::uint64_t>::max() - (k - 1))
+        throw std::invalid_argument("invalid C0 FEC block");
+    const auto count = std::min(4u, static_cast<unsigned>(std::ceil(k * loss * 1.25)));
+    if (c0_fec_tx.size() + count > 256) throw std::runtime_error("C0 FEC queue limit exceeded");
+    std::array<std::array<std::uint8_t, kC0FecShardSize>, 8> data{};
+    pqfold_v2::detail::WipeGuard data_guard(data);
+    std::array<ReadShard, 8> inputs{};
+    for (unsigned i = 0; i < k; ++i) {
+        const auto& cell = unacked.at(base + i).cell;
+        auto inner = open_cell(tx_key, cell, h0, sender, receiver);
+        pqfold_v2::detail::WipeGuard inner_guard(inner.raw);
+        if (inner.kind != 1 || inner.c0_seq != base + i || !inner.c0_fec_enabled() ||
+            !wire::zero(Bytes(inner.raw).subspan(534)))
+            throw std::logic_error("invalid C0 FEC source");
+        std::copy_n(cell.begin() + 6, 8, data[i].begin());
+        std::copy_n(inner.raw.begin() + 9, 525, data[i].begin() + 8);
+        inputs[i] = data[i];
+    }
+    for (unsigned index = 0; index < count; ++index) {
+        C0FecTx item{base, k, static_cast<std::uint8_t>(index)};
+        pqfold_v2::detail::WipeGuard item_guard(item.shard);
+        encode_shard(std::span(inputs).first(k), k + index, item.shard);
+        c0_fec_tx.push_back(item);
+    }
+}
+std::optional<Cell576> EpochState::poll_c0_fec() {
+    while (!c0_fec_tx.empty()) {
+        auto& item = c0_fec_tx.front();
+        bool pending = false, unsent = false;
+        for (unsigned i = 0; i < item.k; ++i) {
+            const auto it = unacked.find(item.base + i);
+            if (it != unacked.end()) { pending = true; unsent |= !it->second.last_sent; }
+        }
+        if (!pending) {
+            secure_zero(item.shard.data(), item.shard.size());
+            c0_fec_tx.pop_front();
+            continue;
+        }
+        if (unsent) return {};
+        const auto in_flight = std::count_if(unacked.begin(), unacked.end(), [](const auto& entry) {
+            return entry.second.last_sent && !entry.second.selectively_acked;
+        });
+        if (in_flight >= kC0WindowMax) return {};
+        if (nonce >= kMaxEpochCells) throw std::overflow_error("epoch cell limit reached");
+        auto inner = pack_c0_fec(item.base, item.k, item.index, item.shard);
+        pqfold_v2::detail::WipeGuard guard(inner);
+        auto cell = seal_cell(tx_key, 0x22, direction, generation,
+                              (nonce + 1) | kC0FecNonceDomain, h0, sender, receiver, inner);
+        ++nonce;
+        secure_zero(item.shard.data(), item.shard.size());
+        c0_fec_tx.pop_front();
+        return cell;
+    }
+    return {};
+}
+void EpochState::receive_c0_fec(const InnerCell& inner, std::uint64_t now) {
+    const auto base = inner.c0_fec_base();
+    const auto k = inner.c0_fec_k();
+    const auto end = base + k - 1;
+    const auto contiguous = rx->contiguous();
+    if (end <= contiguous) return;
+    if (end - contiguous > kC0WindowMax) throw std::invalid_argument("C0 FEC outside receive window");
+    for (auto it = c0_fec_rx.begin(); it != c0_fec_rx.end();) {
+        const auto last = it->first.first + it->first.second - 1;
+        if (last <= contiguous || (now >= it->second.started && now - it->second.started >= kControlDeadlineMs)) {
+            secure_zero(it->second.shards.data(), sizeof(it->second.shards));
+            it = c0_fec_rx.erase(it);
+        } else ++it;
+    }
+    const auto key = std::pair{base, k};
+    auto it = c0_fec_rx.find(key);
+    if (it == c0_fec_rx.end()) {
+        if (c0_fec_rx.size() >= 16) throw std::invalid_argument("C0 FEC reassembly limit exceeded");
+        it = c0_fec_rx.emplace(key, C0FecRx{now}).first;
+    }
+    auto& entry = it->second;
+    const auto index = inner.c0_fec_index();
+    if (entry.mask & (1u << index)) {
+        if (!std::equal(inner.c0_fec_shard().begin(), inner.c0_fec_shard().end(),
+                        entry.shards[index].begin()))
+            throw std::invalid_argument("conflicting C0 FEC shard");
+        return;
+    }
+    std::copy(inner.c0_fec_shard().begin(), inner.c0_fec_shard().end(), entry.shards[index].begin());
+    entry.mask |= static_cast<std::uint8_t>(1u << index);
+}
+std::optional<Cell576> EpochState::recover_c0_fec(std::uint64_t now) {
+    for (auto it = c0_fec_rx.begin(); it != c0_fec_rx.end();) {
+        const auto [base, k] = it->first;
+        auto& entry = it->second;
+        const auto end = base + k - 1;
+        if (end <= rx->contiguous() || (now >= entry.started && now - entry.started >= kControlDeadlineMs)) {
+            secure_zero(entry.shards.data(), sizeof(entry.shards));
+            it = c0_fec_rx.erase(it);
+            continue;
+        }
+        std::array<std::array<std::uint8_t, kC0FecShardSize>, 8> data{}, output{};
+        pqfold_v2::detail::WipeGuard data_guard(data), output_guard(output);
+        std::array<ReadShard, 8> inputs{};
+        std::array<WriteShard, 8> outputs{};
+        std::array<unsigned, 8> indices{};
+        std::array<std::uint8_t, 128> workspace{};
+        pqfold_v2::detail::WipeGuard workspace_guard(workspace);
+        unsigned count = 0, missing = k;
+        bool invalid = false;
+        for (unsigned i = 0; i < k; ++i) {
+            outputs[i] = output[i];
+            const auto* cell = rx->c0_cell(base + i);
+            if (!cell) { if (missing == k) missing = i; continue; }
+            auto inner = open_cell(rx_key, *cell, h0, receiver, sender);
+            pqfold_v2::detail::WipeGuard inner_guard(inner.raw);
+            if (inner.kind != 1 || !inner.c0_fec_enabled() || !wire::zero(Bytes(inner.raw).subspan(534))) {
+                invalid = true; break;
+            }
+            std::copy_n(cell->begin() + 6, 8, data[count].begin());
+            std::copy_n(inner.raw.begin() + 9, 525, data[count].begin() + 8);
+            indices[count] = i; inputs[count] = data[count]; ++count;
+        }
+        if (invalid) {
+            secure_zero(entry.shards.data(), sizeof(entry.shards));
+            it = c0_fec_rx.erase(it);
+            continue;
+        }
+        for (unsigned i = 0; i < 4 && count < k; ++i) {
+            if (entry.mask & (1u << i)) {
+                indices[count] = k + i; inputs[count] = entry.shards[i]; ++count;
+            }
+        }
+        if (count < k || missing == k) { ++it; continue; }
+        decode_shards(std::span(inputs).first(k), std::span(indices).first(k),
+                      std::span(outputs).first(k), workspace);
+        const auto value = wire::get(Bytes(output[missing]).first(8));
+        if (!value || value > kMaxEpochCells) throw std::invalid_argument("invalid reconstructed C0 nonce");
+        Inner544 plain{}; pqfold_v2::detail::WipeGuard plain_guard(plain);
+        plain[0] = 1;
+        wire::put(std::span(plain).subspan(1, 8), base + missing);
+        std::copy_n(output[missing].begin() + 8, 525, plain.begin() + 9);
+        auto parsed = unpack_inner(plain, 0x22, static_cast<std::uint8_t>(3 - direction), generation);
+        pqfold_v2::detail::WipeGuard parsed_guard(parsed.raw);
+        if (!parsed.c0_fec_enabled()) throw std::invalid_argument("invalid reconstructed C0");
+        return seal_cell(rx_key, 0x22, static_cast<std::uint8_t>(3 - direction), generation,
+                         value, h0, receiver, sender, plain);
+    }
+    return {};
 }
 bool EpochState::has_unacked_app() const {
     return std::any_of(unacked.begin(), unacked.end(),

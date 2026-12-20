@@ -180,13 +180,15 @@ cell_nonce(8) | reserved(2)
 identifies InitConfirmA handshake shards only, with generation zero,
 direction `0x01`, key `K_hs_a2b`, and `context_32 = H_init2`.
 `version_phase = 0x22` identifies ACTIVE C0_STREAM, IR_FEC_SHARD,
-CHAFF and PATH cells, with `K_cell(sender_id, receiver_id, generation)` and
+CHAFF, PATH and C0_FEC_PARITY cells, with `K_cell(sender_id, receiver_id, generation)` and
 `context_32 = H0`. Reject other phase/type combinations. Format A uses
 `0x20` as above.
 
-For each `(direction, generation)`, `cell_nonce` is a single strictly
-increasing uint64 counter shared by all outgoing Format B phases and
-payload types, starting at 1. Never wrap or reuse a value for a new cell;
+For each `(direction, generation)`, allocate a single strictly increasing
+counter shared by all outgoing Format B phases and payload types, starting
+at 1. Encode the counter as `cell_nonce`, setting bit 63 only for
+C0_FEC_PARITY; reject that bit for every other type and reject parity without
+it. Never wrap or reuse a counter value for a new cell;
 reject an incoming zero nonce and fail explicitly on exhaustion. Generations
 start at 0 and must not wrap
 their uint32 encoding; terminate the session before exhaustion. An exact
@@ -197,12 +199,13 @@ C0 retransmission is not a new cell and retains its nonce. The AEAD nonce is
 frame("PQFOLD_V2_CELL", outer_header, context_32, sender_id, receiver_id)
 ```
 
-After authenticating a cell, maintain a separate 256-nonce sliding replay
-window for non-C0 Format B cells in each `(direction, generation)`. Reject
-their repeated or too-old nonces. C0 is instead checked by `c0_seq` as
+After authenticating a cell, maintain separate 256-nonce sliding replay
+windows for C0_FEC_PARITY and other non-C0 Format B cells in each
+`(direction, generation)`. Reject their repeated or too-old nonces.
+C0 is instead checked by `c0_seq` as
 specified below, so intervening FEC/CHAFF traffic cannot evict an
 unacknowledged C0. Retain the nonce and cell identity for the entries in
-both replay windows; if retained authenticated entries reuse a nonce for
+the replay windows; if retained authenticated entries reuse a nonce for
 different content, enter terminal `FORK_LOCKED`. Older entries outside
 the windows cannot establish such a conflict and are rejected as too old.
 Unauthenticated cells never advance a window or cause a fork. Retain at
@@ -220,14 +223,16 @@ length_flags(2) | [sack_mask(8)] | app_payload | zero_pad
 ```
 
 The high bit of `length_flags` indicates the optional 8-byte big-endian
-SACK mask. Without it, the lower 15 bits specify up to 452 application
+SACK mask. Bit `0x4000` marks a compact C0 source for FEC; the lower 14 bits
+give the application length. Without either flag, the legacy encoding specifies up to 452 application
 bytes and the legacy encoding is unchanged. With it, they specify up to
 444 bytes; the nonzero mask precedes the application bytes. Unused bytes
 must be zero. Bit `i` acknowledges `peer_rx_ack + i + 1`; bit 0 must be
 zero because the cumulative acknowledgement is already contiguous. Reject
 masks referencing unsent sequences or overflowing the sequence space.
-Peers implementing this extension are not wire-compatible with peers that
-reject the SACK flag.
+Compact C0 carries at most 434 application bytes, with or without SACK, and
+its final ten plaintext bytes must be zero. Peers implementing these extensions
+are not wire-compatible with peers that reject the corresponding flags.
 
 `c0_seq` starts at 1 and increases contiguously for C0
 only, separately per `(sender, receiver, generation)`; reject zero and fail
@@ -274,11 +279,40 @@ authenticated cells for one sequence enters `FORK_LOCKED`; a missing
 predecessor alone does not.
 Application bytes are delivered once, in contiguous C0 order. A byte-identical
 retransmission of an unacknowledged C0 is the saved original 576-byte cell.
+The local C0 loss estimator records at most one observation per sent cell:
+a SACK gap or acknowledgement-eliciting retransmission records loss, while a
+clean acknowledgement records success. A fresh SACK can re-arm a missing
+cell after a cooldown.
+When at most two sent cells remain outstanding, no application cells are
+queued and application data remains unacknowledged, the retry delay is
+limited to twice the smoothed RTT plus the ACK delay, clamped to 80..2000 ms
+(100 ms when no RTT is available). These are local scheduling rules, not a
+change to the wire format.
 If the receiver already has that cell, return `DUPLICATE`, without redelivery
 or a fork; if the original was lost, process its first arrival normally.
 Entries older than the retained replay window are rejected as too old.
 An IR_FEC_SHARD retransmission instead uses a newly allocated `cell_nonce`
 and freshly authenticated cell.
+
+`inner_type = 0x06` is an ACTIVE C0_FEC_PARITY cell:
+
+```text
+inner_type(1) | base_seq(8) | k(1) | parity_idx(1) | shard(533)
+```
+
+The base is nonzero, `k` is 1..8, the block end must not overflow, and
+`parity_idx` is 0..3. For each compact C0 source in the consecutive block,
+the systematic 533-byte shard is its eight-byte wire nonce followed by
+plaintext bytes 9..533 inclusive, including the original parent. Parity
+uses the GF(2^8) generator in Section 4 with shard index `k + parity_idx`.
+Send no parity while the C0 loss EWMA is below 0.02; otherwise use
+`min(4, ceil(k * loss_ewma * 1.25))` parity shards. Blocks contain up to
+eight sources and are shortened at the end of each send. Parity is separately
+AEAD-authenticated, has no C0 sequence, and is not retransmitted.
+The receiver bounds its FEC state and only decodes within the C0 receive
+window. It restores the sequence, kind, nonce, parent, payload and zero tail,
+re-seals the exact source cell, and submits it to the ordinary FrameChain
+and replay checks. FEC is not a substitute for those checks.
 
 `inner_type = 0x02` is an IR_FEC_SHARD:
 
@@ -564,6 +598,10 @@ valid peer C0 or its configured TTL. InitConfirmA retransmission cannot rely
 on C0 NACKs before the responder has committed RK0: the sender must
 autonomously send fresh parity or retransmit stored shards until that C0
 arrives or the Section 4 delivery deadline/retry budget expires.
+Before receiving the HelloRetry cookie, InitA retries one shard after 50, 75,
+110 and then 160 ms between attempts. After cookie validation the existing
+40 ms retry interval and three-shard retry batch apply. The retry budget and
+delivery deadline remain in force.
 
 ## 6. Duplex Fold and periodic HQC-5
 

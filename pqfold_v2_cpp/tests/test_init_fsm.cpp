@@ -58,14 +58,20 @@ void retry_pacing_test(Fixture& f) {
     const auto first = a.poll(60000);
     check(first.has_value(), "initial shard missing");
     while (a.poll(60000)) {}
-    check(!a.poll(60149) && a.poll(60150).has_value(), "pre-cookie retry interval changed");
-    check(b.receive_open(*first, text("A"), 60150) == InitStatus::retry, "cookie setup failed");
-    const auto retry = b.poll(60150);
-    check(retry && a.receive_open(*retry, text("B"), 60150) == InitStatus::retry,
+    check(!a.poll(60049) && a.poll(60050).has_value(), "first pre-cookie retry interval incorrect");
+    check(!a.poll(60124) && a.poll(60125).has_value(), "second pre-cookie retry interval incorrect");
+    auto cloned = a.clone_for_test();
+    check(!a.poll(60234) && a.poll(60235).has_value(), "third pre-cookie retry interval incorrect");
+    check(!cloned->poll(60234) && cloned->poll(60235).has_value(), "clone lost retry interval");
+    check(!a.poll(60394) && a.poll(60395).has_value(), "bounded pre-cookie retry interval incorrect");
+    check(!a.poll(60554) && a.poll(60555).has_value(), "pre-cookie retry interval did not remain bounded");
+    check(b.receive_open(*first, text("A"), 60555) == InitStatus::retry, "cookie setup failed");
+    const auto retry = b.poll(60555);
+    check(retry && a.receive_open(*retry, text("B"), 60555) == InitStatus::retry,
           "cookie response rejected");
-    while (a.poll(60150)) {}
-    check(!a.poll(60189) && a.poll(60190).has_value(), "validated retry interval incorrect");
-    check(a.poll(60190).has_value() && a.poll(60190).has_value() && !a.poll(60190),
+    while (a.poll(60555)) {}
+    check(!a.poll(60594) && a.poll(60595).has_value(), "validated retry interval incorrect");
+    check(a.poll(60595).has_value() && a.poll(60595).has_value() && !a.poll(60595),
           "validated retry batch incorrect");
 }
 void abort_test(Fixture& f) {

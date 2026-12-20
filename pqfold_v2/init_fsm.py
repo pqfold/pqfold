@@ -4,7 +4,7 @@ import hmac
 from cryptography.exceptions import InvalidTag
 
 from . import framing, handshake, primitives
-from .fec_manager import NACK_MS, FecManager, FecOutbound
+from .fec_manager import FecManager, FecOutbound
 
 
 class InitFSM:
@@ -20,6 +20,7 @@ class InitFSM:
         self.out_prefix = None
         self.out_id = 1
         self.last_retry = None
+        self.cookie_retry_count = 0
         self.retry_cell = None
         self.a = self.core = self.secrets = None
         self.b_state = self.ready = None
@@ -46,6 +47,7 @@ class InitFSM:
         self.outbound = FecOutbound(payload, k, now_ms, self.fec.loss.p_hat)
         self.out_kind, self.out_prefix = kind, prefix
         self.last_retry = now_ms
+        self.cookie_retry_count = 0
 
     def _cookie(self, addr, msg_id, digest, bucket):
         raw_bucket = primitives._u32(bucket)
@@ -70,10 +72,12 @@ class InitFSM:
         if self.outbound is None:
             return None
         awaiting_cookie = self.out_kind == 2 and self.cookie == bytes(20)
-        retry_ms = NACK_MS if awaiting_cookie else 40
+        retry_ms = (50, 75, 110, 160)[self.cookie_retry_count] if awaiting_cookie else 40
         if not self.outbound.pending and now_ms - self.last_retry >= retry_ms:
             self.outbound.request(1 if awaiting_cookie else 3, now_ms, ("auto", now_ms))
             self.last_retry = now_ms
+            if awaiting_cookie:
+                self.cookie_retry_count = min(self.cookie_retry_count + 1, 3)
         result = self.outbound.next_shard(now_ms)
         if result is None:
             return None
