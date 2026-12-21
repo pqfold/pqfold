@@ -1,0 +1,171 @@
+# SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: R13 multi-platform timing and codegen analysis
+
+on:
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: Sample count per target and mode (1000..5000000)
+        required: false
+        default: "200000"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  timing-matrix:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: x86_64-clang
+            runner: ubuntu-24.04
+            cc: clang
+            cxx: clang++
+            extra_cxx: ""
+          - id: x86_64-gcc
+            runner: ubuntu-24.04
+            cc: gcc
+            cxx: g++
+            extra_cxx: ""
+          - id: arm64-clang
+            runner: ubuntu-24.04-arm
+            cc: clang
+            cxx: clang++
+            extra_cxx: "-march=armv8-a+crypto"
+          - id: arm64-gcc
+            runner: ubuntu-24.04-arm
+            cc: gcc
+            cxx: g++
+            extra_cxx: "-march=armv8-a+crypto"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain and print hardware info
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils clang cmake ninja-build
+          uname -a
+          lscpu | grep -iE 'Architecture|Model name|Flags' || true
+          grep -m1 '^Features' /proc/cpuinfo || true
+          ${{ matrix.cxx }} --version
+
+      - name: Build pinned liboqs 0.17.0 (OQS_USE_OPENSSL=OFF)
+        shell: bash
+        run: |
+          set -euo pipefail
+          LIBOQS_REF="53cad902c0e2b9104de2497c0cf2c86d1f6a2b83"
+          LIBOQS_SHA256="9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200"
+          curl -fsSL "https://codeload.github.com/open-quantum-safe/liboqs/tar.gz/${LIBOQS_REF}" -o /tmp/liboqs.tar.gz
+          echo "${LIBOQS_SHA256}  /tmp/liboqs.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/liboqs
+          tar -xzf /tmp/liboqs.tar.gz --strip-components=1 -C /tmp/liboqs
+          cmake -S /tmp/liboqs -B /tmp/liboqs-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=${{ matrix.cc }} \
+            -DCMAKE_INSTALL_PREFIX=/tmp/opt-liboqs \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DBUILD_SHARED_LIBS=ON \
+            -DOQS_BUILD_ONLY_LIB=ON \
+            -DOQS_MINIMAL_BUILD="KEM_ml_kem_1024;KEM_hqc_5;SIG_ml_dsa_87" \
+            -DOQS_ENABLE_TESTS=OFF \
+            -DOQS_USE_OPENSSL=OFF
+          cmake --build /tmp/liboqs-build --parallel "$(nproc)"
+          cmake --install /tmp/liboqs-build
+
+      - name: Build bench_timing_dudect (Release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S pqfold_v2_cpp -B /tmp/build-r13 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=${{ matrix.cc }} \
+            -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
+            -DCMAKE_CXX_FLAGS="${{ matrix.extra_cxx }}" \
+            -DBUILD_TESTING=ON \
+            -DPQFOLD_OQS_DIR=/tmp/opt-liboqs
+          cmake --build /tmp/build-r13 --parallel "$(nproc)" --target bench_timing_dudect
+
+      - name: Disassembly codegen audit (ir_fec & aead_siv)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/r13-out
+          IR_OBJ="$(find /tmp/build-r13 -name 'ir_fec.cpp.o' -print -quit)"
+          AEAD_OBJ="$(find /tmp/build-r13 -name 'aead_siv.cpp.o' -print -quit)"
+          test -n "$IR_OBJ" && test -n "$AEAD_OBJ"
+          objdump -d -C "$IR_OBJ" > /tmp/r13-out/${{ matrix.id }}_ir_fec.disasm
+          objdump -d -C "$AEAD_OBJ" > /tmp/r13-out/${{ matrix.id }}_aead_siv.disasm
+
+          python3 - <<'PY'
+          import pathlib, re
+
+          def inspect(path: pathlib.Path, label: str):
+              txt = path.read_text(encoding="utf-8", errors="replace")
+              funcs = re.split(r"(?m)^[0-9a-f]+ <([^>]+)>:\n", txt)
+              print(f"=== {label}: {path.name} ===")
+              for i in range(1, len(funcs), 2):
+                  name, body = funcs[i], funcs[i + 1]
+                  if any(k in name for k in ("encode_shard", "mul(", "polyval_dot", "aes256_gcm_siv_open", "aes256_gcm_siv_seal")):
+                      lines = [l for l in body.splitlines() if l.strip()]
+                      hw_aes = sum(1 for l in lines if re.search(r"\b(aesenc|vaese|vaesmc)\b", l))
+                      hw_mul = sum(1 for l in lines if re.search(r"\b(pclmulqdq|pmull)\b", l))
+                      cmov = sum(1 for l in lines if re.search(r"\b(cmov\w+|csel|csetm|cneg)\b", l))
+                      cjmp = sum(1 for l in lines if re.search(r"\b(j(n?e|z|nz|g|ge|l|le|a|ae|b|be)|b\.(eq|ne|lt|le|gt|ge|lo|ls|hi|hs)|cbz|cbnz|tbz|tbnz)\b", l))
+                      print(f"  {name}: insns={len(lines)} hw_aes={hw_aes} hw_pmull={hw_mul} cmov/csel={cmov} cjmp={cjmp}")
+
+          inspect(pathlib.Path("/tmp/r13-out/${{ matrix.id }}_ir_fec.disasm"), "IR-FEC")
+          inspect(pathlib.Path("/tmp/r13-out/${{ matrix.id }}_aead_siv.disasm"), "AEAD-SIV")
+          PY
+
+      - name: Run Welch timing benchmark (2 seeds, zero + fixed)
+        shell: bash
+        env:
+          LD_LIBRARY_PATH: /tmp/opt-liboqs/lib
+          SAMPLES: ${{ inputs.samples }}
+        run: |
+          set -euo pipefail
+          {
+            /tmp/build-r13/bench_timing_dudect --samples "$SAMPLES" --mode both --seed 0x9e3779b97f4a7c15
+            /tmp/build-r13/bench_timing_dudect --samples "$SAMPLES" --mode both --seed 0xd1b54a32d192ed03
+          } | tee /tmp/r13-out/${{ matrix.id }}_timing.txt
+
+          python3 - <<'PY'
+          import os, pathlib, re
+
+          raw = pathlib.Path("/tmp/r13-out/${{ matrix.id }}_timing.txt").read_text(encoding="utf-8")
+          seed = "unknown"
+          rows = []
+          for line in raw.splitlines():
+              m_seed = re.search(r"seed=(0x[0-9a-fA-F]+)", line)
+              if m_seed and line.startswith("dudect-style"):
+                  seed = m_seed.group(1)
+              if line.startswith("SUMMARY "):
+                  kv = dict(tok.split("=", 1) for tok in line.split()[1:])
+                  rows.append((seed, kv))
+
+          md = [
+              "### R13 Timing Summary: `${{ matrix.id }}`",
+              "| Target | Mode | Seed | `t(N/4)` | `t(N/2)` | `t(N)` | `max|t|` | Sign persist | Mono growth | `delta_p90` |",
+              "| --- | --- | --- | ---: | ---: | ---: | ---: | :---: | :---: | ---: |",
+          ]
+          for s, kv in rows:
+              md.append(
+                  f"| `{kv['target']}` | `{kv['mode']}` | `{s}` | {kv['t_q1']} | {kv['t_q2']} | {kv['t_full']} | **{kv['abs_full']}** | {kv['sign_persistent']} | {kv['monotonic_growth']} | {kv['delta_p90']} |"
+              )
+          summary_path = pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"])
+          summary_path.write_text("\n".join(md) + "\n", encoding="utf-8")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r13-${{ matrix.id }}
+          path: /tmp/r13-out/
+          retention-days: 30
