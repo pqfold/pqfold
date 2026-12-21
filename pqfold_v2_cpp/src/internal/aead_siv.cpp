@@ -121,14 +121,28 @@ void increment_counter(Block& counter) {
     }
 }
 
+inline std::uint8_t ct_mask_u8(unsigned bit) noexcept {
+    unsigned mask=0U-(bit&1U);
+#if defined(__GNUC__)||defined(__clang__)
+    __asm__ __volatile__("" : "+r"(mask));
+#endif
+    return static_cast<std::uint8_t>(mask);
+}
+inline std::uint8_t ct_barrier_u8(std::uint8_t v) noexcept {
+    unsigned u=v;
+#if defined(__GNUC__)||defined(__clang__)
+    __asm__ __volatile__("" : "+r"(u));
+#endif
+    return static_cast<std::uint8_t>(u);
+}
 inline std::uint8_t xtime(std::uint8_t x) {
-    const std::uint8_t mask=std::uint8_t{0}-(x>>7);
+    const std::uint8_t mask=ct_mask_u8(x>>7);
     return std::uint8_t((x<<1)^(mask&0x1b));
 }
 inline std::uint8_t gf_mul(std::uint8_t a,std::uint8_t b) {
     std::uint8_t r=0;
     for(unsigned i=0;i<8;++i) {
-        r^=a&(std::uint8_t{0}-((b>>i)&1u));
+        r^=a&ct_mask_u8(b>>i);
         a=xtime(a);
     }
     return r;
@@ -136,7 +150,7 @@ inline std::uint8_t gf_mul(std::uint8_t a,std::uint8_t b) {
 inline std::uint8_t gf_pow(std::uint8_t x,unsigned p) {
     std::uint8_t r=1;
     for(unsigned i=0;i<8;++i) {
-        const std::uint8_t m=std::uint8_t{0}-((p>>i)&1u);
+        const std::uint8_t m=ct_mask_u8(p>>i);
         const std::uint8_t v=gf_mul(r,x);
         r=(r&~m)|(v&m);
         x=gf_mul(x,x);
@@ -298,10 +312,10 @@ public:
             std::copy_n(expanded.begin()+pos-4,4,word.begin());
             if((pos/4)%8==0) {
                 std::rotate(word.begin(),word.begin()+1,word.end());
-                for(auto& b:word)b=sbox(b);
+                sub_word(word);
                 word[0]^=rcon;rcon=xtime(rcon);
             } else if((pos/4)%8==4) {
-                for(auto& b:word)b=sbox(b);
+                sub_word(word);
             }
             for(unsigned i=0;i<4;++i)
                 expanded[pos+i]=expanded[pos-32+i]^word[i];
@@ -339,6 +353,16 @@ public:
         }
     }
 private:
+    PQFOLD_ARM_HW_TARGET static void sub_word(std::array<std::uint8_t,4>& word) {
+        std::array<std::uint8_t,16> buf{};
+        for(unsigned i=0;i<4;++i) {
+            buf[i]=buf[i+4]=buf[i+8]=buf[i+12]=word[i];
+        }
+        const uint8x16_t v=vaeseq_u8(vld1q_u8(buf.data()),vdupq_n_u8(0));
+        vst1q_u8(buf.data(),v);
+        for(unsigned i=0;i<4;++i)word[i]=buf[i];
+        pqfold_v2::detail::secure_wipe(buf.data(),buf.size());
+    }
     std::array<Block,15> keys_{};
 };
 #endif
@@ -651,7 +675,7 @@ AeadStatus aes256_gcm_siv_open_portable(
     auto expected=make_tag<AesPortable,Backend::portable>(aes,auth,nonce,aad,ciphertext.first(size),&tag);
     pqfold_v2::detail::WipeGuard eg2(expected);
     std::uint8_t diff=0;
-    for(unsigned i=0;i<16;++i)diff|=tag[i]^expected[i];
+    for(unsigned i=0;i<16;++i)diff=ct_barrier_u8(static_cast<std::uint8_t>(diff|(tag[i]^expected[i])));
     if(diff)return AeadStatus::authentication_failed;
     crypt(aes,tag,ciphertext.first(size),output);
     return AeadStatus::ok;
@@ -722,7 +746,7 @@ AeadStatus aes256_gcm_siv_open(
     auto expected=make_tag<AesX86,Backend::x86>(aes,auth,nonce,aad,ciphertext.first(size),&tag);
     pqfold_v2::detail::WipeGuard eg2(expected);
     std::uint8_t diff=0;
-    for(unsigned i=0;i<16;++i)diff|=tag[i]^expected[i];
+    for(unsigned i=0;i<16;++i)diff=ct_barrier_u8(static_cast<std::uint8_t>(diff|(tag[i]^expected[i])));
     if(diff)return AeadStatus::authentication_failed;
     crypt(aes,tag,ciphertext.first(size),output);
     return AeadStatus::ok;
@@ -743,7 +767,7 @@ AeadStatus aes256_gcm_siv_open(
     auto expected=make_tag<AesArm,Backend::arm>(aes,auth,nonce,aad,ciphertext.first(size),&tag);
     pqfold_v2::detail::WipeGuard eg2(expected);
     std::uint8_t diff=0;
-    for(unsigned i=0;i<16;++i)diff|=tag[i]^expected[i];
+    for(unsigned i=0;i<16;++i)diff=ct_barrier_u8(static_cast<std::uint8_t>(diff|(tag[i]^expected[i])));
     if(diff)return AeadStatus::authentication_failed;
     crypt(aes,tag,ciphertext.first(size),output);
     return AeadStatus::ok;

@@ -109,17 +109,18 @@ jobs:
 
           def inspect(path: pathlib.Path, label: str):
               txt = path.read_text(encoding="utf-8", errors="replace")
-              funcs = re.split(r"(?m)^[0-9a-f]+ <([^>]+)>:\n", txt)
+              funcs = re.split(r"(?m)^[0-9a-f]+ <(.+)>:\n", txt)
               print(f"=== {label}: {path.name} ===")
               for i in range(1, len(funcs), 2):
                   name, body = funcs[i], funcs[i + 1]
-                  if any(k in name for k in ("encode_shard", "mul(", "polyval_dot", "aes256_gcm_siv_open", "aes256_gcm_siv_seal")):
+                  if any(k in name for k in ("encode_shard", "decode_shards", "mul(", "AesArm", "sbox", "polyval_dot", "aes256_gcm_siv_open", "aes256_gcm_siv_seal")):
                       lines = [l for l in body.splitlines() if l.strip()]
-                      hw_aes = sum(1 for l in lines if re.search(r"\b(aesenc|vaese|vaesmc)\b", l))
+                      hw_aes = sum(1 for l in lines if re.search(r"\b(aesenc|aese|aesmc)\b", l))
                       hw_mul = sum(1 for l in lines if re.search(r"\b(pclmulqdq|pmull)\b", l))
                       cmov = sum(1 for l in lines if re.search(r"\b(cmov\w+|csel|csetm|cneg)\b", l))
+                      tbz = sum(1 for l in lines if re.search(r"\b(tbz|tbnz)\b", l))
                       cjmp = sum(1 for l in lines if re.search(r"\b(j(n?e|z|nz|g|ge|l|le|a|ae|b|be)|b\.(eq|ne|lt|le|gt|ge|lo|ls|hi|hs)|cbz|cbnz|tbz|tbnz)\b", l))
-                      print(f"  {name}: insns={len(lines)} hw_aes={hw_aes} hw_pmull={hw_mul} cmov/csel={cmov} cjmp={cjmp}")
+                      print(f"  {name}: insns={len(lines)} hw_aes={hw_aes} hw_pmull={hw_mul} cmov/csel={cmov} tbz={tbz} cjmp={cjmp}")
 
           inspect(pathlib.Path("/tmp/r13-out/${{ matrix.id }}_ir_fec.disasm"), "IR-FEC")
           inspect(pathlib.Path("/tmp/r13-out/${{ matrix.id }}_aead_siv.disasm"), "AEAD-SIV")

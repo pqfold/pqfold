@@ -7,11 +7,19 @@
 
 namespace pqfold_v2 {
 namespace {
+inline unsigned ct_mask_u32(unsigned bit) noexcept {
+    unsigned mask = 0U - (bit & 1U);
+#if defined(__GNUC__) || defined(__clang__)
+    __asm__ __volatile__("" : "+r"(mask));
+#endif
+    return mask;
+}
+
 std::uint8_t mul(std::uint8_t a, std::uint8_t b) {
     unsigned x = a, y = b, result = 0;
     for (unsigned i = 0; i < 8; ++i) {
-        result ^= x & (0U - (y & 1U));
-        x = ((x << 1) ^ (0x11dU & (0U - (x >> 7)))) & 255U;
+        result ^= x & ct_mask_u32(y);
+        x = ((x << 1) ^ (0x11dU & ct_mask_u32(x >> 7))) & 255U;
         y >>= 1;
     }
     return static_cast<std::uint8_t>(result);
