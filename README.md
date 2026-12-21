@@ -162,7 +162,8 @@ Rust applications can use the offline `pqfold-sys` crate at
 |---|---|
 | Windows x64 MSVC Release | 36/36 CTests; 13 DLL exports. |
 | Linux x86_64 Docker verify | 36/36 CTests; exactly 13 dynamic exports. |
-| Linux ARM64 QEMU `-cpu max` | 7/7 selected tests; `(ARMv8 hardware)` AES/POLYVAL; 13 exports. QEMU is not physical ARM64 silicon; R19 remains open. |
+| Linux ARM64 native (`ubuntu-24.04-arm`, Arm Neoverse-N2) | 36/36 CTests (full `verify` target: examples, downstream CMake/pkg-config, offline Rust FFI); 13 AArch64 dynamic exports; `aes`/`pmull` HWCAPs (closes R19 on `main` commit `811250e`, unchanged 41-file core). |
+| Linux ARM64 QEMU `-cpu max` | 7/7 selected GCC cross-build tests; `(ARMv8 hardware)` AES/POLYVAL; 13 exports; cross-compile emulation check retained alongside native ARM64. |
 | ProVerif 2.05 | 21 reachable, 25 security queries proven, 0 unproved under the modeled assumptions. |
 | Fuzzing / Memcheck / TIMECOP | R17: 3 libFuzzer ASan/UBSan targets completed 3.3M+ runs with 0 crashes; Valgrind Memcheck passed 12/12 with 0 errors; `fuzz_timecop` on `54dd768` reported 0 errors for branchless POLYVAL. The external raw log SHA-256 is recorded in [R17_FUZZ_MEMCHECK_REPORT.md](pqfold_v2_cpp/docs/audit_pack/R17_FUZZ_MEMCHECK_REPORT.md). |
 | Historical v2.0.2-rc2 snapshot | Windows and Linux 28/28 CTests, 10 exports. This line is retained only as a historical snapshot attribution. |
@@ -171,8 +172,9 @@ Rust applications can use the offline `pqfold-sys` crate at
 
 No independent external audit has been completed. The v2.2.1 profile uses
 liboqs `0.17.0`, HQC-5 `v5.1.0`, ML-KEM-1024, and ML-DSA-87, with 0 custom
-cryptographic primitives in the core. Independent audits R02/R10 remain open;
-physical ARM64 R19 and real KVM/TPM R21 remain open. The public security
+cryptographic primitives in the core. Independent audits R02/R10, timing analysis R13, and real KVM/TPM R21 remain
+open (R19 closed on native Arm Neoverse-N2 CI on `main`; bare-metal embedded
+boards remain outside CI). The public security
 contact is [pqfold@proton.me](mailto:pqfold@proton.me).
 Roaming does not use a
 `PATH_CHALLENGE`: an on-path

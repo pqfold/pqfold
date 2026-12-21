@@ -35,8 +35,9 @@ outlined in [ROADMAP.md](ROADMAP.md).
   Wycheproof cases after R10/R11 review.
 - **R16:** NLM-512 research has been spun out of this protocol repository;
   its ongoing analysis is maintained in the standalone project.
-- **R19:** rerun the complete AArch64 matrix on physical ARM64 silicon.
-  QEMU and `(ARMv8 hardware)` results are emulation evidence, not silicon data.
+- **R19 (closed on `main`, commit `811250e`):** full AArch64 `verify` matrix
+  (36/36 CTests, 13 exports, offline Rust FFI) passed on native Arm Neoverse-N2
+  (`aes`/`pmull`). Bare-metal embedded board benchmarks remain optional.
 - **S12 / S14 / S09:** test IPv6 roaming in the multi-container compose
   topology, WinTun and utun support, and faster reconnect after a remote TCP
   RST leaves the peer unavailable.

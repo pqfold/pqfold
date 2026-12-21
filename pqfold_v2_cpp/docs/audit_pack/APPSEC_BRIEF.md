@@ -23,7 +23,8 @@ the exact 41-file/7,557-line inventory in
 |---|---|
 | Windows x64 MSVC Release | 36/36 CTests; 13 DLL exports |
 | Linux x86_64 Docker verify | 36/36 CTests; 13 dynamic exports |
-| Linux ARM64 QEMU `-cpu max` | 7/7 selected tests; `(ARMv8 hardware)` AES/POLYVAL; 13 exports; emulation only |
+| Linux ARM64 native (Arm Neoverse-N2) | 36/36 CTests (full `verify` target); 13 AArch64 exports; `aes`/`pmull` HWCAPs (`main` `811250e`) |
+| Linux ARM64 QEMU `-cpu max` | 7/7 selected GCC cross-build tests; `(ARMv8 hardware)` AES/POLYVAL; 13 exports; emulation check |
 | ProVerif 2.05 | 21 reachable states; 25 security queries proven; 0 unproved |
 | Fuzzing | 3 ASan/UBSan libFuzzer targets; 3.3M+ runs; 0 crashes |
 | Memcheck | 12/12 cases; 0 Valgrind errors |
@@ -31,8 +32,9 @@ the exact 41-file/7,557-line inventory in
 | Arena | Four-way v2.2 Arena baseline: n=10 per system/profile. Separate v2.2.1 confirmation on core `1f6e93d`: 150/150 each for f0 and f20 across five profiles; one-sided exact Clopper-Pearson upper failure bound is 9.50% per n=30 profile and 1.98% per n=150 system aggregate. |
 
 The Arena is a bounded local system comparison, not an equivalent cryptographic
-or Internet-performance claim. Physical ARM64, real hypervisor snapshot
-rollback, and physical TPM verification remain open.
+or Internet-performance claim. Real hypervisor snapshot rollback and physical
+TPM verification remain open (native ARM64 Arm Neoverse-N2 verified on `main`
+commit `811250e`; bare-metal embedded boards remain outside CI).
 
 ## IP and supply-chain position
 
@@ -53,7 +55,7 @@ operator-controlled.
 
 - R02/R10: independent combiner and implementation/primitive review.
 - R13: complete timing-signal analysis.
-- R19: complete verification on physical ARM64 silicon.
+- R19 (closed on `main`, commit `811250e`): full `verify` matrix passed on native Arm Neoverse-N2 (`aes`/`pmull`); bare-metal embedded boards remain outside CI.
 - R21: real KVM/TPM snapshot and commit verification.
 - R07: deployment-specific DPI and observability boundaries.
 - S12: IPv6, WinTun/utun, and reconnect regression coverage.

@@ -11,7 +11,11 @@ lines. Linux x86_64 Docker verification passed 36/36 CTests, the two sans-IO
 examples, and the offline Rust test. ARM64/QEMU passed 7/7 selected tests;
 a direct AEAD test printed `(ARMv8 hardware)` under emulation. Both builds
 checked exactly 13 dynamic exports. KAT and Python/C++ interoperability
-passed. Physical ARM64 remains open.
+passed. On `main` (commit `811250e`, unchanged 41-file core), native Linux
+ARM64 (`ubuntu-24.04-arm`, Arm Neoverse-N2 with `aes`/`pmull` HWCAPs) passed
+the full `verify` target (36/36 CTests, examples, downstream CMake/pkg-config,
+offline Rust FFI, and 13 AArch64 dynamic exports), closing R19 for non-emulated
+ARM64 cloud silicon (bare-metal embedded boards remain separate).
 
 The four-way v2.2 Arena baseline used five systems, five profiles, and
 10 trials per system/profile. The independent v2.2.1 confirmation on core

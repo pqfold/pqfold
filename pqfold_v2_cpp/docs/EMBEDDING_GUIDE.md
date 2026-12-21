@@ -76,7 +76,8 @@ PQFOLD_OQS_DIR=/opt/liboqs-aarch64 cmake -S pqfold_v2_cpp -B build-aarch64 \
 cmake --build build-aarch64
 ```
 
-QEMU is emulation evidence, not physical ARM64 hardware verification.
+QEMU is emulation evidence, not physical ARM64 hardware verification; native
+ARM64 CI runs separately on `ubuntu-24.04-arm` (Arm Neoverse-N2).
 
 ## Windows MSVC
 

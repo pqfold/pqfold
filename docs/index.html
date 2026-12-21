@@ -292,9 +292,9 @@
       <div class="grid-3">
         <article class="card"><h3>Sans-IO C11</h3><p>The host supplies transport, clocks, entropy, event-loop policy, and persistent storage through callbacks.</p></article>
         <article class="card"><h3>FrameChain anti-fork</h3><p>Authenticated chain conflicts lock the session rather than silently accepting a competing history.</p></article>
-        <article class="card"><h3>Portable builds</h3><p>x86_64 verification passed 36/36; ARM64/QEMU selected tests passed 7/7. musl toolchains and offline Rust FFI are available.</p></article>
+        <article class="card"><h3>Portable builds</h3><p>x86_64 and native ARM64 (Arm Neoverse-N2) verification passed 36/36; ARM64/QEMU GCC cross-build passed 7/7. musl toolchains and offline Rust FFI are available.</p></article>
       </div>
-      <p class="caption">The audited core sources make no OpenSSL API calls. ARM64/QEMU verification is emulation, not physical silicon validation.</p>
+      <p class="caption">The audited core sources make no OpenSSL API calls. Native ARM64 verification runs on non-emulated Arm Neoverse-N2 silicon; QEMU cross-build is retained for GCC coverage.</p>
     </section>
 
     <section id="embed">
@@ -347,7 +347,7 @@ pqfold-sys = { path = "pqfold_v2_cpp/bindings/rust/pqfold-sys" }</code></pre>
       </div>
       <div class="gate">
         <h3>Open gates</h3>
-        <p>R02/R10 independent cryptographic reviews, R13 timing analysis, R19 physical ARM64, and R21 real hypervisor/monotonic-counter verification remain open. No completed independent audit or certification is claimed.</p>
+        <p>R02/R10 independent cryptographic reviews, R13 timing analysis, and R21 real hypervisor/monotonic-counter verification remain open (R19 closed on native Arm Neoverse-N2 CI on <code>main</code>). No completed independent audit or certification is claimed.</p>
         <p><a href="https://github.com/pqfold/pqfold/blob/main/SECURITY.md">Security policy</a> · <a href="https://github.com/pqfold/pqfold/blob/main/pqfold_v2_cpp/COMMERCIAL_LICENSING.md">Commercial licensing</a> · <a href="mailto:pqfold@proton.me">pqfold@proton.me</a></p>
       </div>
     </section>
