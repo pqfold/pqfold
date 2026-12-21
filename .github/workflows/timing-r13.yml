@@ -154,7 +154,8 @@ jobs:
 
           md = [
               "### R13 Timing Summary: `${{ matrix.id }}`",
-              "| Target | Mode | Seed | `t(N/4)` | `t(N/2)` | `t(N)` | `max|t|` | Sign persist | Mono growth | `delta_p90` |",
+              "",
+              "| Target | Mode | Seed | `t(N/4)` | `t(N/2)` | `t(N)` | `max\\|t\\|` | Sign persist | Mono growth | `delta_p90` |",
               "| --- | --- | --- | ---: | ---: | ---: | ---: | :---: | :---: | ---: |",
           ]
           for s, kv in rows:

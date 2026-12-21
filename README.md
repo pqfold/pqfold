@@ -174,7 +174,7 @@ No independent external audit has been completed. The v2.2.2 profile uses
 liboqs `0.17.0`, HQC-5 `v5.1.0`, ML-KEM-1024, and ML-DSA-87, with 0 custom
 cryptographic primitives in the core. Independent audits R02/R10 and real KVM/TPM R21 remain open (R19 closed on
 native Arm Neoverse-N2 CI; R13 closed in `v2.2.2` via multi-platform timing
-and codegen verification ? empirical evidence, not a formal constant-time
+and codegen verification — empirical evidence, not a formal constant-time
 proof; bare-metal embedded boards remain outside CI). The public security
 contact is [pqfold@proton.me](mailto:pqfold@proton.me).
 Roaming does not use a

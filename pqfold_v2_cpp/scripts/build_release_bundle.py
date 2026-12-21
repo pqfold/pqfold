@@ -34,6 +34,7 @@ RELEASE_DOCS = {
     "THIRD_PARTY_NOTICES.md": "pqfold_v2_cpp/THIRD_PARTY_NOTICES.md",
     "COMMERCIAL_LICENSING.md": "pqfold_v2_cpp/COMMERCIAL_LICENSING.md",
     "VERIFICATION_SUMMARY.md": "pqfold_v2_cpp/docs/audit_pack/VERIFICATION_SUMMARY.md",
+    "R13_TIMING_ANALYSIS.md": "pqfold_v2_cpp/docs/audit_pack/R13_TIMING_ANALYSIS.md",
     "RELEASE_NOTES_V2_2_2.md": "pqfold_v2_cpp/docs/RELEASE_NOTES_V2_2_2.md",
     "arena-v22-comparison.svg": "pqfold_v2_cpp/docs/assets/arena-v22-comparison.svg",
 }
