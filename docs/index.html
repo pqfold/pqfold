@@ -195,15 +195,14 @@
       html { scroll-behavior: auto; }
       .button:hover { transform: none; }
     }
-      .pqfold-brand { display: inline-flex; align-items: center; gap: 14px; margin: 0 0 12px 0; max-width: 100%; }
-    .pqfold-brand h1 { margin: 0; }
-    .pqfold-logo { width: 52px; height: 52px; flex: 0 0 52px; display: block; }
+      .pqfold-nav-brand { display: inline-flex; align-items: center; gap: 10px; vertical-align: middle; }
+    .pqfold-nav-logo { width: 28px; height: 28px; flex: 0 0 28px; display: block; }
   </style>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%22110%20110%20780%20780%22%3E%3Crect%20x%3D%22110%22%20y%3D%22110%22%20width%3D%22780%22%20height%3D%22780%22%20rx%3D%22150%22%20fill%3D%22%230D1117%22/%3E%3Cpolygon%20points%3D%22356%2C408%20500%2C326%20356%2C470%22%20fill%3D%22%237B8494%22/%3E%3Cpolygon%20points%3D%22200%2C500%20278%2C450%20470%2C642%20344%2C642%22%20fill%3D%22%238B94A3%22/%3E%3Cpolygon%20points%3D%22200%2C386%20500%2C211%20500%2C326%20200%2C500%22%20fill%3D%22%23ECEFF4%22/%3E%3Cpolygon%20points%3D%22644%2C592%20500%2C674%20644%2C530%22%20fill%3D%22%230A58C8%22/%3E%3Cpolygon%20points%3D%22800%2C500%20722%2C550%20530%2C358%20656%2C358%22%20fill%3D%22%230D6CE3%22/%3E%3Cpolygon%20points%3D%22800%2C500%20800%2C614%20500%2C789%20500%2C674%22%20fill%3D%22%2300CEFF%22/%3E%3Cpolygon%20points%3D%22500%2C391%20609%2C500%20500%2C609%20391%2C500%22%20fill%3D%22%237EF3FF%22/%3E%3C/svg%3E">
 </head>
 <body>
   <header class="wrap topbar">
-    <a class="brand" href="#top">PQ-Fold <span class="tag">v2.2.1</span></a>
+    <a class="brand" href="#top"><span class="pqfold-nav-brand"><svg class="pqfold-nav-logo" xmlns="http://www.w3.org/2000/svg" viewBox="175 185 650 630" role="img" aria-label="PQ-Fold logo"><polygon points="356,408 500,326 356,470" fill="#7B8494"/><polygon points="200,500 278,450 470,642 344,642" fill="#8B94A3"/><polygon points="200,386 500,211 500,326 200,500" fill="#ECEFF4"/><polygon points="644,592 500,674 644,530" fill="#0A58C8"/><polygon points="800,500 722,550 530,358 656,358" fill="#0D6CE3"/><polygon points="800,500 800,614 500,789 500,674" fill="#00CEFF"/><polygon points="500,391 609,500 500,609 391,500" fill="#7EF3FF"/></svg>PQ-Fold</span> <span class="tag">v2.2.1</span></a>
     <nav class="nav" aria-label="Main navigation">
       <a href="#evidence">Evidence</a>
       <a href="#architecture">Architecture</a>
@@ -216,7 +215,7 @@
     <section class="hero" style="border-top:0">
       <div>
         <div class="eyebrow">Post-quantum transport for embedded systems</div>
-        <div class="pqfold-brand"><svg class="pqfold-logo" xmlns="http://www.w3.org/2000/svg" viewBox="160 170 680 660" role="img" aria-label="PQ-Fold logo"><polygon points="356,408 500,326 356,470" fill="#7B8494"/><polygon points="200,500 278,450 470,642 344,642" fill="#8B94A3"/><polygon points="200,386 500,211 500,326 200,500" fill="#ECEFF4"/><polygon points="644,592 500,674 644,530" fill="#0A58C8"/><polygon points="800,500 722,550 530,358 656,358" fill="#0D6CE3"/><polygon points="800,500 800,614 500,789 500,674" fill="#00CEFF"/><polygon points="500,391 609,500 500,609 391,500" fill="#7EF3FF"/></svg><h1>Embed PQ-Fold.<br>Keep control of the stack.</h1></div>
+        <h1>Embed PQ-Fold.<br>Keep control of the stack.</h1>
         <p class="lede">A C11 sans-IO library for post-quantum streams over lossy channels. It is an embeddable library, not a standalone VPN product.</p>
         <p><strong>C11 ABI v2 · 13 exports · 41 core files · 7,557 LOC</strong></p>
         <p class="caption">ML-KEM-1024 + HQC-5 + ML-DSA-87 + adaptive GF(2^8) FEC</p>
