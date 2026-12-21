@@ -212,7 +212,6 @@ jobs:
 
   attest:
     needs: package
-    if: ${{ github.event.repository.private == false || inputs.run_attestation }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

@@ -5,7 +5,7 @@ v2 exposes exactly 13 functions over a 41-file, 7,557-LOC audited core.
 It combines ML-KEM-1024, HQC-5, ML-DSA-87, and adaptive GF(2^8) FEC for
 post-quantum streams over lossy channels.
 
-[Project site](../docs/index.html) · [Security policy](../SECURITY.md) ·
+[Project site](https://pqfold.github.io/pqfold/) · [Security policy](../SECURITY.md) ·
 [Commercial licensing](COMMERCIAL_LICENSING.md) ·
 [pqfold@proton.me](mailto:pqfold@proton.me)
 
