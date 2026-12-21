@@ -217,11 +217,11 @@
         <div class="eyebrow">Post-quantum transport for embedded systems</div>
         <h1>Embed PQ-Fold.<br>Keep control of the stack.</h1>
         <p class="lede">A C11 sans-IO library for post-quantum streams over lossy channels. It is an embeddable library, not a standalone VPN product.</p>
-        <p><strong>C11 ABI v2 · 13 exports · 41 core files · 7,557 LOC</strong></p>
+        <p><strong>C11 ABI v2 · 13 exports · 41 core files · 7,589 LOC</strong></p>
         <p class="caption">ML-KEM-1024 + HQC-5 + ML-DSA-87 + adaptive GF(2^8) FEC</p>
         <div class="actions">
           <a class="button primary" href="https://github.com/pqfold/pqfold">View source on GitHub</a>
-          <a class="button" href="mailto:pqfold@proton.me?subject=PQ-Fold%20v2.2.1%20Inquiry">Contact the project</a>
+          <a class="button" href="mailto:pqfold@proton.me?subject=PQ-Fold%20v2.2.2%20Inquiry">Contact the project</a>
         </div>
       </div>
       <aside class="hero-card" aria-label="Project facts">
@@ -312,7 +312,7 @@
 set(PQFOLD_OQS_DIR "/opt/liboqs" CACHE PATH "" FORCE)
 FetchContent_Declare(pqfold
   GIT_REPOSITORY https://github.com/pqfold/pqfold.git
-  GIT_TAG v2.2.1
+  GIT_TAG v2.2.2
   SOURCE_SUBDIR pqfold_v2_cpp
 )
 FetchContent_MakeAvailable(pqfold)
@@ -332,7 +332,7 @@ pqfold-sys = { path = "pqfold_v2_cpp/bindings/rust/pqfold-sys" }</code></pre>
       <h2>Open evaluation. Commercial OEM option.</h2>
       <div class="license-grid">
         <article class="card"><h3>Open Source / Evaluation</h3><p>Project code is available under <code>AGPL-3.0-or-later</code>. Review third-party notices and their separate terms.</p></article>
-        <article class="card"><h3>Commercial OEM</h3><p>A separate bilateral license can remove project-code copyleft obligations for closed firmware and applications. See <a href="https://github.com/pqfold/pqfold/blob/main/pqfold_v2_cpp/COMMERCIAL_LICENSING.md">Commercial licensing</a> and contact <a href="mailto:pqfold@proton.me?subject=PQ-Fold%20v2.2.1%20Commercial%20OEM%20Inquiry">pqfold@proton.me</a> with your legal entity, target tier, and product line.</p></article>
+        <article class="card"><h3>Commercial OEM</h3><p>A separate bilateral license can remove project-code copyleft obligations for closed firmware and applications. See <a href="https://github.com/pqfold/pqfold/blob/main/pqfold_v2_cpp/COMMERCIAL_LICENSING.md">Commercial licensing</a> and contact <a href="mailto:pqfold@proton.me?subject=PQ-Fold%20v2.2.2%20Commercial%20OEM%20Inquiry">pqfold@proton.me</a> with your legal entity, target tier, and product line.</p></article>
       </div>
       <p class="caption">Enterprise engagements can co-fund independent external review R02/R10 under a separate written scope; funding is not an audit result.</p>
     </section>
@@ -342,18 +342,18 @@ pqfold-sys = { path = "pqfold_v2_cpp/bindings/rust/pqfold-sys" }</code></pre>
       <h2>Defined boundary, open external gates</h2>
       <div class="metrics">
         <div class="metric"><strong>41</strong><span>audited core files</span></div>
-        <div class="metric"><strong>7,557</strong><span>core LOC, SHA-256 inventoried</span></div>
+        <div class="metric"><strong>7,589</strong><span>core LOC, SHA-256 inventoried</span></div>
         <div class="metric"><strong>13</strong><span>public C ABI exports</span></div>
       </div>
       <div class="gate">
         <h3>Open gates</h3>
-        <p>R02/R10 independent cryptographic reviews, R13 timing analysis, and R21 real hypervisor/monotonic-counter verification remain open (R19 closed on native Arm Neoverse-N2 CI on <code>main</code>). No completed independent audit or certification is claimed.</p>
+        <p>R02/R10 independent cryptographic reviews and R21 real hypervisor/monotonic-counter verification remain open (R19 native Arm Neoverse-N2 CI and R13 five-target timing/codegen analysis closed in <code>v2.2.2</code>; empirical timing is not a formal constant-time proof). No completed independent audit or certification is claimed.</p>
         <p><a href="https://github.com/pqfold/pqfold/blob/main/SECURITY.md">Security policy</a> · <a href="https://github.com/pqfold/pqfold/blob/main/pqfold_v2_cpp/COMMERCIAL_LICENSING.md">Commercial licensing</a> · <a href="mailto:pqfold@proton.me">pqfold@proton.me</a></p>
       </div>
     </section>
   </main>
   <footer>
-    <div class="wrap">PQ-Fold v2.2.1 · C11 ABI v2 · Results are bounded local measurements. <a href="https://github.com/pqfold/pqfold">Source repository</a></div>
+    <div class="wrap">PQ-Fold v2.2.2 · C11 ABI v2 · Results are bounded local measurements. <a href="https://github.com/pqfold/pqfold">Source repository</a></div>
   </footer>
 </body>
 </html>

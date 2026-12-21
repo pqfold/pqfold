@@ -3,6 +3,19 @@
 
 # P4D verification summary
 
+## v2.2.2 security patch baseline (R13 + R19)
+
+The `v2.2.2` release updates two of the 41 audited core files (`src/internal/aead_siv.cpp`
+`755 -> 779` LOC and `src/internal/ir_fec.cpp` `142 -> 150` LOC; total **41 files, 7,589 LOC**)
+to eliminate LLVM AArch64 (`arm64-clang`) branch-generation timing leaks in `AesArm` key
+expansion (replaced with hardware `vaeseq_u8`) and `ir_fec::mul` (mask value barrier),
+without changing C ABI v2 (13 dynamic exports) or the wire format. Native Linux ARM64
+(`ubuntu-24.04-arm`, Arm Neoverse-N2 with `aes`/`pmull`) passes the full `verify` target
+(closing R19 for non-emulated cloud silicon), and the five-target timing/disassembly matrix
+passes with `|t| < 4.5` across 156 series (closing R13; empirical evidence, not a formal
+constant-time proof). See [R13_TIMING_ANALYSIS.md](R13_TIMING_ANALYSIS.md) and
+[v2.2.2 release notes](../RELEASE_NOTES_V2_2_2.md).
+
 ## v2.2.1 release baseline `1f6e93d`
 
 The 41 core files at `1f6e93d` match

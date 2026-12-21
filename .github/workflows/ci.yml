@@ -54,20 +54,20 @@ jobs:
 
           base = pathlib.Path("pqfold_v2_cpp")
           bom = json.loads((base / "docs/audit_pack/sbom.cdx.json").read_text(encoding="utf-8"))
-          if bom.get("metadata", {}).get("component", {}).get("version") != "2.2.1":
-              raise SystemExit("SBOM root version must be 2.2.1")
-          if not (base / "docs/RELEASE_NOTES_V2_2_1.md").is_file():
-              raise SystemExit("v2.2.1 release notes are missing")
+          if bom.get("metadata", {}).get("component", {}).get("version") != "2.2.2":
+              raise SystemExit("SBOM root version must be 2.2.2")
+          if not (base / "docs/RELEASE_NOTES_V2_2_2.md").is_file():
+              raise SystemExit("v2.2.2 release notes are missing")
           if not re.search(
-                  r"^project\(pqfold_v2_gate1a VERSION 2\.2\.1 ",
+                  r"^project\(pqfold_v2_gate1a VERSION 2\.2\.2 ",
                   (base / "CMakeLists.txt").read_text(encoding="utf-8"),
                   re.MULTILINE):
-              raise SystemExit("CMake project version must be 2.2.1")
+              raise SystemExit("CMake project version must be 2.2.2")
           cargo = tomllib.loads(
               (base / "bindings/rust/pqfold-sys/Cargo.toml").read_text(encoding="utf-8")
           )
-          if cargo.get("package", {}).get("version") != "2.2.1":
-              raise SystemExit("pqfold-sys version must be 2.2.1")
+          if cargo.get("package", {}).get("version") != "2.2.2":
+              raise SystemExit("pqfold-sys version must be 2.2.2")
           data = tomllib.loads((base / "REUSE.toml").read_text(encoding="utf-8"))
           if data.get("version") != 1:
               raise SystemExit("unexpected REUSE.toml version")
@@ -79,8 +79,8 @@ jobs:
           rows = re.findall(pattern, scope, re.MULTILINE)
           if len(rows) != 41 or len({row[0] for row in rows}) != 41:
               raise SystemExit("expected 41 distinct inventory entries")
-          if sum(int(row[1]) for row in rows) != 7557:
-              raise SystemExit("core inventory line count must be 7557")
+          if sum(int(row[1]) for row in rows) != 7589:
+              raise SystemExit("core inventory line count must be 7589")
           for name, count, expected in rows:
               blob = subprocess.run(
                   ["git", "show", f"HEAD:pqfold_v2_cpp/{name}"],
@@ -90,7 +90,7 @@ jobs:
               if (hashlib.sha256(blob).hexdigest() != expected
                       or len(blob.splitlines()) != int(count) or working != blob):
                   raise SystemExit(f"fingerprint mismatch: {name}")
-          print("41/41 Git and working-tree source fingerprints match; 7557 LOC")
+          print("41/41 Git and working-tree source fingerprints match; 7589 LOC")
           PY
 
       - name: Run deterministic release-bundle tests

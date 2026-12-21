@@ -59,8 +59,7 @@ outlined in [ROADMAP.md](ROADMAP.md).
 
 ## Remaining audit and supply-chain closure
 
-- **R13:** complete the historical timing-signal analysis without treating
-  simulator or timing observations as a general constant-time proof.
+- **R13 (closed in `v2.2.2`):** historical MSVC outliers (`4.938`/`4.429`) resolved and newly exposed `arm64-clang` LLVM branching leaks fixed in `aead_siv.cpp` (`AesArm` `vaeseq_u8`) and `ir_fec.cpp::mul`; verified across 5 platform/compiler targets (see `docs/audit_pack/R13_TIMING_ANALYSIS.md`; empirical evidence, not a formal constant-time proof).
 - **R17 (future expansion):** `R17` P4A regression is closed on `54dd768`
   (libFuzzer, Memcheck 12/12, and `fuzz_timecop` 0 errors); expanding TIMECOP
   taint coverage to additional session/compiler targets remains future work.

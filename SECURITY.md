@@ -28,7 +28,7 @@ a separate review.
 ## Open external gates
 
 - **R02/R10:** independent cryptographic combiner and implementation review.
-- **R13:** complete timing-signal analysis.
+- **R13 (closed in `v2.2.2`):** multi-platform Welch timing and disassembly audit passed across Windows x64 MSVC, Linux x86_64 Clang/GCC, and Linux ARM64 Clang/GCC after fixing LLVM AArch64 branching in `aead_siv.cpp` (`AesArm` hardware `vaeseq_u8`) and `ir_fec.cpp::mul` (empirical evidence, not a formal constant-time proof; see `pqfold_v2_cpp/docs/audit_pack/R13_TIMING_ANALYSIS.md`).
 - **R19 (closed on `main`, commit `811250e`):** full `verify` matrix (36/36 CTests, 13 exports, offline Rust FFI) passed on native Arm Neoverse-N2 (`aes`/`pmull`); bare-metal embedded boards remain outside CI.
 - **R21:** real hypervisor snapshot and hardware-backed monotonic-counter
   verification.

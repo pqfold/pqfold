@@ -1,7 +1,7 @@
-# PQ-Fold v2.2.1
+# PQ-Fold v2.2.2
 
 **PQ-Fold is an embeddable C11 sans-IO library, not a standalone VPN.** ABI
-v2 exposes exactly 13 functions over a 41-file, 7,557-LOC audited core.
+v2 exposes exactly 13 functions over a 41-file, 7,589-LOC audited core.
 It combines ML-KEM-1024, HQC-5, ML-DSA-87, and adaptive GF(2^8) FEC for
 post-quantum streams over lossy channels.
 
@@ -84,7 +84,7 @@ is a cell-count boundary, not a 20 ms timer.
 Across all 150 trials, f0 measured p50/p95 894.67/2,119.53 ms and median
 wire ratio 4.0303x; f20 measured 914.22/2,347.17 ms and 4.5160x.
 
-Details and open gates: [v2.2.1 release notes](docs/RELEASE_NOTES_V2_2_1.md).
+Details and open gates: [v2.2.2 release notes](docs/RELEASE_NOTES_V2_2_2.md) and [R13 timing analysis](docs/audit_pack/R13_TIMING_ANALYSIS.md).
 <!-- ARENA_V22_END -->
 
 ## Local channel simulator
@@ -144,7 +144,7 @@ include(FetchContent)
 set(PQFOLD_OQS_DIR "/opt/liboqs" CACHE PATH "" FORCE)
 FetchContent_Declare(pqfold
   GIT_REPOSITORY https://github.com/pqfold/pqfold.git
-  GIT_TAG v2.2.1
+  GIT_TAG v2.2.2
   SOURCE_SUBDIR pqfold_v2_cpp
 )
 FetchContent_MakeAvailable(pqfold)
@@ -170,11 +170,12 @@ Rust applications can use the offline `pqfold-sys` crate at
 
 ## Scope & open gates
 
-No independent external audit has been completed. The v2.2.1 profile uses
+No independent external audit has been completed. The v2.2.2 profile uses
 liboqs 0.17.0, HQC-5 v5.1.0, ML-KEM-1024, ML-DSA-87, and 0 custom
-cryptographic primitives in the core. Independent audits R02/R10, timing analysis R13, and real KVM/TPM R21 remain
-open (R19 closed on native Arm Neoverse-N2 CI on `main`; bare-metal embedded
-boards remain outside CI). The public security
+cryptographic primitives in the core. Independent audits R02/R10 and real KVM/TPM R21 remain open (R19 closed on
+native Arm Neoverse-N2 CI; R13 closed in `v2.2.2` via multi-platform timing
+and codegen verification ? empirical evidence, not a formal constant-time
+proof; bare-metal embedded boards remain outside CI). The public security
 contact is [pqfold@proton.me](mailto:pqfold@proton.me).
 Roaming does not use a `PATH_CHALLENGE`: an on-path
 interceptor of a first undelivered packet may act as a NAT proxy. Hardware

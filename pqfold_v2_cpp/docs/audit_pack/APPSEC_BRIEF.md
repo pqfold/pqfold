@@ -1,11 +1,11 @@
 <!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# PQ-Fold v2.2.1 AppSec brief
+# PQ-Fold v2.2.2 AppSec brief
 
 ## Cryptographic and implementation profile
 
-PQ-Fold v2.2.1 uses X25519, ML-KEM-1024, HQC-5 v5.1.0, ML-DSA-87,
+PQ-Fold v2.2.2 uses X25519, ML-KEM-1024, HQC-5 v5.1.0, ML-DSA-87,
 AES-256-GCM-SIV, SHA-256, SHA-3, and Ed25519 through the standard integrated
 implementations. The core contains 0 custom cryptographic primitives. The
 3-KEM composition is protocol construction, not a claim of an independently
@@ -13,7 +13,7 @@ verified combiner proof.
 
 The delivery boundary is a C11 sans-I/O API: no sockets, threads, TUN devices,
 or network state machines are exposed inside the 41-file core. The core is
-the exact 41-file/7,557-line inventory in
+the exact 41-file/7,589-line inventory in
 [AUDIT_SCOPE.md](AUDIT_SCOPE.md), and `pqfold_v2.h` exposes exactly 13
 `pqfold_*` C exports.
 
@@ -54,7 +54,7 @@ operator-controlled.
 ## Open gates
 
 - R02/R10: independent combiner and implementation/primitive review.
-- R13: complete timing-signal analysis.
+- R13 (closed in `v2.2.2`): multi-platform Welch timing and codegen audit across 5 platform/compiler targets after fixing LLVM AArch64 branching in `aead_siv.cpp` and `ir_fec.cpp` (empirical evidence, not a formal constant-time proof; see `R13_TIMING_ANALYSIS.md`).
 - R19 (closed on `main`, commit `811250e`): full `verify` matrix passed on native Arm Neoverse-N2 (`aes`/`pmull`); bare-metal embedded boards remain outside CI.
 - R21: real KVM/TPM snapshot and commit verification.
 - R07: deployment-specific DPI and observability boundaries.

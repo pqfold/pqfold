@@ -4,7 +4,7 @@
 
 This provisional inventory fingerprints the working-tree ABI v2 / HQC v5.1.0 /
 F01 snapshot of 41 critical source/header files: all `src/internal/*.cpp`,
-`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 7,557 lines.
+`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 7,589 lines.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
 Windows checkout with CRLF conversion. They identify the source snapshot
 independently of changes outside the listed paths.
@@ -16,7 +16,7 @@ snapshot. The historical release tag remains a separate audit boundary.
 | File | Lines | SHA-256 |
 |---|---:|---|
 | `include/pqfold_v2.h` | 153 | `1c8adda25b226162e7332d5d8a263a7273d03a66559484c661d97ca771587403` |
-| `src/internal/aead_siv.cpp` | 755 | `bc4ac146bcd65cbfb12779d4b845352ef665435653aa2d7062b2265febe661e8` |
+| `src/internal/aead_siv.cpp` | 779 | `4a10dddf0b48efafcae18ae83a70d3e8583a5041f6f7cd1be997f8c1a52d421f` |
 | `src/internal/aead_siv.hpp` | 33 | `80f747a4f0e615777be7cd94365a49e935841ccd53bfc54d00eb4b22238844b7` |
 | `src/internal/c_abi.cpp` | 367 | `8fc360d62062ed27b9bf4d1f863f33fafaad4e3e9b07b4c54bacfdfd74778e79` |
 | `src/internal/cell_framing.cpp` | 359 | `63069503ebcfd01c7ef2563e19b3df96c54c78595f2edf8b5769fe79f9dddc8b` |
@@ -40,7 +40,7 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/hash_kdf.hpp` | 18 | `473b6b0182b9a89f2e462d807c94470df1d008d91c328fb84a0fcd750453e4d6` |
 | `src/internal/init_fsm.cpp` | 705 | `1ceb003a61554f6f86d0141113fea1e77c5dc4fcbcf16137abc0ba7dd387e72d` |
 | `src/internal/init_fsm.hpp` | 79 | `5a59cbe467681ac818733aa99867b0e78cdb0882af53b57be4751ba6570c673d` |
-| `src/internal/ir_fec.cpp` | 142 | `09ed59169f91ef42a59bb19e5a044451a0f19a8d7166f5dccc115fb9f74a5abf` |
+| `src/internal/ir_fec.cpp` | 150 | `a9132ed597488d3d3f81ac1c63016dc3e3ff7d9ff03d07a09952cd84505f4be6` |
 | `src/internal/ir_fec.hpp` | 16 | `a8ad5b4a6751fffe4902442e4e162e5166438f4f49252ce192025b64d5dd3e02` |
 | `src/internal/key_schedule.cpp` | 133 | `e530078569747eddb7f428b4830c7554d3d8876f3f8b866fb8e3004aae955a2b` |
 | `src/internal/key_schedule.hpp` | 25 | `f53970c3d166fc3be529a52621983abbf4d9336f89c928350affda170af94c79` |
