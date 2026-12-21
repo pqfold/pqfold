@@ -21,6 +21,22 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build --target arm64-verify -f pqfold_v2_cpp/Dockerfile.verify .
 
+  linux-arm64-native:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Print native ARM64 hardware capabilities
+        shell: bash
+        run: |
+          uname -a
+          lscpu | grep -iE 'Architecture|Model name|Flags' || true
+          grep -m1 '^Features' /proc/cpuinfo || true
+      - name: Build and run full native ARM64 verification
+        run: |
+          docker build --target verify \
+            --build-arg PQFOLD_EXTRA_CXX_FLAGS="-march=armv8-a+crypto" \
+            -f pqfold_v2_cpp/Dockerfile.verify .
+
   audit-fingerprints:
     runs-on: ubuntu-24.04
     steps:

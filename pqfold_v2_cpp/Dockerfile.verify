@@ -21,6 +21,7 @@ RUN set -eu; \
     cmake -S /tmp/liboqs -B /tmp/liboqs-build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INSTALL_PREFIX=/opt/liboqs \
+      -DCMAKE_INSTALL_LIBDIR=lib \
       -DBUILD_SHARED_LIBS=ON \
       -DOQS_BUILD_ONLY_LIB=ON \
       -DOQS_MINIMAL_BUILD="KEM_ml_kem_1024;KEM_hqc_5;SIG_ml_dsa_87" \
@@ -49,12 +50,14 @@ COPY pqfold_v2_cpp/fuzz/ /workspace/pqfold_v2_cpp/fuzz/
 COPY pqfold_v2/ /workspace/pqfold_v2/
 
 FROM common AS x86_64-verify
+ARG PQFOLD_EXTRA_CXX_FLAGS=""
 RUN apt-get update && apt-get install -y --no-install-recommends cargo rustc \
     && rm -rf /var/lib/apt/lists/*
 RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build-x86_64 -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_C_COMPILER=clang \
       -DCMAKE_CXX_COMPILER=clang++ \
+      -DCMAKE_CXX_FLAGS="${PQFOLD_EXTRA_CXX_FLAGS}" \
       -DBUILD_TESTING=ON \
       -DPQFOLD_OQS_DIR=/opt/liboqs \
     && grep -Fxq 'Version: 2.2.1' /workspace/build-x86_64/pqfold_v2.pc \

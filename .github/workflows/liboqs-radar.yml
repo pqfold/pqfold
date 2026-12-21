@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: liboqs main drift radar
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      liboqs_branch:
+        description: Upstream open-quantum-safe/liboqs branch to test
+        required: false
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  liboqs-upstream-x86_64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve latest upstream liboqs commit and tarball digest
+        id: oqs
+        shell: bash
+        env:
+          LIBOQS_BRANCH: ${{ inputs.liboqs_branch || 'main' }}
+        run: |
+          set -euo pipefail
+          sha="$(git ls-remote https://github.com/open-quantum-safe/liboqs.git "refs/heads/${LIBOQS_BRANCH}" | awk '{print $1}')"
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Failed to resolve upstream liboqs ref: ${LIBOQS_BRANCH}" >&2
+            exit 1
+          fi
+          curl -fsSL "https://codeload.github.com/open-quantum-safe/liboqs/tar.gz/${sha}" -o /tmp/liboqs-upstream.tar.gz
+          digest="$(sha256sum /tmp/liboqs-upstream.tar.gz | awk '{print $1}')"
+          rm -f /tmp/liboqs-upstream.tar.gz
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${digest}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Upstream liboqs radar"
+            echo "- Branch: \`${LIBOQS_BRANCH}\`"
+            echo "- Commit: \`${sha}\`"
+            echo "- Tarball SHA-256: \`${digest}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify PQ-Fold against upstream liboqs
+        run: |
+          docker build --target verify \
+            --build-arg LIBOQS_REF="${{ steps.oqs.outputs.sha }}" \
+            --build-arg LIBOQS_SHA256="${{ steps.oqs.outputs.sha256 }}" \
+            -f pqfold_v2_cpp/Dockerfile.verify .
