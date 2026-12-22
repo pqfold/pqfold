@@ -16,3 +16,4 @@ Dockerfile* text eol=lf
 *.toml text eol=lf
 *.pv text eol=lf
 *.pvl text eol=lf
+*.html text eol=lf

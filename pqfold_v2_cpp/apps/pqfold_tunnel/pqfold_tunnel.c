@@ -108,7 +108,7 @@ static int print_help(void)
         "       [--node-id ID] [--peer-id ID] [other options]\n"
         "       pqfold_tunnel --generate-identity --key-file FILE --wrap-key-file FILE\n"
         "       pqfold_tunnel --print-identity [--key-file FILE --wrap-key-file FILE]\n"
-        "       (--wrap-key-file must contain exactly 32 raw bytes)\n"
+        "       (--wrap-key-file and --store-key-file must contain exactly 32 raw bytes)\n"
         "       pqfold_tunnel --self-test\n\n"
         "Examples:\n"
         "  pqfold_tunnel --client 192.0.2.1 4000 --peer-file server.keys\n"
@@ -200,6 +200,16 @@ int main(int argc, char** argv)
             opt.store_path = argv[++i];
         } else if (strcmp(arg, "--store-key") == 0 && !store_key_set && i + 1 < argc) {
             if (!tunnel_parse_hex(argv[++i], opt.store_key, sizeof(opt.store_key))) goto done;
+            store_key_set = 1;
+        } else if (strcmp(arg, "--store-key-file") == 0 && !store_key_set && i + 1 < argc) {
+            tunnel_key_result store_key_status = tunnel_read_private_file(
+                argv[++i], opt.store_key, sizeof(opt.store_key));
+            if (store_key_status != TUNNEL_KEY_OK) {
+                tunnel_wipe(opt.store_key, sizeof(opt.store_key));
+                fprintf(stderr, "pqfold_tunnel: store key file: %s (expected 32 raw bytes)\n",
+                        tunnel_key_error_str(store_key_status));
+                goto done;
+            }
             store_key_set = 1;
         } else if (strcmp(arg, "--store-lease") == 0 && !store_lease_set && i + 1 < argc) {
             if (!parse_number(argv[++i], 1024, &opt.store_lease) || !opt.store_lease) goto done;
