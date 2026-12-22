@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[package]
+name = "pqfold"
+version = "2.2.2"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+pqfold-sys = { path = "../pqfold-sys" }

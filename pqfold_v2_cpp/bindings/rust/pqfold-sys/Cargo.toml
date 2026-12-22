@@ -4,6 +4,7 @@ version = "2.2.2"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 build = "build.rs"
+links = "pqfold_v2"
 
 [lib]
 name = "pqfold_sys"
