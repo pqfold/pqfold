@@ -51,13 +51,13 @@ static int write_identity(const char* legacy_path, const char* output_path, cons
     cfg.node_id = node_id; cfg.node_id_len = sizeof(node_id) - 1; cfg.role = PQFOLD_ROLE_INITIATOR;
     file_status = tunnel_read_private_file(wrap_path, key, sizeof(key));
     if (file_status != TUNNEL_KEY_OK) {
-        fprintf(stderr, "Cannot read wrapping key (error %d).\n", (int)file_status);
+        fprintf(stderr, "Cannot read wrapping key: %s (expected 32 raw bytes).\n", tunnel_key_error_str(file_status));
         goto cleanup;
     }
     if (legacy_path) {
         file_status = tunnel_read_key_file(legacy_path, legacy);
         if (file_status != TUNNEL_KEY_OK) {
-            fprintf(stderr, "Cannot read legacy key (error %d).\n", (int)file_status);
+            fprintf(stderr, "Cannot read legacy key: %s.\n", tunnel_key_error_str(file_status));
             goto cleanup;
         }
         cfg.ed25519_seed = legacy + TUNNEL_KEY_SEED_OFFSET;
@@ -106,7 +106,9 @@ static int print_help(void)
         "       (--tcp-listen HOST:PORT | --tcp-connect HOST:PORT |\n"
         "        --udp-listen HOST:PORT | --udp-forward HOST:PORT | --tun IFNAME | --stdio)\n"
         "       [--node-id ID] [--peer-id ID] [other options]\n"
+        "       pqfold_tunnel --generate-identity --key-file FILE --wrap-key-file FILE\n"
         "       pqfold_tunnel --print-identity [--key-file FILE --wrap-key-file FILE]\n"
+        "       (--wrap-key-file must contain exactly 32 raw bytes)\n"
         "       pqfold_tunnel --self-test\n\n"
         "Examples:\n"
         "  pqfold_tunnel --client 192.0.2.1 4000 --peer-file server.keys\n"

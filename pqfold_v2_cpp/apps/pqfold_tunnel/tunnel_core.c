@@ -33,12 +33,12 @@ int tunnel_create_identity(const pqfold_config* config, const char* identity_fil
     if (!identity_file || !wrap_key_file) return fail("identity and wrapping key files must be specified together");
     result = tunnel_read_private_file(wrap_key_file, key, sizeof(key));
     if (result != TUNNEL_KEY_OK) {
-        fprintf(stderr, "pqfold_tunnel: wrapping key file error %d\n", (int)result);
+        fprintf(stderr, "pqfold_tunnel: wrapping key file: %s (expected 32 raw bytes)\n", tunnel_key_error_str(result));
         goto cleanup;
     }
     result = tunnel_read_private_file(identity_file, blob, sizeof(blob));
     if (result != TUNNEL_KEY_OK) {
-        fprintf(stderr, "pqfold_tunnel: identity file error %d\n", (int)result);
+        fprintf(stderr, "pqfold_tunnel: identity file: %s\n", tunnel_key_error_str(result));
         goto cleanup;
     }
     status = pqfold_import_identity(config, key, blob, sizeof(blob), ctx);
