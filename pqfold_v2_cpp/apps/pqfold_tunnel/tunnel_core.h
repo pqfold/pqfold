@@ -2,6 +2,7 @@
 #define PQFOLD_TUNNEL_CORE_H
 
 #include "pqfold_v2.h"
+#include "pqfold_host.h"
 #include "pqfold_monotonic_store.h"
 #include "pqfold_tpm_store.h"
 #include "tunnel_framing.h"
@@ -49,6 +50,8 @@ typedef struct tunnel_options {
     tunnel_mode mode;
     tunnel_addr_t local_addr;
     const char* tun_ifname;
+    const pqfold_endpoint_ops* endpoint_ops;
+    void* endpoint_ctx;
 } tunnel_options;
 
 typedef struct tunnel_session {
@@ -96,6 +99,12 @@ typedef struct tunnel_session {
     uint64_t cells_rx;
     uint64_t flow_acks_tx;
     uint64_t flow_acks_rx;
+    pqfold_endpoint_ops endpoint_ops;
+    void* endpoint_ctx;
+    int endpoint_open;
+    int endpoint_done;
+    int stepping;
+    int network_owned;
 } tunnel_session;
 
 int tunnel_session_open(tunnel_session* s, const tunnel_options* opt);
@@ -116,5 +125,8 @@ int tunnel_session_feed_rx_udp(tunnel_session* s, const uint8_t cell[PQFOLD_CELL
                                 const tunnel_addr_t* from, uint64_t now_ms);
 int tunnel_session_step(tunnel_session* s, int poll_timeout_ms);
 int tunnel_session_run(tunnel_session* s);
+int tunnel_send_pending(tunnel_session* s, uint64_t now);
+int tunnel_endpoint_open(tunnel_session* s);
+int tunnel_endpoint_valid(const pqfold_endpoint_ops* ops);
 
 #endif

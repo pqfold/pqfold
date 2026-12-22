@@ -227,19 +227,48 @@ if(PQFOLD_BUILD_EXAMPLES)
     endif()
 endif()
 
+option(PQFOLD_BUILD_HOST "Build the C11 host library" ON)
 option(PQFOLD_BUILD_TUNNEL "Build the C11 pqfold_tunnel daemon" ON)
+if(PQFOLD_BUILD_TUNNEL AND NOT PQFOLD_BUILD_HOST)
+    message(FATAL_ERROR "PQFOLD_BUILD_TUNNEL requires PQFOLD_BUILD_HOST")
+endif()
+if(PQFOLD_BUILD_HOST)
+    add_library(pqfold_host STATIC
+        apps/pqfold_tunnel/tunnel_core.c apps/pqfold_tunnel/tunnel_os.c
+        apps/pqfold_tunnel/pqfold_host.c
+        apps/pqfold_tunnel/tunnel_endpoint_tcp.c
+        apps/pqfold_tunnel/tunnel_endpoint_udp.c
+        apps/pqfold_tunnel/tunnel_endpoint_tun.c
+        apps/pqfold_tunnel/tunnel_framing.h
+        examples/pqfold_monotonic_store.c
+        examples/pqfold_tpm_store.c)
+    add_library(pqfold_v2::pqfold_host ALIAS pqfold_host)
+    set_target_properties(pqfold_host PROPERTIES
+        C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    target_include_directories(pqfold_host PRIVATE apps/pqfold_tunnel examples)
+    target_include_directories(pqfold_host PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(pqfold_host PUBLIC pqfold_v2)
+    if(WIN32)
+        target_link_libraries(pqfold_host PUBLIC ws2_32 tbs)
+    endif()
+    if(MSVC)
+        target_compile_options(pqfold_host PRIVATE /W4 /TC)
+    else()
+        target_compile_options(pqfold_host PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    install(TARGETS pqfold_host EXPORT pqfold_v2Targets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    install(FILES include/pqfold_host.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+endif()
 if(PQFOLD_BUILD_TUNNEL)
     add_executable(pqfold_tunnel apps/pqfold_tunnel/pqfold_tunnel.c
-        apps/pqfold_tunnel/tunnel_core.c apps/pqfold_tunnel/tunnel_os.c
-        apps/pqfold_tunnel/tunnel_selftest.c examples/pqfold_monotonic_store.c
-        examples/pqfold_tpm_store.c)
+        apps/pqfold_tunnel/tunnel_selftest.c apps/pqfold_tunnel/tunnel_peer_file.c)
     set_target_properties(pqfold_tunnel PROPERTIES
         C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_include_directories(pqfold_tunnel PRIVATE apps/pqfold_tunnel examples)
-    target_link_libraries(pqfold_tunnel PRIVATE pqfold_v2)
-    if(WIN32)
-        target_link_libraries(pqfold_tunnel PRIVATE ws2_32 tbs)
-    endif()
+    target_link_libraries(pqfold_tunnel PRIVATE pqfold_host)
     if(MSVC)
         target_compile_options(pqfold_tunnel PRIVATE /W4 /TC)
     else()

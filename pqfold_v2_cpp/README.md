@@ -190,6 +190,17 @@ The tunnel's optional `--store FILE --store-key HEX` uses a persistent
 `FILE.lock` for exclusive access and defaults to `--store-lease 64`.
 Use `--store-lease 1` for per-sequence persistence; valid sizes are 1–1024.
 
+`pqfold_tunnel --help` shows the tunnel modes. To avoid passing public keys
+on the command line, save the output of `--print-identity` to a file and
+provide it to the other peer with `--peer-file FILE`. Use the same
+`--key-file` and `--wrap-key-file` for printing and running the peer;
+without them a newly generated identity is ephemeral. The file accepts
+`ed_pk` (or `ed25519_pk`), `mldsa_pk`, and an optional `peer_id`, one
+`key=value` entry per line. Without `peer_id`, `--peer-id` or the normal
+role-specific default applies. Do not mix the file with the individual key
+options or specify `peer_id` both in the file and on the command line.
+Verify the public keys through a trusted channel.
+
 An experimental external TPM 2.0 counter store uses `--tpm-device PATH
 --tpm-nv-index 0x01XXXXXX --store FILE --store-key HEX` and optional
 `--tpm-lease 1..1024` (default 1) and `--tpm-auth-file FILE` (raw 0–64 bytes,

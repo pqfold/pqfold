@@ -58,6 +58,47 @@ def identity_migration(executable, oqs_path, directory):
         library.OQS_SIG_free(sig)
 
 
+def peer_file_cli(executable, directory):
+    root = Path(directory)
+    peer_file = root / "peer.txt"
+    base = [
+        executable, "--client", "127.0.0.1", "40001",
+        "--tcp-listen", "127.0.0.1:30001",
+        "--store", str(root / "missing" / "counter"),
+        "--store-key", "00" * 32,
+        "--peer-file", str(peer_file),
+    ]
+    identity = subprocess.run([executable, "--print-identity"], capture_output=True, check=True).stdout
+
+    def run(data, extra=(), accepted=False):
+        peer_file.write_bytes(data)
+        result = subprocess.run(base + list(extra), capture_output=True, text=True)
+        expected = "cannot open monotonic store" if accepted else "pqfold_tunnel:"
+        if (result.returncode == 0 or expected not in result.stderr or
+                (not accepted and "cannot open monotonic store" in result.stderr)):
+            raise AssertionError((extra, result.returncode, result.stderr))
+
+    run(identity, accepted=True)
+    run(identity.replace(b"ed_pk=", b"ed25519_pk=") + b"peer_id=server\r\n", accepted=True)
+    run(identity.replace(b"\n", b"\r\n").rstrip(b"\n"), accepted=True)
+    run(identity, ["--peer-id", "server"], accepted=True)
+    run(identity + b"peer_id=server\n", ["--peer-id", "server"])
+    run(identity, ["--peer-ed", "00" * 32])
+    run(identity + b"ed25519_pk=" + b"00" * 32 + b"\n")
+    run(identity + b"peer_id=server\npeer_id=server\n")
+    run(identity.replace(b"ed_pk=", b"ed_pk=00", 1))
+    run(identity + b"unknown=value\n")
+    run(identity.replace(b"mldsa_pk=", b"mldsa_pk=\x00"))
+    run(identity.replace(b"mldsa_pk=", b"mldsa_pk=Z", 1))
+    run(identity + b"x" * 8193 + b"\n")
+    run(identity + b"\n" * 65537)
+    run(b"ed_pk=" + b"00" * 32 + b"\n")
+    for arg in ("--help", "-h"):
+        result = subprocess.run([executable, arg], capture_output=True, text=True)
+        if result.returncode != 0 or "--peer-file" not in result.stdout:
+            raise AssertionError((arg, result.returncode, result.stdout, result.stderr))
+
+
 def main(executable, oqs_path):
     with tempfile.TemporaryDirectory() as directory:
         command = [
@@ -96,6 +137,7 @@ def main(executable, oqs_path):
         if missing.returncode == 0 or "cannot open TPM transport" not in missing.stderr:
             raise AssertionError(("TPM fallback", missing.stderr))
         identity_migration(executable, oqs_path, directory)
+        peer_file_cli(executable, directory)
 
 
 if __name__ == "__main__":

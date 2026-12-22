@@ -1,6 +1,7 @@
 #include "pqfold_v2.h"
 #include "tunnel_os.h"
 #include "tunnel_core.h"
+#include "tunnel_peer_file.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -97,32 +98,33 @@ static int parse_number(const char* text, uint32_t max, uint32_t* out)
     return 1;
 }
 
-static int parse_hex(const char* text, uint8_t* out, size_t length)
+static int print_help(void)
 {
-    size_t i;
-    if (strlen(text) != length * 2) return 0;
-    for (i = 0; i < length; ++i) {
-        unsigned value = 0, j;
-        for (j = 0; j < 2; ++j) {
-            char c = text[i * 2 + j];
-            unsigned nibble;
-            if (c >= '0' && c <= '9') nibble = (unsigned)(c - '0');
-            else if (c >= 'a' && c <= 'f') nibble = (unsigned)(c - 'a') + 10u;
-            else if (c >= 'A' && c <= 'F') nibble = (unsigned)(c - 'A') + 10u;
-            else return 0;
-            value = (value << 4) | nibble;
-        }
-        out[i] = (uint8_t)value;
-    }
-    return 1;
+    return fputs(
+        "Usage: pqfold_tunnel (--server HOST PORT | --client HOST PORT)\n"
+        "       (--peer-file FILE | --peer-ed HEX --peer-mldsa HEX)\n"
+        "       (--tcp-listen HOST:PORT | --tcp-connect HOST:PORT |\n"
+        "        --udp-listen HOST:PORT | --udp-forward HOST:PORT | --tun IFNAME)\n"
+        "       [--node-id ID] [--peer-id ID] [other options]\n"
+        "       pqfold_tunnel --print-identity [--key-file FILE --wrap-key-file FILE]\n"
+        "       pqfold_tunnel --self-test\n\n"
+        "Examples:\n"
+        "  pqfold_tunnel --client 192.0.2.1 4000 --peer-file server.keys\n"
+        "                --tcp-listen 127.0.0.1:8080\n"
+        "  pqfold_tunnel --server 0.0.0.0 4000 --peer-file client.keys\n"
+        "                --tcp-connect 127.0.0.1:80\n"
+        "Authenticate peer keys using a trusted channel before use.\n", stdout) != EOF &&
+        fflush(stdout) != EOF;
 }
 
 int main(int argc, char** argv)
 {
     tunnel_options opt;
     tunnel_session session;
+    tunnel_peer_file peer_file;
     int identity = 0, generate_identity = 0, role_set = 0, mode_set = 0, ed_set = 0, mldsa_set = 0;
     const char* migrate_identity = NULL;
+    const char* peer_file_path = NULL;
     int store_key_set = 0, store_lease_set = 0, network_ready = 0, session_open = 0, result = 1;
     int tpm_index_set = 0, tpm_lease_set = 0, tpm_provision = 0;
     const char* tpm_auth_file = NULL;
@@ -132,6 +134,9 @@ int main(int argc, char** argv)
     opt.store_lease = 64;
     opt.tpm_lease = 1;
     memset(&session, 0, sizeof(session));
+    memset(&peer_file, 0, sizeof(peer_file));
+    if (argc == 2 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0))
+        return print_help() ? 0 : 1;
     if (argc == 2 && strcmp(argv[1], "--self-test") == 0) {
         if (!tunnel_network_init()) {
             fputs("pqfold_tunnel: network initialization failed\n", stderr);
@@ -171,11 +176,13 @@ int main(int argc, char** argv)
             }
             role_set = 1;
         } else if (strcmp(arg, "--peer-ed") == 0 && !ed_set && i + 1 < argc) {
-            if (!parse_hex(argv[++i], opt.peer_ed_pk, sizeof(opt.peer_ed_pk))) goto done;
+            if (!tunnel_parse_hex(argv[++i], opt.peer_ed_pk, sizeof(opt.peer_ed_pk))) goto done;
             ed_set = 1;
         } else if (strcmp(arg, "--peer-mldsa") == 0 && !mldsa_set && i + 1 < argc) {
-            if (!parse_hex(argv[++i], opt.peer_mldsa_pk, sizeof(opt.peer_mldsa_pk))) goto done;
+            if (!tunnel_parse_hex(argv[++i], opt.peer_mldsa_pk, sizeof(opt.peer_mldsa_pk))) goto done;
             mldsa_set = 1;
+        } else if (strcmp(arg, "--peer-file") == 0 && !peer_file_path && i + 1 < argc) {
+            peer_file_path = argv[++i];
         } else if (strcmp(arg, "--node-id") == 0 && !opt.node_id && i + 1 < argc) {
             opt.node_id = argv[++i];
         } else if (strcmp(arg, "--peer-id") == 0 && !opt.peer_id && i + 1 < argc) {
@@ -187,7 +194,7 @@ int main(int argc, char** argv)
         } else if (strcmp(arg, "--store") == 0 && !opt.store_path && i + 1 < argc) {
             opt.store_path = argv[++i];
         } else if (strcmp(arg, "--store-key") == 0 && !store_key_set && i + 1 < argc) {
-            if (!parse_hex(argv[++i], opt.store_key, sizeof(opt.store_key))) goto done;
+            if (!tunnel_parse_hex(argv[++i], opt.store_key, sizeof(opt.store_key))) goto done;
             store_key_set = 1;
         } else if (strcmp(arg, "--store-lease") == 0 && !store_lease_set && i + 1 < argc) {
             if (!parse_number(argv[++i], 1024, &opt.store_lease) || !opt.store_lease) goto done;
@@ -198,7 +205,7 @@ int main(int argc, char** argv)
             uint8_t bytes[4];
             const char* text = argv[++i];
             if (strlen(text) != 10 || text[0] != '0' || text[1] != 'x' ||
-                !parse_hex(text + 2, bytes, sizeof(bytes)) || bytes[0] != 1) goto done;
+                !tunnel_parse_hex(text + 2, bytes, sizeof(bytes)) || bytes[0] != 1) goto done;
             opt.tpm_nv_index = ((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) |
                                ((uint32_t)bytes[2] << 8) | bytes[3];
             tpm_index_set = 1;
@@ -245,7 +252,7 @@ int main(int argc, char** argv)
     }
     if (identity || generate_identity || migrate_identity) {
         if ((identity + generate_identity + (migrate_identity != NULL)) != 1) goto done;
-        if (role_set || mode_set || ed_set || mldsa_set || opt.node_id || opt.peer_id ||
+        if (role_set || mode_set || ed_set || mldsa_set || peer_file_path || opt.node_id || opt.peer_id ||
             opt.store_path || store_key_set || store_lease_set || opt.tpm_device ||
             tpm_index_set || tpm_lease_set || tpm_auth_file || tpm_provision ||
             opt.allow_roaming || opt.pmtu_df || opt.fast_start ||
@@ -271,7 +278,7 @@ int main(int argc, char** argv)
     if (tpm_provision) {
         pqfold_tpm_transport transport;
         pqfold_tpm_store store;
-        if (role_set || mode_set || ed_set || mldsa_set || opt.node_id || opt.peer_id ||
+        if (role_set || mode_set || ed_set || mldsa_set || peer_file_path || opt.node_id || opt.peer_id ||
             opt.key_file || opt.wrap_key_file || opt.allow_roaming || opt.pmtu_df ||
             opt.fast_start || opt.chaff || opt.pacing_ms || opt.fold_interval_c0 || opt.stats_ms)
             goto done;
@@ -291,6 +298,18 @@ int main(int argc, char** argv)
         result = 0;
         error = NULL;
         goto done;
+    }
+    if (peer_file_path) {
+        if (ed_set || mldsa_set) goto done;
+        if (!tunnel_read_peer_file(peer_file_path, &peer_file)) {
+            error = "cannot read or parse peer file";
+            goto done;
+        }
+        if (opt.peer_id && peer_file.has_peer_id) goto done;
+        if (peer_file.has_peer_id) opt.peer_id = peer_file.peer_id;
+        memcpy(opt.peer_ed_pk, peer_file.ed_pk, sizeof(opt.peer_ed_pk));
+        memcpy(opt.peer_mldsa_pk, peer_file.mldsa_pk, sizeof(opt.peer_mldsa_pk));
+        ed_set = mldsa_set = 1;
     }
     if (!role_set || !mode_set || !ed_set || !mldsa_set ||
         (!!opt.key_file != !!opt.wrap_key_file) ||
@@ -313,6 +332,7 @@ done:
     if (error) fprintf(stderr, "pqfold_tunnel: %s\n", error);
     if (session_open) tunnel_session_close(&session);
     tunnel_wipe(&opt, sizeof(opt));
+    tunnel_wipe(&peer_file, sizeof(peer_file));
     if (network_ready) tunnel_network_cleanup();
     return result;
 }

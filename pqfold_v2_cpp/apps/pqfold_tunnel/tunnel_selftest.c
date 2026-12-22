@@ -3,6 +3,7 @@
 #endif
 
 #include "tunnel_core.h"
+#include "tunnel_peer_file.h"
 
 #include <errno.h>
 #include <inttypes.h>
@@ -98,7 +99,7 @@ static int remove_if_present(const char* path)
 static int remove_test_directory(const char* dir)
 {
     char path[1100];
-    static const char* names[] = {"key.bin", "identity.bin", "wrap.bin", "link.bin",
+    static const char* names[] = {"key.bin", "identity.bin", "wrap.bin", "link.bin", "peer.txt",
                                   "a.counter", "a.counter.tmp", "a.counter.lock",
                                   "b.counter", "b.counter.tmp", "b.counter.lock"};
     size_t i;
@@ -130,6 +131,35 @@ static int write_test_key(const char* path, const uint8_t* data, size_t length)
     if (chmod(path, 0600) != 0) ok = 0;
 #endif
     return ok;
+}
+
+static int test_peer_file(const char* path)
+{
+    char content[8300];
+    tunnel_peer_file peer;
+    size_t pos;
+    int n, i;
+    static const char* names[] = {"ed_pk", "ed25519_pk"};
+    for (i = 0; i < 2; ++i) {
+        n = snprintf(content, sizeof(content), "peer_id=server\r\n%s=", names[i]);
+        if (n < 0 || (size_t)n >= sizeof(content)) return 0;
+        pos = (size_t)n;
+        memset(content + pos, '0', 2u * PQFOLD_ED25519_PK_LEN);
+        pos += 2u * PQFOLD_ED25519_PK_LEN;
+        memcpy(content + pos, "\r\nmldsa_pk=", 11);
+        pos += 11;
+        memset(content + pos, 'a', 2u * PQFOLD_MLDSA_PK_LEN);
+        pos += 2u * PQFOLD_MLDSA_PK_LEN;
+        content[pos++] = '\n';
+        if (!write_test_key(path, (const uint8_t*)content, pos) ||
+            !tunnel_read_peer_file(path, &peer) || !peer.has_peer_id ||
+            strcmp(peer.peer_id, "server") != 0 || peer.ed_pk[0] != 0 ||
+            peer.mldsa_pk[0] != 0xaau) return 0;
+    }
+    content[1] = '\0';
+    if (!write_test_key(path, (const uint8_t*)content, pos) ||
+        tunnel_read_peer_file(path, &peer)) return 0;
+    return 1;
 }
 
 static int all_zero(const uint8_t* data, size_t length)
@@ -368,6 +398,168 @@ static int init_options(tunnel_options* client, tunnel_options* server, const ch
     return tunnel_parse_host(host, 0, &client->bind_addr) &&
            tunnel_parse_host(host, 0, &server->bind_addr) &&
            tunnel_parse_host(host, 0, &client->local_addr);
+}
+
+typedef struct memory_endpoint {
+    pqfold_endpoint_state state;
+    unsigned sent;
+    unsigned accepted;
+    unsigned attempts;
+    unsigned eof;
+    unsigned closed;
+    unsigned timeouts;
+    int blocked;
+    int release;
+    uint8_t expected[600];
+    uint8_t received[600];
+} memory_endpoint;
+
+static pqfold_endpoint_result memory_prepare(
+    void* ctx, const pqfold_endpoint_state* state,
+    pqfold_endpoint_pollfd* fds, size_t capacity, size_t* count, int* timeout)
+{
+    memory_endpoint* m = ctx;
+    (void)fds;
+    (void)capacity;
+    (void)timeout;
+    m->state = *state;
+    *count = 0;
+    return PQFOLD_ENDPOINT_OK;
+}
+
+static pqfold_endpoint_result memory_events(
+    void* ctx, pqfold_host_session* session,
+    const pqfold_endpoint_pollfd* fds, size_t count, uint64_t now)
+{
+    memory_endpoint* m = ctx;
+    pqfold_endpoint_result result;
+    (void)fds;
+    (void)now;
+    if (!count) ++m->timeouts;
+    if (!m->state.active) return PQFOLD_ENDPOINT_OK;
+    if (m->sent == 0) {
+        uint8_t input[600];
+        memcpy(input, m->expected, sizeof(input));
+        result = pqfold_host_queue_frame(session, PQFOLD_FRAME_TCP_DATA, input, sizeof(input));
+        memset(input, 0xff, sizeof(input));
+        if (result == PQFOLD_ENDPOINT_OK) {
+            ++m->sent;
+            if (pqfold_host_queue_frame(session, PQFOLD_FRAME_TCP_EOF, NULL, 0) !=
+                PQFOLD_ENDPOINT_AGAIN) return PQFOLD_ENDPOINT_ERROR;
+        } else if (result != PQFOLD_ENDPOINT_AGAIN) return result;
+    } else if (m->sent == 1) {
+        result = pqfold_host_queue_frame(session, PQFOLD_FRAME_TCP_EOF, NULL, 0);
+        if (result == PQFOLD_ENDPOINT_OK) ++m->sent;
+        else if (result != PQFOLD_ENDPOINT_AGAIN) return result;
+    }
+    return m->sent == 2 && m->eof && m->accepted
+        ? PQFOLD_ENDPOINT_DONE : PQFOLD_ENDPOINT_OK;
+}
+
+static pqfold_endpoint_result memory_frame(
+    void* ctx, uint8_t type, const uint8_t* payload, uint16_t length)
+{
+    memory_endpoint* m = ctx;
+    ++m->attempts;
+    if (type != PQFOLD_FRAME_TCP_DATA || length != sizeof(m->received) ||
+        memcmp(payload, m->expected, length) != 0 || m->accepted)
+        return PQFOLD_ENDPOINT_ERROR;
+    if (!m->release) {
+        m->blocked = 1;
+        return PQFOLD_ENDPOINT_AGAIN;
+    }
+    memcpy(m->received, payload, length);
+    ++m->accepted;
+    return PQFOLD_ENDPOINT_OK;
+}
+
+static pqfold_endpoint_result memory_eof(void* ctx)
+{
+    memory_endpoint* m = ctx;
+    if (!m->accepted || m->eof) return PQFOLD_ENDPOINT_ERROR;
+    ++m->eof;
+    return PQFOLD_ENDPOINT_OK;
+}
+
+static int memory_accept(void* ctx, uint8_t type, uint16_t length)
+{
+    (void)ctx;
+    (void)type;
+    (void)length;
+    return 1;
+}
+
+static void memory_close(void* ctx)
+{
+    memory_endpoint* m = ctx;
+    ++m->closed;
+}
+
+static int test_memory_endpoint(uint64_t started)
+{
+    static const pqfold_endpoint_ops ops = {
+        sizeof(pqfold_endpoint_ops), PQFOLD_HOST_ABI_VERSION,
+        memory_prepare, memory_events, memory_frame, memory_eof, memory_accept, memory_close
+    };
+    tunnel_session client, server;
+    tunnel_options a, b;
+    memory_endpoint left = {0}, right = {0};
+    int client_open = 0, server_open = 0, ok = 0;
+    pqfold_endpoint_result cr = PQFOLD_ENDPOINT_OK, sr = PQFOLD_ENDPOINT_OK;
+    unsigned i;
+    CHECK(init_options(&a, &b, "127.0.0.1"));
+    for (i = 0; i < sizeof(left.expected); ++i)
+        left.expected[i] = right.expected[i] = (uint8_t)(i * 13u);
+    a.endpoint_ops = b.endpoint_ops = &ops;
+    a.endpoint_ctx = &left;
+    b.endpoint_ctx = &right;
+    CHECK(open_pair(&client, &server, &a, &b, NULL, &client_open, &server_open));
+    CHECK(pqfold_host_queue_frame(&client, 0x05u, (const uint8_t*)"1234", 4) ==
+          PQFOLD_ENDPOINT_ERROR);
+    while ((!left.blocked || !right.blocked) && within_limit(started)) {
+        CHECK(pqfold_host_step(&client, 1) == PQFOLD_ENDPOINT_OK);
+        CHECK(pqfold_host_step(&server, 1) == PQFOLD_ENDPOINT_OK);
+    }
+    CHECK(left.blocked && right.blocked);
+    {
+        uint32_t credit = client.inflight_cells;
+        int pending = client.tx_pending;
+        client.inflight_cells = TUNNEL_FLOW_WINDOW_CELLS;
+        client.tx_pending = 0;
+        CHECK(pqfold_host_queue_frame(&client, PQFOLD_FRAME_TCP_EOF, NULL, 0) ==
+              PQFOLD_ENDPOINT_AGAIN);
+        CHECK(!client.tx_pending && client.inflight_cells == TUNNEL_FLOW_WINDOW_CELLS);
+        client.inflight_cells = credit;
+        client.tx_pending = pending;
+    }
+    CHECK(client.app_rx_bytes == 0 && server.app_rx_bytes == 0);
+    CHECK(client.ack_credit_cells == 0 && server.ack_credit_cells == 0);
+    for (i = 0; i < 3; ++i) {
+        CHECK(pqfold_host_step(&client, 1) == PQFOLD_ENDPOINT_OK);
+        CHECK(pqfold_host_step(&server, 1) == PQFOLD_ENDPOINT_OK);
+    }
+    CHECK(left.attempts > 1 && right.attempts > 1);
+    CHECK(client.app_rx_bytes == 0 && server.app_rx_bytes == 0);
+    left.release = right.release = 1;
+    while ((cr != PQFOLD_ENDPOINT_DONE || sr != PQFOLD_ENDPOINT_DONE) &&
+           within_limit(started)) {
+        cr = pqfold_host_step(&client, 1);
+        sr = pqfold_host_step(&server, 1);
+        CHECK(cr != PQFOLD_ENDPOINT_ERROR && sr != PQFOLD_ENDPOINT_ERROR);
+    }
+    CHECK(cr == PQFOLD_ENDPOINT_DONE && sr == PQFOLD_ENDPOINT_DONE);
+    CHECK(left.accepted == 1 && right.accepted == 1 && left.eof == 1 && right.eof == 1);
+    CHECK(left.timeouts && right.timeouts);
+    CHECK(client.app_rx_bytes == sizeof(left.received) &&
+          server.app_rx_bytes == sizeof(right.received));
+    CHECK(client.inflight_cells == 0 && server.inflight_cells == 0);
+    ok = 1;
+cleanup:
+    if (client_open) tunnel_session_close(&client);
+    if (server_open) tunnel_session_close(&server);
+    if (client_open && left.closed != 1) ok = 0;
+    if (server_open && right.closed != 1) ok = 0;
+    return ok;
 }
 
 typedef struct tcp_echo {
@@ -928,7 +1120,7 @@ cleanup:
 
 int tunnel_run_selftest(void)
 {
-    char directory[1024], key_path[1100], a_store[1100], b_store[1100];
+    char directory[1024], key_path[1100], peer_path[1100], a_store[1100], b_store[1100];
     tunnel_options invalid_tpm = {0};
     tunnel_session rejected;
     selftest_metrics metrics;
@@ -942,13 +1134,16 @@ int tunnel_run_selftest(void)
     CHECK(make_test_directory(directory, sizeof(directory)));
     created = 1;
     CHECK(path_join(key_path, sizeof(key_path), directory, "key.bin") &&
+          path_join(peer_path, sizeof(peer_path), directory, "peer.txt") &&
           path_join(a_store, sizeof(a_store), directory, "a.counter") &&
           path_join(b_store, sizeof(b_store), directory, "b.counter"));
     CHECK(test_local_events());
     CHECK(test_addresses());
     CHECK(test_key_file(key_path));
+    CHECK(test_peer_file(peer_path));
     CHECK(test_identity_file(directory));
     CHECK(test_empty_poll());
+    CHECK(test_memory_endpoint(started));
     CHECK(test_listen_backlog(started));
     CHECK(test_tcp(started, &metrics, "127.0.0.1"));
     CHECK(test_udp(started, a_store, b_store, &metrics, "127.0.0.1"));
