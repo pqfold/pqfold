@@ -1,4 +1,4 @@
-# PQ-Fold v2.2.2
+# PQ-Fold v2.3.0
 
 **PQ-Fold is an embeddable C11 sans-IO library, not a standalone VPN.** ABI
 v2 exposes exactly 13 functions over a 41-file, 7,589-LOC audited core.
@@ -153,7 +153,7 @@ include(FetchContent)
 set(PQFOLD_OQS_DIR "/opt/liboqs" CACHE PATH "" FORCE)
 FetchContent_Declare(pqfold
   GIT_REPOSITORY https://github.com/pqfold/pqfold.git
-  GIT_TAG v2.2.2
+  GIT_TAG v2.3.0
   SOURCE_SUBDIR pqfold_v2_cpp
 )
 FetchContent_MakeAvailable(pqfold)

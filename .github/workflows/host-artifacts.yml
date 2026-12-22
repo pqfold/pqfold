@@ -7,7 +7,6 @@ on:
   workflow_dispatch:
   push:
     branches: ['feat/**']
-    tags: ['v*']
   pull_request:
 
 permissions:
@@ -139,39 +138,3 @@ jobs:
           name: pqfold-host-${{ matrix.platform }}
           path: pqfold-host-${{ matrix.platform }}.tar.gz
           if-no-files-found: error
-
-  publish-release:
-    needs: host
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - name: Download host build artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: pqfold-host-*
-          path: dist
-          merge-multiple: true
-      - name: Version archives, verify completeness and attach to GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd dist
-          for plat in linux-x86_64 linux-arm64 windows-x64; do
-            src="pqfold-host-${plat}.tar.gz"
-            if [[ ! -f "${src}" ]]; then
-              echo "Missing expected artifact: ${src}" >&2
-              exit 1
-            fi
-            mv "${src}" "pqfold-host-${TAG}-${plat}.tar.gz"
-          done
-          sha256sum pqfold-host-"${TAG}"-*.tar.gz > "pqfold-host-${TAG}-SHA256SUMS.txt"
-          if ! gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release create "${TAG}" --draft --title "PQ-Fold ${TAG}"               --notes "Draft release initialized for host binary artifacts." || true
-          fi
-          gh release upload "${TAG}"             pqfold-host-"${TAG}"-*.tar.gz             "pqfold-host-${TAG}-SHA256SUMS.txt"             --clobber

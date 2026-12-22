@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# PQ-Fold v2.2.2 Quickstart
+# PQ-Fold v2.3.0 Quickstart
 
 PQ-Fold ships as three layers. Pick the highest layer that fits your product:
 
@@ -18,7 +18,7 @@ No independent external audit has been completed; see the
 
 Layers 1 and 2 (`pqfold_host`, `--stdio`, `--peer-file`, `--help` and the
 `pqfold` crate) are on `main` after the `v2.2.2` tag, with the 41-file core
-unchanged. Build from `main`; the `v2.2.2` tag (and `GIT_TAG v2.2.2` in
+unchanged. Build from `main`; the `v2.2.2` tag (and `GIT_TAG v2.3.0` in
 `FetchContent`) contains only Layer 0, the original tunnel and `pqfold-sys`.
 
 Binaries are built from source. Tagged releases publish a draft verification
