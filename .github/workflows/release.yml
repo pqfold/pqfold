@@ -4,6 +4,9 @@
 name: PQ-Fold release preparation
 
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       tag_ref:
@@ -194,6 +197,31 @@ jobs:
           path: ${{ runner.temp }}/release-bundle/
           if-no-files-found: error
           retention-days: 90
+
+      - name: Create draft GitHub Release for pushed tags
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release-meta.outputs.tag_ref }}
+          RELEASE_VERSION: ${{ steps.release-meta.outputs.version }}
+        shell: bash
+        run: |
+          mapfile -t RELEASE_FILES < <(find "$RUNNER_TEMP/release-bundle" -type f | sort)
+          if ((${#RELEASE_FILES[@]} == 0)); then
+            echo "Release bundle contains no regular files" >&2
+            exit 1
+          fi
+          NOTES_FILE="pqfold_v2_cpp/docs/RELEASE_NOTES_V${RELEASE_VERSION//./_}.md"
+          if [[ ! -f "$NOTES_FILE" ]]; then
+            echo "Missing release notes: $NOTES_FILE" >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" \
+            --draft \
+            --verify-tag \
+            --title "$RELEASE_TAG" \
+            --notes-file "$NOTES_FILE" \
+            "${RELEASE_FILES[@]}"
 
   attest:
     needs: package
