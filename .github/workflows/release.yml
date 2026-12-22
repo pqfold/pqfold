@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-name: PQ-Fold v2.2.2 release preparation
+name: PQ-Fold release preparation
 
 on:
   push:
@@ -12,7 +12,7 @@ on:
       tag_ref:
         description: Existing version tag to verify and package
         required: true
-        default: v2.2.2
+        default: v2.3.0
         type: string
       run_attestation:
         description: Request provenance attestation (requires repository support)
@@ -45,24 +45,29 @@ jobs:
 
           base = pathlib.Path("pqfold_v2_cpp")
           bom_path = base / "docs/audit_pack/sbom.cdx.json"
+          m_ver = re.search(
+              r"^project\(pqfold_v2_gate1a VERSION (\d+\.\d+\.\d+) ",
+              (base / "CMakeLists.txt").read_text(encoding="utf-8"),
+              re.MULTILINE,
+          )
+          if not m_ver:
+              raise SystemExit("CMake project version not found")
+          ver = m_ver.group(1)
+          ver_us = ver.replace(".", "_")
           bom = json.loads(bom_path.read_text(encoding="utf-8"))
           if bom.get("bomFormat") != "CycloneDX" or bom.get("specVersion") != "1.5":
               raise SystemExit("SBOM must use CycloneDX 1.5")
           component = bom.get("metadata", {}).get("component", {})
-          if component.get("version") != "2.2.2":
-              raise SystemExit("SBOM root version must be 2.2.2")
+          if component.get("version") != ver:
+              raise SystemExit(f"SBOM root version must be {ver}")
           if {"expression": "AGPL-3.0-or-later"} not in component.get("licenses", []):
               raise SystemExit("SBOM root license must be AGPL-3.0-or-later")
-          if not re.search(
-                  r"^project\(pqfold_v2_gate1a VERSION 2\.2\.2 ",
-                  (base / "CMakeLists.txt").read_text(encoding="utf-8"),
-                  re.MULTILINE):
-              raise SystemExit("CMake project version must be 2.2.2")
-          cargo = tomllib.loads(
-              (base / "bindings/rust/pqfold-sys/Cargo.toml").read_text(encoding="utf-8")
-          )
-          if cargo.get("package", {}).get("version") != "2.2.2":
-              raise SystemExit("pqfold-sys version must be 2.2.2")
+          for crate in ("pqfold-sys", "pqfold"):
+              cargo = tomllib.loads(
+                  (base / f"bindings/rust/{crate}/Cargo.toml").read_text(encoding="utf-8")
+              )
+              if cargo.get("package", {}).get("version") != ver:
+                  raise SystemExit(f"{crate} version must be {ver}")
           if "nlm" in bom_path.read_text(encoding="utf-8").lower():
               raise SystemExit("SBOM must not contain NLM references")
 
@@ -81,6 +86,7 @@ jobs:
               base / "COMMERCIAL_LICENSING.md",
               base / "docs/assets/arena-v22-comparison.svg",
               base / "docs/audit_pack/APPSEC_BRIEF.md",
+              base / f"docs/RELEASE_NOTES_V{ver_us}.md",
               base / "docs/RELEASE_NOTES_V2_2_2.md",
               base / "docs/audit_pack/AUDIT_SCOPE.md",
               base / "docs/audit_pack/R13_TIMING_ANALYSIS.md",
@@ -197,6 +203,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release-meta.outputs.tag_ref }}
+          RELEASE_VERSION: ${{ steps.release-meta.outputs.version }}
         shell: bash
         run: |
           mapfile -t RELEASE_FILES < <(find "$RUNNER_TEMP/release-bundle" -type f | sort)
@@ -204,11 +211,16 @@ jobs:
             echo "Release bundle contains no regular files" >&2
             exit 1
           fi
+          NOTES_FILE="pqfold_v2_cpp/docs/RELEASE_NOTES_V${RELEASE_VERSION//./_}.md"
+          if [[ ! -f "$NOTES_FILE" ]]; then
+            echo "Missing release notes: $NOTES_FILE" >&2
+            exit 1
+          fi
           gh release create "$RELEASE_TAG" \
             --draft \
             --verify-tag \
             --title "$RELEASE_TAG" \
-            --notes-file pqfold_v2_cpp/docs/RELEASE_NOTES_V2_2_2.md \
+            --notes-file "$NOTES_FILE" \
             "${RELEASE_FILES[@]}"
 
   attest:
@@ -231,3 +243,12 @@ jobs:
             ${{ runner.temp }}/release-bundle/sbom.cdx.json
             ${{ runner.temp }}/release-bundle/RELEASE_MANIFEST.json
             ${{ runner.temp }}/release-bundle/SHA256SUMS.txt
+
+  host-artifacts:
+    needs: package
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/host-artifacts.yml
+    with:
+      release_tag: ${{ github.ref_name }}
