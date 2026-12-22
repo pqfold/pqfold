@@ -29,6 +29,82 @@ target_link_libraries(my_firmware PRIVATE pqfold_v2::pqfold_v2)
 The package installs `pqfold_v2Config.cmake`,
 `pqfold_v2ConfigVersion.cmake`, and `pqfold_v2Targets.cmake`.
 
+## Host endpoints (C11)
+
+With `PQFOLD_BUILD_HOST=ON` (default), the same package installs the static
+`pqfold_host` library and `pqfold_host.h`. Unlike the sans-I/O core, this
+optional layer owns UDP transport, framing, flow credit, clocks and its
+session loop. Existing tunnel TCP, UDP and Linux TUN modes use endpoint
+modules; the audited core and its shared-library ABI are unchanged.
+
+```cmake
+find_package(pqfold_v2 CONFIG REQUIRED COMPONENTS host)
+target_link_libraries(my_host PRIVATE pqfold_v2::pqfold_host)
+```
+
+Zero-initialize `pqfold_host_config`, then set `struct_size`, `abi_version`
+(`PQFOLD_HOST_ABI_VERSION`), role, node/peer IDs, addresses and authenticated
+peer public keys. Port zero requests an ephemeral bind port. Supply identity
+and wrapping files together to reuse a local identity, or leave both null
+for an ephemeral identity. The optional store/TPM fields preserve the tunnel
+store semantics and require the same trusted provisioning.
+
+Provide a versioned `pqfold_endpoint_ops` and context to `pqfold_host_create`,
+then call `pqfold_host_step` (timeout 0--5 ms) or `pqfold_host_run`, and finally
+`pqfold_host_close`. On success, the session copies the vtable and owns the
+call to its `close` callback; strings and context remain caller-owned until
+close. On failed creation, the caller retains endpoint cleanup ownership.
+No signal handlers are installed by this API; process signal policy belongs
+to the embedding application.
+
+The endpoint declares native descriptors using `uintptr_t` and the public
+IN/OUT/ERR/HUP bits, not platform poll bits. Windows descriptors must be
+sockets. At most `PQFOLD_HOST_MAX_POLL_FDS` descriptors may be supplied;
+`max_timeout_ms`, when non-null, may only reduce the current timeout.
+The event callback also runs without ready descriptors (`count == 0`),
+allowing a fully in-memory endpoint.
+
+Use the supplied state to bound local reads and `pqfold_host_queue_frame`
+to copy a public data frame into the bounded send slot. An inactive session,
+occupied slot or insufficient credit returns `AGAIN` without consuming data.
+FLOW_ACK is internal and cannot be queued by endpoints. TCP_EOF also consumes
+credit: retain and retry it at zero credit. After local EOF, stop polling the
+input while continuing to flush output.
+
+Remote frames remain owned by the engine: returning `AGAIN` retries the same
+frame without crediting it; `OK` accepts it exactly once. EOF is delivered
+through `on_remote_eof`. Return `DONE` from prepare/events only after both
+directions and endpoint buffers have drained. The engine then waits for its
+outstanding flow credits before returning `DONE`; this is successful completion.
+Callbacks are serialized, may only reenter `queue_frame`, and must not call
+step, run or close recursively. Errors are reported to stderr.
+
+`tests/host_consumer` is a standalone C11 CMake project demonstrating the
+installed interface and in-memory endpoint without private headers:
+
+```sh
+cmake -S pqfold_v2_cpp/tests/host_consumer -B consumer-build \
+  -DCMAKE_PREFIX_PATH=/opt/pqfold
+cmake --build consumer-build
+./consumer-build/host_consumer
+```
+
+### `--stdio` and OpenSSH
+
+The CLI's stdio endpoint uses the same stream frames as TCP, so a client
+`--stdio` endpoint can connect to a server tunnel using
+`--tcp-connect 127.0.0.1:22`. See the [two-ended OpenSSH setup](../README.md#openssh-through---stdio)
+for generating and exchanging authenticated `--peer-file` files and configuring
+`ProxyCommand`. Stdout is reserved for binary application data; diagnostics and
+optional statistics go to stderr. Remote EOF drains stdout before closing it,
+without closing stdin or stopping its independent send direction.
+
+On POSIX the endpoint polls nonblocking stdin/stdout and restores their
+original flags before closing them. On Windows only loopback sockets go into
+`WSAPoll`; bounded workers use synchronous `ReadFile`/`WriteFile` on binary
+stdio handles, with thread-targeted cancellation on teardown. The standalone
+`test_stdio_win_bridge` exercises this bridge without liboqs.
+
 ## pkg-config
 
 Set `PKG_CONFIG_PATH` to the installed `lib/pkgconfig` or `lib64/pkgconfig`

@@ -1,0 +1,140 @@
+# SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker)
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Host artifacts
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feat/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-x86_64
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+          - runner: windows-2022
+            platform: windows-x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      LIBOQS_REF: 53cad902c0e2b9104de2497c0cf2c86d1f6a2b83
+      LIBOQS_SHA256: 9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python interop test dependency
+        run: python -m pip install 'cryptography>=42'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Build liboqs 0.17.0
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $work = Join-Path $env:RUNNER_TEMP 'pqfold-native'
+          $src = Join-Path $work 'oqs-source'
+          $archive = Join-Path $work 'oqs.tar.gz'
+          $prefix = Join-Path $work 'oqs'
+          New-Item -ItemType Directory -Force $src | Out-Null
+          $curl = if ($IsWindows) { 'curl.exe' } else { 'curl' }
+          & $curl --fail --silent --show-error --location `
+            "https://codeload.github.com/open-quantum-safe/liboqs/tar.gz/$env:LIBOQS_REF" -o $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:LIBOQS_SHA256) {
+            throw 'Unexpected liboqs archive checksum'
+          }
+          tar -xf $archive --strip-components=1 -C $src
+          cmake -S $src -B "$work/oqs-build" -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            "-DCMAKE_INSTALL_PREFIX=$prefix" -DCMAKE_INSTALL_LIBDIR=lib `
+            -DBUILD_SHARED_LIBS=ON -DOQS_BUILD_ONLY_LIB=ON -DOQS_ENABLE_TESTS=OFF `
+            '-DOQS_MINIMAL_BUILD=KEM_ml_kem_1024;KEM_hqc_5;SIG_ml_dsa_87' -DOQS_USE_OPENSSL=OFF
+          cmake --build "$work/oqs-build" --parallel 2
+          cmake --install "$work/oqs-build"
+          "NATIVE_WORK=$work" >> $env:GITHUB_ENV
+      - name: Build and test C11 host, tunnel and installed consumer
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $work = $env:NATIVE_WORK
+          $build = "$work/build"
+          $prefix = "$work/package"
+          $oqs = "$work/oqs"
+          if ($IsWindows) {
+            $env:PATH = "$prefix/bin;$oqs/bin;$oqs/lib;$env:PATH"
+            $env:PQFOLD_OQS_LIBRARY = "$oqs/bin/oqs.dll"
+          } else {
+            $env:LD_LIBRARY_PATH = "${prefix}/lib:${oqs}/lib"
+            $env:PQFOLD_OQS_LIBRARY = "$oqs/lib/liboqs.so"
+          }
+          cmake -S pqfold_v2_cpp -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DBUILD_TESTING=ON -DPQFOLD_BUILD_HOST=ON -DPQFOLD_BUILD_TUNNEL=ON `
+            "-DPQFOLD_OQS_DIR=$oqs" -DCMAKE_INSTALL_LIBDIR=lib `
+            '-DCMAKE_INSTALL_RPATH=$ORIGIN;$ORIGIN/../lib'
+          cmake --build $build --parallel 2
+          ctest --test-dir $build --output-on-failure
+          cmake --install $build --prefix $prefix
+          cmake -S pqfold_v2_cpp/tests/host_consumer -B "$work/consumer" -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$prefix"
+          cmake --build "$work/consumer"
+          if ($IsWindows) {
+            & "$work/consumer/host_consumer.exe"
+            Copy-Item "$oqs/lib/*oqs*.lib" "$prefix/lib/"
+          } else {
+            & "$work/consumer/host_consumer"
+            & /bin/cp -a (Get-ChildItem "$oqs/lib/liboqs.so*" | ForEach-Object FullName) "$prefix/lib/"
+          }
+          Copy-Item "$work/oqs-source/LICENSE.txt" "$prefix/liboqs-LICENSE.txt"
+      - name: Test offline Rust bindings
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $work = $env:NATIVE_WORK
+          $env:PQFOLD_LIB_DIR = "$work/package/lib"
+          $env:PQFOLD_OQS_LIB_DIR = "$work/oqs/lib"
+          if ($IsWindows) {
+            $env:PATH = "$work/package/bin;$work/oqs/bin;$env:PATH"
+          } else {
+            $env:LD_LIBRARY_PATH = "$work/package/lib"
+          }
+          $env:CARGO_TARGET_DIR = "$work/cargo"
+          rustup default stable
+          cargo test --offline --manifest-path pqfold_v2_cpp/bindings/rust/pqfold-sys/Cargo.toml
+          cargo test --offline --manifest-path pqfold_v2_cpp/bindings/rust/pqfold/Cargo.toml -- --test-threads=1
+      - name: Package host and checksums
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $prefix = Join-Path $env:NATIVE_WORK 'package'
+          $bundle = 'pqfold-host-${{ matrix.platform }}'
+          Push-Location $prefix
+          try {
+            $sums = Get-ChildItem -File -Recurse | Sort-Object FullName | ForEach-Object {
+              $relative = [IO.Path]::GetRelativePath($prefix, $_.FullName).Replace('\', '/')
+              "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $relative"
+            }
+            $sums | Set-Content -Encoding ascii SHA256SUMS.txt
+            if ($IsWindows) {
+              & ./bin/pqfold_tunnel.exe --help
+            } else {
+              & ./bin/pqfold_tunnel --help
+            }
+          } finally {
+            Pop-Location
+          }
+          tar -czf "$bundle.tar.gz" -C $prefix .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pqfold-host-${{ matrix.platform }}
+          path: pqfold-host-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error

@@ -227,25 +227,57 @@ if(PQFOLD_BUILD_EXAMPLES)
     endif()
 endif()
 
+option(PQFOLD_BUILD_HOST "Build the C11 host library" ON)
 option(PQFOLD_BUILD_TUNNEL "Build the C11 pqfold_tunnel daemon" ON)
+if(PQFOLD_BUILD_TUNNEL AND NOT PQFOLD_BUILD_HOST)
+    message(FATAL_ERROR "PQFOLD_BUILD_TUNNEL requires PQFOLD_BUILD_HOST")
+endif()
+if(PQFOLD_BUILD_HOST)
+    add_library(pqfold_host STATIC
+        apps/pqfold_tunnel/tunnel_core.c apps/pqfold_tunnel/tunnel_os.c
+        apps/pqfold_tunnel/pqfold_host.c
+        apps/pqfold_tunnel/tunnel_endpoint_tcp.c
+        apps/pqfold_tunnel/tunnel_endpoint_udp.c
+        apps/pqfold_tunnel/tunnel_endpoint_tun.c
+        apps/pqfold_tunnel/tunnel_endpoint_stdio.c
+        apps/pqfold_tunnel/tunnel_framing.h
+        examples/pqfold_monotonic_store.c
+        examples/pqfold_tpm_store.c)
+    add_library(pqfold_v2::pqfold_host ALIAS pqfold_host)
+    set_target_properties(pqfold_host PROPERTIES
+        C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    target_include_directories(pqfold_host PRIVATE apps/pqfold_tunnel examples)
+    target_include_directories(pqfold_host PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(pqfold_host PUBLIC pqfold_v2)
+    if(WIN32)
+        target_sources(pqfold_host PRIVATE apps/pqfold_tunnel/tunnel_stdio_win.c)
+        target_link_libraries(pqfold_host PUBLIC ws2_32 tbs)
+    endif()
+    if(MSVC)
+        target_compile_options(pqfold_host PRIVATE /W4 /TC)
+    else()
+        target_compile_options(pqfold_host PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    install(TARGETS pqfold_host EXPORT pqfold_v2Targets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    install(FILES include/pqfold_host.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+endif()
 if(PQFOLD_BUILD_TUNNEL)
     add_executable(pqfold_tunnel apps/pqfold_tunnel/pqfold_tunnel.c
-        apps/pqfold_tunnel/tunnel_core.c apps/pqfold_tunnel/tunnel_os.c
-        apps/pqfold_tunnel/tunnel_selftest.c examples/pqfold_monotonic_store.c
-        examples/pqfold_tpm_store.c)
+        apps/pqfold_tunnel/tunnel_selftest.c apps/pqfold_tunnel/tunnel_peer_file.c)
     set_target_properties(pqfold_tunnel PROPERTIES
         C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_include_directories(pqfold_tunnel PRIVATE apps/pqfold_tunnel examples)
-    target_link_libraries(pqfold_tunnel PRIVATE pqfold_v2)
-    if(WIN32)
-        target_link_libraries(pqfold_tunnel PRIVATE ws2_32 tbs)
-    endif()
+    target_link_libraries(pqfold_tunnel PRIVATE pqfold_host)
     if(MSVC)
         target_compile_options(pqfold_tunnel PRIVATE /W4 /TC)
     else()
         target_compile_options(pqfold_tunnel PRIVATE -Wall -Wextra -Wpedantic)
     endif()
     pqfold_copy_oqs(pqfold_tunnel)
+    install(TARGETS pqfold_tunnel RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     if(BUILD_TESTING)
         add_test(NAME tunnel_self_test COMMAND pqfold_tunnel --self-test)
         set_tests_properties(tunnel_self_test PROPERTIES TIMEOUT 30)
@@ -257,6 +289,21 @@ if(PQFOLD_BUILD_TUNNEL)
         add_test(NAME tunnel_store_lease_cli COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tunnel_store_cli.py" "$<TARGET_FILE:pqfold_tunnel>"
             "${PQFOLD_TEST_OQS}")
+        if(WIN32)
+            add_executable(test_stdio_win_bridge tests/test_stdio_win_bridge.c
+                apps/pqfold_tunnel/tunnel_os.c apps/pqfold_tunnel/tunnel_stdio_win.c)
+            set_target_properties(test_stdio_win_bridge PROPERTIES
+                C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+            target_include_directories(test_stdio_win_bridge PRIVATE apps/pqfold_tunnel)
+            target_link_libraries(test_stdio_win_bridge PRIVATE ws2_32)
+            if(MSVC)
+                target_compile_options(test_stdio_win_bridge PRIVATE /W4 /WX /TC)
+            else()
+                target_compile_options(test_stdio_win_bridge PRIVATE -Wall -Wextra -Wpedantic)
+            endif()
+            add_test(NAME stdio_win_bridge COMMAND test_stdio_win_bridge)
+            set_tests_properties(stdio_win_bridge PROPERTIES TIMEOUT 15)
+        endif()
     endif()
 endif()
 

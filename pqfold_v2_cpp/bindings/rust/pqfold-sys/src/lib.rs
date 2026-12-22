@@ -14,6 +14,10 @@ pub const PQFOLD_ED25519_PK_LEN: usize = 32;
 pub const PQFOLD_MLDSA_PK_LEN: usize = 2592;
 pub const PQFOLD_MLDSA_SK_LEN: usize = 4896;
 pub const PQFOLD_ABI_VERSION: u32 = 2;
+pub const PQFOLD_FLAG_FAST_START_1RTT: u32 = 1 << 0;
+pub const PQFOLD_FLAG_STRICT_WAIT_ACK: u32 = 1 << 1;
+pub const PQFOLD_FLAG_CHAFF_ENABLE: u32 = 1 << 2;
+pub const PQFOLD_FLAG_ALLOW_ROAMING: u32 = 1 << 4;
 pub const PQFOLD_IDENTITY_WRAP_KEY_LEN: usize = 32;
 pub const PQFOLD_IDENTITY_BLOB_LEN: usize =
     8 + 12 + PQFOLD_ED25519_SEED_LEN + PQFOLD_MLDSA_PK_LEN +
@@ -51,6 +55,7 @@ pub enum pqfold_state_t {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum pqfold_role_t {
+    PQFOLD_ROLE_UNSPECIFIED = 0,
     PQFOLD_ROLE_INITIATOR = 1,
     PQFOLD_ROLE_RESPONDER = 2,
 }
@@ -86,7 +91,8 @@ pub struct pqfold_config {
 
 impl Default for pqfold_config {
     fn default() -> Self {
-        unsafe { std::mem::MaybeUninit::zeroed().assume_init() }
+        // All fields accept zero, including the deliberately unspecified role.
+        unsafe { std::mem::zeroed() }
     }
 }
 
@@ -135,7 +141,10 @@ pub mod safe {
     }
 
     impl Session {
-        pub fn create(mut cfg: pqfold_config) -> Result<Self, pqfold_status_t> {
+        /// # Safety
+        /// The pointers in `cfg` must satisfy the C ABI contract. Callback
+        /// contexts must remain valid until this session is dropped.
+        pub unsafe fn create(mut cfg: pqfold_config) -> Result<Self, pqfold_status_t> {
             cfg.struct_size = std::mem::size_of::<pqfold_config>() as u32;
             cfg.abi_version = PQFOLD_ABI_VERSION;
             let mut raw = ptr::null_mut();
@@ -229,7 +238,7 @@ mod tests {
         bad.node_id_len = 6;
         bad.role = pqfold_role_t::PQFOLD_ROLE_INITIATOR;
         bad.flags = 1 << 3;
-        assert_eq!(Session::create(bad).err(), Some(pqfold_status_t::PQFOLD_STATUS_INVALID_ARG));
+        assert_eq!(unsafe { Session::create(bad) }.err(), Some(pqfold_status_t::PQFOLD_STATUS_INVALID_ARG));
 
         let mut ac = pqfold_config::default();
         ac.node_id = b"rust-A".as_ptr();
@@ -239,8 +248,8 @@ mod tests {
         bc.node_id = b"rust-B".as_ptr();
         bc.node_id_len = 6;
         bc.role = pqfold_role_t::PQFOLD_ROLE_RESPONDER;
-        let mut a = Session::create(ac).unwrap();
-        let mut b = Session::create(bc).unwrap();
+        let mut a = unsafe { Session::create(ac) }.unwrap();
+        let mut b = unsafe { Session::create(bc) }.unwrap();
         let (a_ed, a_ml) = a.identity().unwrap();
         let (b_ed, b_ml) = b.identity().unwrap();
         assert_eq!(a.trust_peer(b"rust-B", &b_ed, &b_ml), pqfold_status_t::PQFOLD_OK);

@@ -43,6 +43,17 @@ typedef enum tunnel_key_result {
     TUNNEL_KEY_INVALID_FORMAT
 } tunnel_key_result;
 
+static inline const char* tunnel_key_error_str(tunnel_key_result result)
+{
+    switch (result) {
+    case TUNNEL_KEY_OK: return "ok";
+    case TUNNEL_KEY_IO_ERROR: return "file not found or I/O error";
+    case TUNNEL_KEY_INSECURE_PERMISSIONS: return "insecure file permissions";
+    case TUNNEL_KEY_INVALID_FORMAT: return "invalid file format or size";
+    default: return "unknown file error";
+    }
+}
+
 void tunnel_wipe(void* data, size_t length);
 tunnel_key_result tunnel_read_key_file(const char* path,
                                       uint8_t output[TUNNEL_KEY_FILE_SIZE]);
