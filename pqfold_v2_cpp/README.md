@@ -5,7 +5,7 @@ v2 exposes exactly 13 functions over a 41-file, 7,589-LOC audited core.
 It combines ML-KEM-1024, HQC-5, ML-DSA-87, and adaptive GF(2^8) FEC for
 post-quantum streams over lossy channels.
 
-[Project site](https://pqfold.github.io/pqfold/) · [Security policy](../SECURITY.md) ·
+[Quickstart](../docs/QUICKSTART.md) · [Project site](https://pqfold.github.io/pqfold/) · [Security policy](../SECURITY.md) ·
 [Commercial licensing](COMMERCIAL_LICENSING.md) ·
 [pqfold@proton.me](mailto:pqfold@proton.me)
 
@@ -25,6 +25,15 @@ application. `FrameChain` locks the session on authenticated fork evidence.
 The audited core has no OpenSSL API calls; the build uses liboqs and
 Monocypher. Supported build paths include x86_64, ARM64, musl, and the
 offline Rust `pqfold-sys` FFI.
+
+| Layer | Component | What it provides |
+|---|---|---|
+| 0 — Audited core | `libpqfold_v2` ([`pqfold_v2.h`](include/pqfold_v2.h)) | Frozen sans-IO C11 core: 41 files, 7,589 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls. |
+| 1 — Modular host library | `pqfold_host` (`pqfold_v2::pqfold_host`, [`pqfold_host.h`](include/pqfold_host.h)) | Installable C11 UDP engine with a versioned `pqfold_endpoint_ops` vtable, shared framing, a 24-cell credit window, UDP roaming, file/TPM 2.0 monotonic store and statistics. |
+| 2 — Ready-to-use consumers | [`pqfold_tunnel`](#pqfold_tunnel) CLI; Rust crate [`pqfold`](bindings/rust/pqfold/README.md) | Cross-platform tunnel (`--stdio`, TCP, UDP for MAVLink/C2, Linux TUN, `--peer-file`, `--allow-roaming`, `--stats-ms`); safe zero-dependency offline Rust API over `pqfold-sys` for all 13 ABI v2 exports. |
+
+See the copy-paste [Quickstart](../docs/QUICKSTART.md) for Linux/macOS and
+Windows commands.
 
 ## Target Operating Regimes
 
@@ -152,9 +161,16 @@ target_link_libraries(my_app PRIVATE pqfold_v2::pqfold_v2)
 ```
 
 For installed builds, link with `pkg-config --cflags --libs pqfold_v2`.
-Rust applications can use the offline `pqfold-sys` crate at
-`bindings/rust/pqfold-sys`; set `PQFOLD_LIB_DIR`, `PQFOLD_OQS_LIB_DIR`, and
-`PQFOLD_INCLUDE_DIR` to the installed components.
+To reuse the host engine with your own endpoint module, install a `main`
+build (Layers 1–2 are newer than the `v2.2.2` tag) and
+use `find_package(pqfold_v2 CONFIG REQUIRED COMPONENTS host)` with
+`target_link_libraries(my_host PRIVATE pqfold_v2::pqfold_host)`; see
+[`tests/host_consumer`](tests/host_consumer/main.c) and the
+[host endpoint contract](docs/EMBEDDING_GUIDE.md#host-endpoints-c11).
+Rust applications can use the safe offline [`pqfold`](bindings/rust/pqfold/README.md)
+crate or the raw `pqfold-sys` crate at `bindings/rust/pqfold-sys`; set
+`PQFOLD_LIB_DIR` and `PQFOLD_OQS_LIB_DIR` to the
+installed components.
 
 ## Verification snapshot
 
@@ -185,6 +201,8 @@ The S2B netem demo includes the tunnel and FEC/NACK regression; its live
 `/tmp` overlayfs control took 1956.31 ms. The TLS baseline used
 `p521_mlkem1024` and ECDSA `secp384r1`. These results do not establish
 equivalent security or Internet performance.
+
+### `pqfold_tunnel`
 
 The tunnel's optional `--store FILE --store-key HEX` uses a persistent
 `FILE.lock` for exclusive access and defaults to `--store-lease 64`.
@@ -218,6 +236,19 @@ umask 077
 openssl rand -out server.wrap 32
 pqfold_tunnel --generate-identity --key-file server.identity --wrap-key-file server.wrap
 pqfold_tunnel --print-identity --key-file server.identity --wrap-key-file server.wrap > server.keys
+```
+
+On Windows PowerShell, create the key with the system CSPRNG and write the
+public file as ASCII (`>` in Windows PowerShell 5.1 writes UTF-16LE, whose
+`NUL` bytes the `--peer-file` parser rejects):
+
+```powershell
+$bytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes); $rng.Dispose()
+[System.IO.File]::WriteAllBytes((Join-Path $PWD 'server.wrap'), $bytes)
+pqfold_tunnel --generate-identity --key-file server.identity --wrap-key-file server.wrap
+pqfold_tunnel --print-identity --key-file server.identity --wrap-key-file server.wrap | Out-File -Encoding ascii server.keys
 ```
 
 Exchange **only** `client.keys` and `server.keys` and authenticate them through

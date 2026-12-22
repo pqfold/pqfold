@@ -99,6 +99,11 @@ for generating and exchanging authenticated `--peer-file` files and configuring
 optional statistics go to stderr. Remote EOF drains stdout before closing it,
 without closing stdin or stopping its independent send direction.
 
+Save `--print-identity` output with
+`> server.keys` on POSIX shells or `| Out-File -Encoding ascii server.keys`
+in Windows PowerShell (5.1 `>` writes UTF-16LE, which `--peer-file` rejects);
+see the [Quickstart](../../docs/QUICKSTART.md#step-1-keys).
+
 On POSIX the endpoint polls nonblocking stdin/stdout and restores their
 original flags before closing them. On Windows only loopback sockets go into
 `WSAPoll`; bounded workers use synchronous `ReadFile`/`WriteFile` on binary
@@ -179,6 +184,19 @@ MSVC with `/W4`; the epoll example is Linux-only.
   Linux `epoll`/`timerfd` UDP loop and `--selftest` mode.
 - [pqfold-sys](../bindings/rust/pqfold-sys/README.md) provides offline Rust
   FFI declarations and a small RAII `Session` wrapper.
+- [pqfold](../bindings/rust/pqfold/README.md) is the safe zero-dependency
+  Rust crate over `pqfold-sys`: `Config`/`SessionBuilder`, all 13 ABI v2
+  exports, `MonotonicStore`/`ExtraEntropy` traits, `catch_unwind` around FFI
+  callbacks and secret wiping on `Drop`. Run its tests with
+  `cargo test --offline -- --test-threads=1` (the Unix integration test calls
+  `fork()` to prove `FORK_LOCKED`).
+- [host_consumer](../tests/host_consumer/main.c) is a standalone C11 client of
+  the installed `pqfold_v2::pqfold_host` that registers its own in-memory
+  `pqfold_endpoint_ops`.
+
+The repository [Quickstart](../../docs/QUICKSTART.md) has copy-paste key
+generation (Linux/macOS and Windows PowerShell), `--stdio`/TCP/UDP tunnel
+scenarios and minimal C and Rust embedding examples.
 
 ## Licensing boundary
 
