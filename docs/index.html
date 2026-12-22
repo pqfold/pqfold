@@ -206,6 +206,7 @@
     <nav class="nav" aria-label="Main navigation">
       <a href="#evidence">Evidence</a>
       <a href="#architecture">Architecture</a>
+      <a href="#quickstart">Quickstart</a>
       <a href="#embed">Embed</a>
       <a href="#licensing">Licensing</a>
       <a href="#scope">Scope</a>
@@ -295,6 +296,58 @@
         <article class="card"><h3>Portable builds</h3><p>x86_64 and native ARM64 (Arm Neoverse-N2) verification passed 36/36; ARM64/QEMU GCC cross-build passed 7/7. musl toolchains and offline Rust FFI are available.</p></article>
       </div>
       <p class="caption">The audited core sources make no OpenSSL API calls. Native ARM64 verification runs on non-emulated Arm Neoverse-N2 silicon; QEMU cross-build is retained for GCC coverage.</p>
+      <h3>Modular Host &amp; Ready-to-Use Tunnel</h3>
+      <div class="grid-3">
+        <article class="card"><h3>Layer 0 · Audited core</h3><p><code>libpqfold_v2</code>: frozen sans-IO C11 core, 41 files, 7,589 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls.</p></article>
+        <article class="card"><h3>Layer 1 · Modular host</h3><p><code>pqfold_host</code> (<code>pqfold_v2::pqfold_host</code>): installable C11 UDP engine with a versioned <code>pqfold_endpoint_ops</code> vtable, shared framing, a 24-cell credit window, UDP roaming, file/TPM 2.0 monotonic store and statistics.</p></article>
+        <article class="card"><h3>Layer 2 · Consumers</h3><p><code>pqfold_tunnel</code> CLI (<code>--stdio</code> for OpenSSH, TCP, UDP for MAVLink/C2, Linux TUN, <code>--peer-file</code>, <code>--allow-roaming</code>, <code>--stats-ms</code>) and the safe zero-dependency offline Rust crate <code>pqfold</code>.</p></article>
+      </div>
+      <p class="caption">Layers 1 and 2 are on <code>main</code> after the <code>v2.2.2</code> tag; the 41-file core is unchanged.</p>
+    </section>
+
+    <section id="quickstart">
+      <div class="eyebrow">Quickstart</div>
+      <h2>Keys, then one command per side</h2>
+      <p class="section-lede">Each host creates its own 32-byte wrapping key and encrypted identity, then exchanges only its public <code>.keys</code> file over a trusted channel. Build from source on <code>main</code>; release bundles contain verification documents, not tunnel binaries.</p>
+      <details>
+        <summary>Linux / macOS: keys</summary>
+        <pre class="command"><code>umask 077
+head -c 32 /dev/urandom &gt; server.wrap &amp;&amp; chmod 600 server.wrap
+pqfold_tunnel --generate-identity --key-file server.identity --wrap-key-file server.wrap
+pqfold_tunnel --print-identity --key-file server.identity --wrap-key-file server.wrap &gt; server.keys</code></pre>
+      </details>
+      <details>
+        <summary>Windows PowerShell: keys</summary>
+        <pre class="command"><code>$bytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes); $rng.Dispose()
+[System.IO.File]::WriteAllBytes((Join-Path $PWD 'server.wrap'), $bytes)
+pqfold_tunnel --generate-identity --key-file server.identity --wrap-key-file server.wrap
+pqfold_tunnel --print-identity --key-file server.identity --wrap-key-file server.wrap | Out-File -Encoding ascii server.keys</code></pre>
+        <p class="caption">Do not use <code>&gt;</code> in Windows PowerShell 5.1: it writes UTF-16LE, whose NUL bytes the <code>--peer-file</code> parser rejects.</p>
+      </details>
+      <details>
+        <summary>OpenSSH ProxyCommand over --stdio</summary>
+        <pre class="command"><code># server
+pqfold_tunnel --server 0.0.0.0 4000 --peer-file client.keys --key-file server.identity --wrap-key-file server.wrap --tcp-connect 127.0.0.1:22
+
+# client ~/.ssh/config
+Host pqfold-ssh
+    HostName ssh-server.example
+    ProxyCommand pqfold_tunnel --client 192.0.2.1 4000 --peer-file /home/alice/.ssh/server.keys --key-file /home/alice/.ssh/client.identity --wrap-key-file /home/alice/.ssh/client.wrap --stdio</code></pre>
+      </details>
+      <details>
+        <summary>TCP service and UDP / MAVLink forwarding</summary>
+        <pre class="command"><code># TCP: server exposes 127.0.0.1:80, client listens on 127.0.0.1:8080
+pqfold_tunnel --server 0.0.0.0 4000 --peer-file client.keys --key-file server.identity --wrap-key-file server.wrap --tcp-connect 127.0.0.1:80 --allow-roaming --stats-ms 2000
+pqfold_tunnel --client 192.0.2.1 4000 --peer-file server.keys --key-file client.identity --wrap-key-file client.wrap --tcp-listen 127.0.0.1:8080 --allow-roaming --stats-ms 2000
+
+# UDP: datagram boundaries preserved, anti-rollback store per host
+pqfold_tunnel --server 0.0.0.0 4000 --peer-file client.keys --key-file server.identity --wrap-key-file server.wrap --udp-forward 127.0.0.1:14551 --allow-roaming --store state/server.counter --store-key "$STORE_KEY" --store-lease 64
+pqfold_tunnel --client 192.0.2.1 4000 --peer-file server.keys --key-file client.identity --wrap-key-file client.wrap --udp-listen 127.0.0.1:14550 --allow-roaming --store state/client.counter --store-key "$STORE_KEY" --store-lease 64</code></pre>
+      </details>
+      <div class="actions"><a class="button primary" href="https://github.com/pqfold/pqfold/blob/main/docs/QUICKSTART.md">Full Quickstart</a><a class="button" href="https://github.com/pqfold/pqfold/actions/workflows/host-artifacts.yml">CI host artifacts</a></div>
+      <p class="caption">Authenticate every <code>.keys</code> file out of band. Use <code>--store</code> (or the experimental TPM 2.0 store) in production for anti-rollback; full VM/storage rollback protection remains open under R21. CI host artifacts expire with their workflow run and are not signed releases.</p>
     </section>
 
     <section id="embed">
@@ -305,6 +358,11 @@
         <article class="card"><h3>CMake FetchContent</h3><p>Use the <code>pqfold_v2::pqfold_v2</code> target from the <code>pqfold_v2_cpp</code> source subdirectory.</p></article>
         <article class="card"><h3>pkg-config</h3><p>Install the library and link with <code>pkg-config --cflags --libs pqfold_v2</code>.</p></article>
         <article class="card"><h3>Rust FFI</h3><p>The offline <code>pqfold-sys</code> crate provides C ABI declarations and a small RAII session wrapper.</p></article>
+      </div>
+      <div class="grid-3">
+        <article class="card"><h3>pqfold_host</h3><p>Install a <code>main</code> build, then <code>find_package(pqfold_v2 CONFIG REQUIRED COMPONENTS host)</code> and link <code>pqfold_v2::pqfold_host</code>. Write only a <code>pqfold_endpoint_ops</code> module; the engine keeps framing, credit and roaming.</p></article>
+        <article class="card"><h3>pqfold_tunnel</h3><p>Ready CLI: <code>--stdio</code> as an OpenSSH <code>ProxyCommand</code> without root or TUN, and <code>--peer-file</code> instead of passing 5,184 hex characters of ML-DSA key on the command line.</p></article>
+        <article class="card"><h3>Safe Rust: pqfold</h3><p>Zero-dependency offline crate over <code>pqfold-sys</code>: all 13 ABI v2 exports, <code>Send</code> sessions, <code>catch_unwind</code> on FFI callbacks and secret wiping on <code>Drop</code>.</p></article>
       </div>
       <details>
         <summary>CMake FetchContent example</summary>
@@ -324,6 +382,19 @@ target_link_libraries(my_app PRIVATE pqfold_v2::pqfold_v2)</code></pre>
 
 # Cargo.toml
 pqfold-sys = { path = "pqfold_v2_cpp/bindings/rust/pqfold-sys" }</code></pre>
+      </details>
+      <details>
+        <summary>pqfold_host and safe Rust pqfold</summary>
+        <pre class="command"><code># CMakeLists.txt (configure with -DCMAKE_PREFIX_PATH=&lt;install prefix&gt;)
+find_package(pqfold_v2 CONFIG REQUIRED COMPONENTS host)
+target_link_libraries(my_host PRIVATE pqfold_v2::pqfold_host)
+
+# Cargo.toml
+pqfold = { path = "pqfold_v2_cpp/bindings/rust/pqfold" }
+
+# test (Unix integration test forks to prove FORK_LOCKED)
+cargo test --offline -- --test-threads=1</code></pre>
+        <p class="caption">Examples: <a href="https://github.com/pqfold/pqfold/blob/main/pqfold_v2_cpp/tests/host_consumer/main.c">host_consumer</a>, <a href="https://github.com/pqfold/pqfold/blob/main/pqfold_v2_cpp/include/pqfold_host.h">pqfold_host.h</a>, <a href="https://github.com/pqfold/pqfold/blob/main/pqfold_v2_cpp/docs/EMBEDDING_GUIDE.md">embedding guide</a>, <a href="https://github.com/pqfold/pqfold/blob/main/pqfold_v2_cpp/bindings/rust/pqfold/README.md">pqfold crate</a>.</p>
       </details>
     </section>
 

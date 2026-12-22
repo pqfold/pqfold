@@ -5,7 +5,7 @@ v2 exposes exactly 13 functions over a 41-file, 7,589-LOC audited core.
 It combines ML-KEM-1024, HQC-5, ML-DSA-87, and adaptive GF(2^8) FEC for
 post-quantum streams over lossy channels.
 
-[Project site](https://pqfold.github.io/pqfold/) · [Security policy](SECURITY.md) ·
+[Quickstart](docs/QUICKSTART.md) · [Project site](https://pqfold.github.io/pqfold/) · [Security policy](SECURITY.md) ·
 [Commercial licensing](pqfold_v2_cpp/COMMERCIAL_LICENSING.md) ·
 [pqfold@proton.me](mailto:pqfold@proton.me)
 
@@ -25,6 +25,18 @@ application. `FrameChain` locks the session on authenticated fork evidence.
 The audited core has no OpenSSL API calls; the build uses liboqs and
 Monocypher. Supported build paths include x86_64, ARM64, musl, and the
 offline Rust `pqfold-sys` FFI.
+
+Everything above the core is optional and layered:
+
+| Layer | Component | What it provides |
+|---|---|---|
+| 0 — Audited core | `libpqfold_v2` ([`pqfold_v2.h`](pqfold_v2_cpp/include/pqfold_v2.h)) | Frozen sans-IO C11 core: 41 files, 7,589 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls. |
+| 1 — Modular host library | `pqfold_host` (`pqfold_v2::pqfold_host`, [`pqfold_host.h`](pqfold_v2_cpp/include/pqfold_host.h)) | Installable C11 UDP engine with a versioned `pqfold_endpoint_ops` vtable, shared framing, a 24-cell credit window, UDP roaming, file/TPM 2.0 monotonic store and statistics. |
+| 2 — Ready-to-use consumers | `pqfold_tunnel` CLI ([usage](pqfold_v2_cpp/README.md#pqfold_tunnel)); Rust crate [`pqfold`](pqfold_v2_cpp/bindings/rust/pqfold/README.md) | Cross-platform tunnel (`--stdio` for OpenSSH `ProxyCommand`, `--tcp-listen`/`--tcp-connect`, `--udp-listen`/`--udp-forward` for MAVLink/C2, Linux `--tun`, `--peer-file`, `--allow-roaming`, `--stats-ms`); safe zero-dependency offline Rust API over `pqfold-sys` covering all 13 ABI v2 exports (`Send`, `catch_unwind` on FFI callbacks, secret wiping on `Drop`). |
+
+The copy-paste [Quickstart](docs/QUICKSTART.md) covers keys, the three tunnel
+scenarios on Linux/macOS and Windows, and embedding through
+`pqfold_v2::pqfold_host` or the `pqfold` crate.
 
 ## Target Operating Regimes
 
@@ -152,9 +164,16 @@ target_link_libraries(my_app PRIVATE pqfold_v2::pqfold_v2)
 ```
 
 For installed builds, link with `pkg-config --cflags --libs pqfold_v2`.
-Rust applications can use the offline `pqfold-sys` crate at
-`pqfold_v2_cpp/bindings/rust/pqfold-sys`; set `PQFOLD_LIB_DIR`,
-`PQFOLD_OQS_LIB_DIR`, and `PQFOLD_INCLUDE_DIR` to the installed components.
+To reuse the host engine with your own endpoint module, install a `main`
+build (Layers 1–2 are newer than the `v2.2.2` tag) and
+use `find_package(pqfold_v2 CONFIG REQUIRED COMPONENTS host)` with
+`target_link_libraries(my_host PRIVATE pqfold_v2::pqfold_host)`; see
+[`tests/host_consumer`](pqfold_v2_cpp/tests/host_consumer/main.c).
+Rust applications can use the safe offline
+[`pqfold`](pqfold_v2_cpp/bindings/rust/pqfold/README.md) crate or the raw
+`pqfold-sys` crate at `pqfold_v2_cpp/bindings/rust/pqfold-sys`; set
+`PQFOLD_LIB_DIR` and `PQFOLD_OQS_LIB_DIR` to the
+installed components.
 
 ## Verification snapshot
 
@@ -197,6 +216,8 @@ Review the [audit pack](pqfold_v2_cpp/docs/audit_pack/), [security policy](SECUR
 [OEM AppSec brief](pqfold_v2_cpp/docs/audit_pack/APPSEC_BRIEF.md),
 [four-side Arena and wire-overhead ratio](pqfold_v2_cpp/apps/netem_demo/README.md),
 [OEM embedding guide](pqfold_v2_cpp/docs/EMBEDDING_GUIDE.md),
+[Quickstart](docs/QUICKSTART.md),
+[safe Rust crate](pqfold_v2_cpp/bindings/rust/pqfold/README.md),
 [Rust FFI crate](pqfold_v2_cpp/bindings/rust/pqfold-sys/README.md),
 [license](LICENSE),
 [OEM licensing terms](pqfold_v2_cpp/COMMERCIAL_LICENSING.md),
