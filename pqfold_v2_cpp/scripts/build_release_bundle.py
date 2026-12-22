@@ -35,7 +35,7 @@ RELEASE_DOCS = {
     "COMMERCIAL_LICENSING.md": "pqfold_v2_cpp/COMMERCIAL_LICENSING.md",
     "VERIFICATION_SUMMARY.md": "pqfold_v2_cpp/docs/audit_pack/VERIFICATION_SUMMARY.md",
     "R13_TIMING_ANALYSIS.md": "pqfold_v2_cpp/docs/audit_pack/R13_TIMING_ANALYSIS.md",
-    "RELEASE_NOTES_V2_2_2.md": "pqfold_v2_cpp/docs/RELEASE_NOTES_V2_2_2.md",
+    "RELEASE_NOTES_V2_3_0.md": "pqfold_v2_cpp/docs/RELEASE_NOTES_V2_3_0.md",
     "arena-v22-comparison.svg": "pqfold_v2_cpp/docs/assets/arena-v22-comparison.svg",
 }
 SUMS_NAME = "SHA256SUMS.txt"
@@ -490,7 +490,7 @@ def verify_bundle(output_dir: Path) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="2.2.2")
+    parser.add_argument("--version", default="2.3.0")
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--attach", action="append", default=[], type=Path)
