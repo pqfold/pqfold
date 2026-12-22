@@ -3,6 +3,7 @@
 #endif
 
 #include "tunnel_core.h"
+#include "tunnel_endpoint_stdio.h"
 #include "tunnel_peer_file.h"
 
 #include <errno.h>
@@ -14,6 +15,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -561,6 +563,104 @@ cleanup:
     if (server_open && right.closed != 1) ok = 0;
     return ok;
 }
+
+#ifndef _WIN32
+static int pipe_read_until(int fd, uint8_t* output, size_t capacity,
+                           size_t* used, int* eof)
+{
+    uint8_t extra;
+    ssize_t n = read(fd, *used < capacity ? output + *used : &extra,
+                     *used < capacity ? capacity - *used : 1u);
+    if (n < 0) return tunnel_would_block();
+    if (!n) *eof = 1;
+    if ((size_t)n > capacity - *used) return 0;
+    *used += (size_t)n;
+    return 1;
+}
+
+static int test_stdio_endpoint(uint64_t started)
+{
+    int local_in[2] = {-1, -1}, local_out[2] = {-1, -1};
+    int peer_in[2] = {-1, -1}, peer_out[2] = {-1, -1};
+    int output_flags = -1, probe = -1, left_eof = 0, right_eof = 0, sent = 0;
+    int client_open = 0, server_open = 0, ok = 0;
+    tunnel_session client, server;
+    tunnel_options a = {0}, b = {0};
+    uint8_t fill[512], expected[3072], left[sizeof(expected)], right[sizeof(expected)];
+    size_t filled = 0, left_used = 0, right_used = 0, i;
+    pqfold_endpoint_result cr = PQFOLD_ENDPOINT_OK, sr = PQFOLD_ENDPOINT_OK;
+    memset(fill, 0xee, sizeof(fill));
+    for (i = 0; i < sizeof(expected); ++i) expected[i] = (uint8_t)i;
+    expected[1] = '\r'; expected[2] = '\n';
+    CHECK(pipe(local_in) == 0 && pipe(local_out) == 0 &&
+          pipe(peer_in) == 0 && pipe(peer_out) == 0);
+    probe = dup(peer_out[1]);
+    CHECK(probe >= 0);
+    output_flags = fcntl(probe, F_GETFL);
+    CHECK(output_flags >= 0 && !(output_flags & O_NONBLOCK));
+    CHECK(tunnel_set_nonblocking(peer_out[0]) && tunnel_set_nonblocking(local_out[0]));
+    CHECK(init_options(&a, &b, "127.0.0.1"));
+    CHECK(tunnel_stdio_endpoint_create(local_in[0], local_out[1], &a.endpoint_ops, &a.endpoint_ctx));
+    local_in[0] = local_out[1] = -1;
+    CHECK(tunnel_stdio_endpoint_create(peer_in[0], peer_out[1], &b.endpoint_ops, &b.endpoint_ctx));
+    peer_in[0] = peer_out[1] = -1;
+    CHECK(fcntl(probe, F_GETFL) & O_NONBLOCK);
+    while (write(probe, fill, sizeof(fill)) == (ssize_t)sizeof(fill)) filled += sizeof(fill);
+    CHECK(filled && errno == EAGAIN);
+    CHECK(open_pair(&client, &server, &a, &b, NULL, &client_open, &server_open));
+    CHECK(write(local_in[1], expected, sizeof(expected)) == (ssize_t)sizeof(expected));
+    CHECK(close(local_in[1]) == 0);
+    local_in[1] = -1;
+    while ((!server.decoder.ready || !server.app_rx_bytes) && within_limit(started)) {
+        CHECK(pqfold_host_step(&client, 1) == PQFOLD_ENDPOINT_OK);
+        CHECK(pqfold_host_step(&server, 1) == PQFOLD_ENDPOINT_OK);
+    }
+    CHECK(server.decoder.ready && server.app_rx_bytes > 0);
+    while (filled) {
+        CHECK(read(peer_out[0], fill, sizeof(fill)) == (ssize_t)sizeof(fill));
+        CHECK(fill[0] == 0xee && fill[sizeof(fill) - 1u] == 0xee);
+        filled -= sizeof(fill);
+    }
+    while ((!left_eof || !right_eof || cr != PQFOLD_ENDPOINT_DONE ||
+            sr != PQFOLD_ENDPOINT_DONE) && within_limit(started)) {
+        if (cr != PQFOLD_ENDPOINT_DONE) cr = pqfold_host_step(&client, 1);
+        if (sr != PQFOLD_ENDPOINT_DONE) sr = pqfold_host_step(&server, 1);
+        CHECK(cr != PQFOLD_ENDPOINT_ERROR && sr != PQFOLD_ENDPOINT_ERROR);
+        CHECK(pipe_read_until(peer_out[0], right, sizeof(right), &right_used, &right_eof));
+        CHECK(pipe_read_until(local_out[0], left, sizeof(left), &left_used, &left_eof));
+        if (probe >= 0 && right_used == sizeof(right) &&
+            fcntl(probe, F_GETFL) == output_flags) {
+            CHECK(close(probe) == 0);
+            probe = -1;
+        }
+        if (right_eof && !sent) {
+            CHECK(!left_eof);
+            CHECK(write(peer_in[1], expected, sizeof(expected)) == (ssize_t)sizeof(expected));
+            CHECK(close(peer_in[1]) == 0);
+            peer_in[1] = -1;
+            sent = 1;
+        }
+    }
+    CHECK(left_eof && right_eof && cr == PQFOLD_ENDPOINT_DONE && sr == PQFOLD_ENDPOINT_DONE);
+    CHECK(left_used == sizeof(left) && right_used == sizeof(right) &&
+          memcmp(left, expected, sizeof(left)) == 0 &&
+          memcmp(right, expected, sizeof(right)) == 0);
+    ok = 1;
+cleanup:
+    if (client_open) tunnel_session_close(&client);
+    else if (local_in[0] < 0 && a.endpoint_ops) a.endpoint_ops->close(a.endpoint_ctx);
+    if (server_open) tunnel_session_close(&server);
+    else if (peer_in[0] < 0 && b.endpoint_ops) b.endpoint_ops->close(b.endpoint_ctx);
+    if (probe >= 0) (void)close(probe);
+    for (i = 0; i < 2; ++i) {
+        if (local_in[i] >= 0) (void)close(local_in[i]);
+        if (local_out[i] >= 0) (void)close(local_out[i]);
+        if (peer_in[i] >= 0) (void)close(peer_in[i]);
+        if (peer_out[i] >= 0) (void)close(peer_out[i]);
+    }
+    return ok;
+}
+#endif
 
 typedef struct tcp_echo {
     tunnel_sock_t listener;
@@ -1144,6 +1244,9 @@ int tunnel_run_selftest(void)
     CHECK(test_identity_file(directory));
     CHECK(test_empty_poll());
     CHECK(test_memory_endpoint(started));
+#ifndef _WIN32
+    CHECK(test_stdio_endpoint(started));
+#endif
     CHECK(test_listen_backlog(started));
     CHECK(test_tcp(started, &metrics, "127.0.0.1"));
     CHECK(test_udp(started, a_store, b_store, &metrics, "127.0.0.1"));

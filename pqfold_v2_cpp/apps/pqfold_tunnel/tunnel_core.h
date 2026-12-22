@@ -16,7 +16,8 @@ typedef enum tunnel_mode {
     TUNNEL_MODE_TCP_CONNECT,
     TUNNEL_MODE_UDP_LISTEN,
     TUNNEL_MODE_UDP_FORWARD,
-    TUNNEL_MODE_TUN
+    TUNNEL_MODE_TUN,
+    TUNNEL_MODE_STDIO
 } tunnel_mode;
 
 typedef struct tunnel_options {

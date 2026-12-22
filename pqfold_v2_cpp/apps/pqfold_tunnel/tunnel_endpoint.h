@@ -16,5 +16,6 @@ static inline int endpoint_fail(const char* operation)
 int tunnel_endpoint_tcp_open(tunnel_session* s);
 int tunnel_endpoint_udp_open(tunnel_session* s);
 int tunnel_endpoint_tun_open(tunnel_session* s);
+int tunnel_endpoint_stdio_open(tunnel_session* s);
 
 #endif

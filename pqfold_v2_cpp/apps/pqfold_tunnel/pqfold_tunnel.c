@@ -104,7 +104,7 @@ static int print_help(void)
         "Usage: pqfold_tunnel (--server HOST PORT | --client HOST PORT)\n"
         "       (--peer-file FILE | --peer-ed HEX --peer-mldsa HEX)\n"
         "       (--tcp-listen HOST:PORT | --tcp-connect HOST:PORT |\n"
-        "        --udp-listen HOST:PORT | --udp-forward HOST:PORT | --tun IFNAME)\n"
+        "        --udp-listen HOST:PORT | --udp-forward HOST:PORT | --tun IFNAME | --stdio)\n"
         "       [--node-id ID] [--peer-id ID] [other options]\n"
         "       pqfold_tunnel --print-identity [--key-file FILE --wrap-key-file FILE]\n"
         "       pqfold_tunnel --self-test\n\n"
@@ -113,6 +113,9 @@ static int print_help(void)
         "                --tcp-listen 127.0.0.1:8080\n"
         "  pqfold_tunnel --server 0.0.0.0 4000 --peer-file client.keys\n"
         "                --tcp-connect 127.0.0.1:80\n"
+        "  OpenSSH config (peer tunnel forwards to its local sshd at 127.0.0.1:22):\n"
+        "    ProxyCommand pqfold_tunnel --client 192.0.2.1 4000 --peer-file server.keys"
+        " --key-file client.identity --wrap-key-file client.wrap --stdio\n"
         "Authenticate peer keys using a trusted channel before use.\n", stdout) != EOF &&
         fflush(stdout) != EOF;
 }
@@ -230,6 +233,10 @@ int main(int argc, char** argv)
             opt.fast_start = 1;
         } else if (strcmp(arg, "--chaff") == 0 && !opt.chaff) {
             opt.chaff = 1;
+        } else if (!mode_set && strcmp(arg, "--stdio") == 0) {
+            opt.mode = TUNNEL_MODE_STDIO;
+            opt.quiet_identity = 1;
+            mode_set = 1;
         } else if (!mode_set && i + 1 < argc &&
                    (strcmp(arg, "--tcp-listen") == 0 || strcmp(arg, "--tcp-connect") == 0 ||
                     strcmp(arg, "--udp-listen") == 0 || strcmp(arg, "--udp-forward") == 0 ||

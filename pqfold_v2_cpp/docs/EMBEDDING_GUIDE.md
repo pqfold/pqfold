@@ -89,6 +89,22 @@ cmake --build consumer-build
 ./consumer-build/host_consumer
 ```
 
+### `--stdio` and OpenSSH
+
+The CLI's stdio endpoint uses the same stream frames as TCP, so a client
+`--stdio` endpoint can connect to a server tunnel using
+`--tcp-connect 127.0.0.1:22`. See the [two-ended OpenSSH setup](../README.md#openssh-through---stdio)
+for generating and exchanging authenticated `--peer-file` files and configuring
+`ProxyCommand`. Stdout is reserved for binary application data; diagnostics and
+optional statistics go to stderr. Remote EOF drains stdout before closing it,
+without closing stdin or stopping its independent send direction.
+
+On POSIX the endpoint polls nonblocking stdin/stdout and restores their
+original flags before closing them. On Windows only loopback sockets go into
+`WSAPoll`; bounded workers use synchronous `ReadFile`/`WriteFile` on binary
+stdio handles, with thread-targeted cancellation on teardown. The standalone
+`test_stdio_win_bridge` exercises this bridge without liboqs.
+
 ## pkg-config
 
 Set `PKG_CONFIG_PATH` to the installed `lib/pkgconfig` or `lib64/pkgconfig`

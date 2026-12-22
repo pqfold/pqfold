@@ -30,6 +30,7 @@ int tunnel_endpoint_open(tunnel_session* s)
     case TUNNEL_MODE_UDP_LISTEN:
     case TUNNEL_MODE_UDP_FORWARD: return tunnel_endpoint_udp_open(s);
     case TUNNEL_MODE_TUN: return tunnel_endpoint_tun_open(s);
+    case TUNNEL_MODE_STDIO: return tunnel_endpoint_stdio_open(s);
     default: return endpoint_fail("invalid endpoint mode");
     }
 }

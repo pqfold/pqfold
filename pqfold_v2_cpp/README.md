@@ -201,6 +201,47 @@ role-specific default applies. Do not mix the file with the individual key
 options or specify `peer_id` both in the file and on the command line.
 Verify the public keys through a trusted channel.
 
+### OpenSSH through `--stdio`
+
+`--stdio` carries raw stdin/stdout bytes without a TUN device or root
+privileges. It is mutually exclusive with the TCP, UDP and TUN flags.
+Use it on the SSH client; run the other tunnel endpoint on the server
+with `--tcp-connect` to reach its local `sshd`. Stdout is payload only;
+errors and optional `--stats-ms` output go to stderr.
+
+On each host, create its own wrapping key and identity in a private directory
+(run as the user that will run the tunnel; replace `server` with `client` on
+the client):
+
+```sh
+umask 077
+openssl rand -out server.wrap 32
+pqfold_tunnel --generate-identity --key-file server.identity --wrap-key-file server.wrap
+pqfold_tunnel --print-identity --key-file server.identity --wrap-key-file server.wrap > server.keys
+```
+
+Exchange **only** `client.keys` and `server.keys` and authenticate them through
+a trusted channel. Run the server tunnel on UDP port 4000, allowing that port
+through its firewall:
+
+```sh
+pqfold_tunnel --server 0.0.0.0 4000 --peer-file client.keys \
+  --key-file server.identity --wrap-key-file server.wrap --tcp-connect 127.0.0.1:22
+```
+
+On the client, add an SSH config entry (replace `192.0.2.1` with the server's
+address and adjust the absolute paths):
+
+```sshconfig
+Host pqfold-ssh
+    HostName ssh-server.example
+    ProxyCommand pqfold_tunnel --client 192.0.2.1 4000 --peer-file /home/alice/.ssh/server.keys --key-file /home/alice/.ssh/client.identity --wrap-key-file /home/alice/.ssh/client.wrap --stdio
+```
+
+Connect with `ssh pqfold-ssh` and verify the SSH host key as usual.
+
+### Monotonic storage
+
 An experimental external TPM 2.0 counter store uses `--tpm-device PATH
 --tpm-nv-index 0x01XXXXXX --store FILE --store-key HEX` and optional
 `--tpm-lease 1..1024` (default 1) and `--tpm-auth-file FILE` (raw 0–64 bytes,
