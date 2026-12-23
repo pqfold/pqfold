@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# PQ-Fold v2.2.2 licensing
+# PQ-Fold v2.3.0 licensing
 
 ## Licensing and engagement tracks
 

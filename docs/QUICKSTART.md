@@ -17,9 +17,9 @@ No independent external audit has been completed; see the
 ## Step 0. Build
 
 Layers 1 and 2 (`pqfold_host`, `--stdio`, `--peer-file`, `--help` and the
-`pqfold` crate) are on `main` after the `v2.2.2` tag, with the 41-file core
-unchanged. Build from `main`; the `v2.2.2` tag (and `GIT_TAG v2.3.0` in
-`FetchContent`) contains only Layer 0, the original tunnel and `pqfold-sys`.
+`pqfold` crate) ship in `v2.3.0`, with the 41-file core unchanged since
+`v2.2.2`. Build from `v2.3.0` (or `main`); the earlier `v2.2.2` tag contains
+only Layer 0, the original tunnel and `pqfold-sys`.
 
 Binaries are built from source. Tagged releases publish a draft verification
 bundle (audit documents, SBOM and checksums), not tunnel binaries. The
