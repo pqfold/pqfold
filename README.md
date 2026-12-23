@@ -165,7 +165,7 @@ target_link_libraries(my_app PRIVATE pqfold_v2::pqfold_v2)
 
 For installed builds, link with `pkg-config --cflags --libs pqfold_v2`.
 To reuse the host engine with your own endpoint module, install a `main`
-build (Layers 1–2 are newer than the `v2.2.2` tag) and
+build and
 use `find_package(pqfold_v2 CONFIG REQUIRED COMPONENTS host)` with
 `target_link_libraries(my_host PRIVATE pqfold_v2::pqfold_host)`; see
 [`tests/host_consumer`](pqfold_v2_cpp/tests/host_consumer/main.c).
@@ -214,7 +214,7 @@ legal opinion. REUSE lint validates repository metadata, not legal clearance.
 
 Review the [audit pack](pqfold_v2_cpp/docs/audit_pack/), [security policy](SECURITY.md),
 [OEM AppSec brief](pqfold_v2_cpp/docs/audit_pack/APPSEC_BRIEF.md),
-[four-side Arena and wire-overhead ratio](pqfold_v2_cpp/apps/netem_demo/README.md),
+[four-way Arena and wire-overhead ratio](pqfold_v2_cpp/apps/netem_demo/README.md),
 [OEM embedding guide](pqfold_v2_cpp/docs/EMBEDDING_GUIDE.md),
 [Quickstart](docs/QUICKSTART.md),
 [safe Rust crate](pqfold_v2_cpp/bindings/rust/pqfold/README.md),
