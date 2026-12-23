@@ -35,9 +35,10 @@ RELEASE_DOCS = {
     "COMMERCIAL_LICENSING.md": "pqfold_v2_cpp/COMMERCIAL_LICENSING.md",
     "VERIFICATION_SUMMARY.md": "pqfold_v2_cpp/docs/audit_pack/VERIFICATION_SUMMARY.md",
     "R13_TIMING_ANALYSIS.md": "pqfold_v2_cpp/docs/audit_pack/R13_TIMING_ANALYSIS.md",
-    "RELEASE_NOTES_V2_3_0.md": "pqfold_v2_cpp/docs/RELEASE_NOTES_V2_3_0.md",
+    "RELEASE_NOTES_V2_4_0.md": "pqfold_v2_cpp/docs/RELEASE_NOTES_V2_4_0.md",
     "arena-v22-comparison.svg": "pqfold_v2_cpp/docs/assets/arena-v22-comparison.svg",
 }
+CORE_LINES = 7603
 SUMS_NAME = "SHA256SUMS.txt"
 MANIFEST_NAME = "RELEASE_MANIFEST.json"
 
@@ -203,8 +204,8 @@ def validate_release_inputs(
     if len(matches) != 41 or len(set(paths)) != 41:
         raise BundleError("AUDIT_SCOPE.md must contain 41 distinct core inventory rows")
     total_lines = sum(int(match[1]) for match in matches)
-    if total_lines != 7589:
-        raise BundleError(f"AUDIT_SCOPE.md records {total_lines} lines, expected 7589")
+    if total_lines != CORE_LINES:
+        raise BundleError(f"AUDIT_SCOPE.md records {total_lines} lines, expected {CORE_LINES}")
     for path, line_count, expected_hash in matches:
         blob = git_file(repo_root, commit, f"pqfold_v2_cpp/{path}")
         if hashlib.sha256(blob).hexdigest() != expected_hash:
@@ -359,7 +360,7 @@ def create_bundle(
         "git_commit": commit,
         "git_commit_timestamp_utc": commit_time_utc,
         "core_inventory_files": 41,
-        "core_inventory_lines": 7589,
+        "core_inventory_lines": CORE_LINES,
         "abi_exports": 13,
         "sbom_sha256": digest(sbom),
         "audit_scope_sha256": digest(audit_scope),
@@ -405,7 +406,7 @@ def verify_bundle(output_dir: Path) -> None:
         raise BundleError("manifest has no file inventory")
     if (
         manifest.get("core_inventory_files") != 41
-        or manifest.get("core_inventory_lines") != 7589
+        or manifest.get("core_inventory_lines") != CORE_LINES
         or manifest.get("abi_exports") != 13
         or not isinstance(manifest.get("git_commit"), str)
         or not re.fullmatch(r"[0-9a-f]{40,64}", manifest["git_commit"])
@@ -490,7 +491,7 @@ def verify_bundle(output_dir: Path) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="2.3.0")
+    parser.add_argument("--version", default="2.4.0")
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--attach", action="append", default=[], type=Path)

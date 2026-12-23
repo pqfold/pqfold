@@ -127,6 +127,66 @@ class BenchStatisticsTests(unittest.TestCase):
         instance.worker.assert_not_called()
         instance.exec.assert_not_called()
 
+    def run_main(self, extra, records=()):
+        instance = MagicMock()
+        instance.records = list(records)
+        instance.resilience = []
+        instance.qdiscs = {}
+        instance.server = {}
+        instance.kernel = "test"
+        instance.filesystems = {}
+        with tempfile.TemporaryDirectory() as directory:
+            args = ["bench.py", *extra, "--output", str(Path(directory) / "run.jsonl")]
+            with patch("sys.argv", args), patch.object(bench.subprocess, "check_output",
+                    side_effect=["commit\n", ""]), patch.object(bench, "Bench", return_value=instance), \
+                    patch.object(bench, "print_table"), patch("builtins.print"):
+                self.last_rc = bench.main()
+        return instance
+
+    def test_evaluator_exit_code_ignores_baseline_failures(self):
+        def record(system, completion):
+            return {"profile": "30%", "system": system, "completion": completion,
+                    "status": "PASS" if completion else "ERROR", "duration_ms": 1}
+        self.run_main(["--preset", "evaluator"],
+                      [record("wireguard_tcp", False), record("openssl_pqtls", False),
+                       record("pqfold_f0", True)])
+        self.assertEqual(self.last_rc, 0)
+        self.run_main(["--preset", "evaluator"],
+                      [record("wireguard_tcp", True), record("pqfold_f0", False)])
+        self.assertEqual(self.last_rc, 1)
+        self.run_main(["--runs", "1", "--profiles", "30%", "--systems", "wireguard_tcp",
+                       "pqfold_f0"], [record("wireguard_tcp", False), record("pqfold_f0", True)])
+        self.assertEqual(self.last_rc, 1)
+
+    def test_evaluator_preset_runs_fixed_matrix(self):
+        instance = self.run_main(["--preset", "evaluator"])
+        expected = [(profile, system, run_idx)
+                    for profile in ("30%", "gemodel") for run_idx in range(1, 4)
+                    for system in ("openssl_pqtls", "openssl_pqquic", "wireguard_tcp", "pqfold_f0")]
+        self.assertEqual([call.args for call in instance.run_trial.call_args_list], expected)
+        with patch("sys.argv", ["bench.py", "--preset", "evaluator", "--runs", "5"]), \
+                patch("sys.stderr"), self.assertRaises(SystemExit):
+            bench.main()
+
+    def test_scenario_rollback_runs_only_rollback(self):
+        instance = self.run_main(["--scenario", "rollback"])
+        self.assertEqual([call.args for call in instance.run_trial.call_args_list],
+                         [("0%", "pqfold_f0", 1, "rollback")])
+        instance.worker.assert_not_called()
+
+    def test_summary_markdown_lists_success_latency_overhead(self):
+        records = [{"system": "pqfold_f0", "profile": "30%", "completion": True,
+                    "duration_ms": 1000, "wire_overhead_ratio": 7.0},
+                   {"system": "pqfold_f0", "profile": "30%", "completion": False,
+                    "duration_ms": 90000, "wire_overhead_ratio": 2.0}]
+        rollback = {"scenario": "rollback", "system": "pqfold_f0", "profile": "0%",
+                    "status": "PASS", "store_lease": 1,
+                    "client": {"rollback": {"fail_closed": True, "third_transfer": "failed",
+                                            "tunnel_exit_status": 1}}}
+        table = bench.summary_markdown(records, [rollback])
+        self.assertIn("| pqfold_f0 | 30% | 1/2 | 1000 | 7.00x |", table)
+        self.assertIn("fail_closed=True; lease=1", table)
+
     def test_dirty_core_is_rejected_by_default(self):
         with patch("sys.argv", ["bench.py"]), patch.object(
                 bench.subprocess, "check_output", side_effect=["commit\n", "src/internal/x.cpp\n"]):

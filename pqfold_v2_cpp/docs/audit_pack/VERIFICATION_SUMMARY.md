@@ -3,6 +3,25 @@
 
 # P4D verification summary
 
+## v2.4.0 transport patch (idle pure-ACK loop)
+
+The `v2.4.0` release updates three of the 41 audited core files
+(`src/internal/epoch_state.hpp` `121 -> 123`, `src/internal/epoch_state.cpp`
+`558 -> 567` and `src/internal/node_fsm.cpp` `1273 -> 1276` LOC; total
+**41 files, 7,603 LOC**). A trailing `pure_ack` (C0 sequence above 1, no
+ACK-eliciting flag and no higher unacknowledged entry) is no longer
+retransmitted by timer and no longer blocks tail retransmission. It stays in
+the unacknowledged map, so the C0 chain keeps no sequence gaps. Handshake, key
+schedule, AEAD sealing, wire format and the 13 C ABI v2 exports are unchanged.
+Results: 36/36 CTests on Linux x86_64 Docker; new regression tests for idle
+silence, double `pure_ack` loss, unidirectional 40% loss and tail
+retransmission fail on the unpatched core; a live loopback `pqfold_tunnel`
+emits 0 cells/s when idle (previously about 12-15.8 cells/s per peer, about
+14-18 KB/s of UDP payload in total); netem f0/f20 completed 18/18 trials at
+30%, 40% and `gemodel` with parity to the `v2.2.2` core; the live `.counter`
+rollback trial (`--store-lease 1`) failed closed with
+`PQFOLD_STATUS_ROLLBACK_REJECTED`.
+
 ## v2.2.2 security patch baseline (R13 + R19)
 
 The `v2.2.2` release updates two of the 41 audited core files (`src/internal/aead_siv.cpp`

@@ -11,6 +11,8 @@ This report documents the empirical Welch's t-test timing evaluation (`pqfold_v2
 
 **Explicit boundary:** Empirical timing statistics and object-file disassembly do **not** constitute a formal proof of constant-time execution or immunity to microarchitectural, cache, SMT, speculative-execution, or power side channels.
 
+**`v2.4.0` applicability:** `v2.4.0` changes only transport `pure_ack` retransmit scheduling in `src/internal/epoch_state.hpp`, `src/internal/epoch_state.cpp` and `src/internal/node_fsm.cpp` (`git diff v2.2.2` touches no other core file). The constant-time primitives covered by the `/FA` and `objdump` evidence below (`aead_siv.cpp`, including `AesArm` and POLYVAL, and `ir_fec.cpp`, including `ir_fec::mul`) are byte-identical to `v2.2.2`, so this `v2.2.2` analysis applies to them unchanged. The changed scheduling code operates on sequence numbers and timers, not on key or plaintext material, and was not part of this timing analysis.
+
 ## 1. Resolution of Historical Windows/MSVC Outliers (`GATE1_REPORT.md`)
 
 1. **Historical `AES |t| = 4.938`:** Recorded before the Montgomery `PCLMULQDQ` `POLYVAL` rewrite (`mean ≈ 114,133` TSC ticks, 128-iteration bit-reduction loop, unpinned thread, heap allocations inside the measured path; `delta_p90 = -1.39` ticks = `0.0012%`; immediate repeat dropped to `0.625`). The rewritten `aead_siv.cpp` runs in `~3,003` TSC ticks (37x faster). Re-measurement on bare-metal Windows x64 MSVC across 4 seeds (`200,000` and `500,000` samples, both `zero` and `fixed` input modes) stayed within `|t| <= 2.422` (`aes_seal`), `|t| <= 3.312` (`aes_open`), and `|t| <= 2.317` (`aes_open_mismatch`).

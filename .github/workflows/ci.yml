@@ -84,8 +84,8 @@ jobs:
           rows = re.findall(pattern, scope, re.MULTILINE)
           if len(rows) != 41 or len({row[0] for row in rows}) != 41:
               raise SystemExit("expected 41 distinct inventory entries")
-          if sum(int(row[1]) for row in rows) != 7589:
-              raise SystemExit("core inventory line count must be 7589")
+          if sum(int(row[1]) for row in rows) != 7603:
+              raise SystemExit("core inventory line count must be 7603")
           for name, count, expected in rows:
               blob = subprocess.run(
                   ["git", "show", f"HEAD:pqfold_v2_cpp/{name}"],
@@ -95,7 +95,7 @@ jobs:
               if (hashlib.sha256(blob).hexdigest() != expected
                       or len(blob.splitlines()) != int(count) or working != blob):
                   raise SystemExit(f"fingerprint mismatch: {name}")
-          print("41/41 Git and working-tree source fingerprints match; 7589 LOC")
+          print("41/41 Git and working-tree source fingerprints match; 7603 LOC")
           PY
 
       - name: Run deterministic release-bundle tests

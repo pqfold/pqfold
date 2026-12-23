@@ -1062,8 +1062,9 @@ std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
             e.rtx_cursor_seq = seq;
             return item.cell;
         }
-        const auto outstanding = std::count_if(e.unacked.begin(), e.unacked.end(), [](const auto &entry) {
-            return entry.second.last_sent && !entry.second.selectively_acked;
+        const auto outstanding = std::count_if(e.unacked.begin(), e.unacked.end(), [&](const auto &entry) {
+            return entry.second.last_sent && !entry.second.selectively_acked &&
+                   !e.is_idle_pure_ack(entry.first, entry.second);
         });
         const bool tail = e.app.empty() && e.has_unacked_app() && outstanding <= 2 &&
                           std::all_of(e.unacked.begin(), e.unacked.end(),
@@ -1077,6 +1078,8 @@ std::optional<OutgoingCell> NodeFsm::tx_cell_with_dst(std::uint64_t now) {
             const auto seq = it->first;
             auto &item = it->second;
             ++it;
+            if (e.is_idle_pure_ack(seq, item))
+                continue;
             const auto retry_delay = e.retransmit_delay(seq, item.retransmits);
             if (!item.selectively_acked && item.last_sent && now >= *item.last_sent &&
                 now - *item.last_sent >= (tail ? std::min(retry_delay, tail_delay) : retry_delay)) {

@@ -480,6 +480,15 @@ bool EpochState::has_unacked_app() const {
     return std::any_of(unacked.begin(), unacked.end(),
                        [](const auto &entry) { return entry.second.has_app; });
 }
+bool EpochState::has_higher_unacked(std::uint64_t seq) const {
+    return !unacked.empty() && unacked.rbegin()->first > seq;
+}
+// The newest non-eliciting pure ACK is never timer-retransmitted: the peer does not
+// acknowledge it, so retrying it would sustain an ACK-of-ACK loop on an idle session.
+// The first C0 of an epoch is exempt: it is the peer's only proof of the epoch switch.
+bool EpochState::is_idle_pure_ack(std::uint64_t seq, const Unacked &item) const {
+    return seq > 1 && item.pure_ack && !item.elicits_ack && !has_higher_unacked(seq);
+}
 void EpochState::queue_fec(std::uint32_t id, std::uint8_t stream, Bytes payload, std::uint64_t now) {
     const unsigned k = stream == 0x11 ? 7 : stream == 0x12 ? 15 : stream == 0x13 ? 29 : 0;
     if (!k || outbound.contains(id))

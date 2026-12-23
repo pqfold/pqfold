@@ -27,6 +27,8 @@ from statistics import median
 
 SIZE = 65536
 LIMIT = 90
+ROLLBACK_LEASE = 1
+ROLLBACK_PROBE_S = 20
 CLIENT = "172.30.1.2"
 CLIENT_ROAMING = "172.30.1.3"
 SERVER = "172.30.2.2"
@@ -48,6 +50,11 @@ PROFILES = {
     "gemodel": ["delay", "10ms", "loss", "gemodel", "5%", "25%", "90%", "10%"],
 }
 SYSTEMS = ("pqfold_f0", "pqfold_f20", "openssl_pqtls", "openssl_pqquic", "wireguard_tcp")
+SCENARIOS = ("roaming", "tun", "rollback")
+PRESETS = {
+    "evaluator": {"runs": 3, "profiles": ["30%", "gemodel"],
+                  "systems": ["openssl_pqtls", "openssl_pqquic", "wireguard_tcp", "pqfold_f0"]},
+}
 
 
 def remaining(deadline):
@@ -165,10 +172,13 @@ def prepare(config):
     return fields
 
 
+def store_directory(config):
+    return Path("/tmp") if config["store_fs"] == "overlayfs" else STORE
+
+
 def tunnel_command(config, role):
     peer = config["peer"]
-    store_dir = Path("/tmp") if config["store_fs"] == "overlayfs" else STORE
-    counter = store_dir / (config["token"] + ".counter")
+    counter = store_directory(config) / (config["token"] + ".counter")
     if counter.exists():
         raise RuntimeError("counter already exists; refusing to reuse it")
     common = [
@@ -556,8 +566,7 @@ def trial(config):
     with tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as out:
         try:
             if config.get("trace_store") and not is_tls:
-                store_dir = Path("/tmp") if config["store_fs"] == "overlayfs" else STORE
-                watch_fd = watch_store_directory(store_dir)
+                watch_fd = watch_store_directory(store_directory(config))
             if scenario == "roaming" and role == "client":
                 relay = RoamingRelay()
                 config = {**config, "relay_host": "127.0.0.1",
@@ -597,7 +606,7 @@ def trial(config):
                     conn.sendall(("OK:" + digest + "\n").encode())
                     result["sha256_ok"] = digest == DIGEST
                 else:
-                    count = 3 if scenario == "rollback" else 1
+                    count = 2 if scenario == "rollback" else 1
                     result["sha256_ok"] = True
                     for _ in range(count):
                         payload = read_exact_socket(conn, SIZE, deadline)
@@ -605,6 +614,17 @@ def trial(config):
                         conn.settimeout(remaining(deadline))
                         conn.sendall(("OK:" + digest + "\n").encode())
                         result["sha256_ok"] &= digest == DIGEST
+                    if scenario == "rollback":
+                        # A fail-closed client never delivers the post-rollback transfer.
+                        probe = min(time.monotonic() + ROLLBACK_PROBE_S + 5, deadline)
+                        try:
+                            payload = read_exact_socket(conn, SIZE, probe)
+                            conn.settimeout(remaining(deadline))
+                            conn.sendall(("OK:" + hashlib.sha256(payload).hexdigest()
+                                          + "\n").encode())
+                            result["rollback_third_received"] = True
+                        except (TimeoutError, OSError, RuntimeError):
+                            result["rollback_third_received"] = False
             else:
                 while conn is None:
                     if proc.poll() is not None:
@@ -630,8 +650,8 @@ def trial(config):
                     if not result["roamed"]:
                         raise RuntimeError("no server response received on new UDP port")
                 elif scenario == "rollback":
-                    counter = STORE / (config["token"] + ".counter")
-                    for index in range(3):
+                    counter = store_directory(config) / (config["token"] + ".counter")
+                    for index in range(2):
                         conn.settimeout(remaining(deadline))
                         conn.sendall(DATA)
                         response = read_exact_socket(conn, len(ACK), deadline)
@@ -639,28 +659,41 @@ def trial(config):
                             raise RuntimeError("rollback-stage SHA-256 mismatch")
                         if index == 0:
                             old = counter.read_bytes()
-                        elif index == 1:
-                            advanced = counter.read_bytes()
-                            if old == advanced:
-                                raise RuntimeError("counter did not advance")
-                            replacement = counter.with_suffix(".rollback")
-                            replacement.write_bytes(old)
-                            os.replace(replacement, counter)
-                            result["rollback"] = {
-                                "old_sha256": hashlib.sha256(old).hexdigest(),
-                                "advanced_sha256": hashlib.sha256(advanced).hexdigest(),
-                                "restored_old": counter.read_bytes() == old,
-                            }
+                    advanced = counter.read_bytes()
+                    if old == advanced:
+                        raise RuntimeError("counter did not advance")
+                    replacement = counter.with_suffix(".rollback")
+                    replacement.write_bytes(old)
+                    os.replace(replacement, counter)
+                    rollback = {
+                        "counter_path": str(counter), "store_lease": config["store_lease"],
+                        "old_sha256": hashlib.sha256(old).hexdigest(),
+                        "advanced_sha256": hashlib.sha256(advanced).hexdigest(),
+                        "restored_old": counter.read_bytes() == old,
+                    }
+                    result["rollback"] = rollback
                     result["sha256_ok"] = True
-                    result["rollback"]["third_transfer_sha256_ok"] = True
-                    result["rollback"]["fail_closed"] = False
+                    probe = min(time.monotonic() + ROLLBACK_PROBE_S, deadline)
+                    try:
+                        conn.settimeout(remaining(probe))
+                        conn.sendall(DATA)
+                        response = read_exact_socket(conn, len(ACK), probe)
+                        rollback["third_transfer"] = "delivered" if response == ACK else "mismatch"
+                    except (TimeoutError, OSError, RuntimeError) as exc:
+                        rollback["third_transfer"] = f"failed: {type(exc).__name__}: {exc}"
+                    try:
+                        proc.wait(timeout=min(2, remaining(deadline)))
+                    except subprocess.TimeoutExpired:
+                        pass
+                    rollback["tunnel_exit_status"] = proc.poll()
+                    rollback["fail_closed"] = rollback["third_transfer"] != "delivered"
                 else:
                     conn.settimeout(remaining(deadline))
                     conn.sendall(DATA)
                     response = read_exact_socket(conn, len(ACK), deadline)
                     result["sha256_ok"] = response == ACK
             result["status"] = "PASS" if result["sha256_ok"] else "ERROR"
-            if scenario == "rollback" and role == "client":
+            if scenario == "rollback" and role == "client" and not result["rollback"]["fail_closed"]:
                 result["status"] = "ERROR"
                 result["error"] = "valid older counter was restored and another transfer succeeded"
             if not result["sha256_ok"]:
@@ -703,8 +736,14 @@ def trial(config):
             if relay is not None:
                 relay.close()
             if "PQ-Fold status" in result["stderr"] or "FORK_LOCKED" in result["stderr"]:
-                result["status"] = "ERROR"
-                result["error"] = "PQ-Fold reported an error; see stderr"
+                if scenario == "rollback" and role == "client" and \
+                        result.get("rollback", {}).get("fail_closed"):
+                    result["rollback"]["stderr_error"] = next(
+                        line for line in result["stderr"].splitlines()
+                        if "PQ-Fold status" in line or "FORK_LOCKED" in line)
+                else:
+                    result["status"] = "ERROR"
+                    result["error"] = "PQ-Fold reported an error; see stderr"
     return result
 
 
@@ -904,10 +943,11 @@ class Bench:
     def _run_trial(self, profile, kind, run_idx, scenario, token):
         is_tls = kind == "openssl_pqtls"
         is_pqfold = kind.startswith("pqfold_")
+        store_lease = ROLLBACK_LEASE if scenario == "rollback" else self.store_lease
         config = {
             "token": token, "kind": kind, "fold": 20 if kind == "pqfold_f20" else 0,
             "store_fs": "overlayfs" if kind == "pqfold_f0_overlayfs" else self.store_fs,
-            "store_lease": self.store_lease, "trace_store": self.trace_store,
+            "store_lease": store_lease, "trace_store": self.trace_store,
             "scenario": scenario,
         }
         server_config = {**config, "role": "server", "peer": self.client}
@@ -993,7 +1033,7 @@ class Bench:
             "sha256_ok": bool(client_result.get("sha256_ok") and
                               server_result.get("sha256_ok")),
             "store_fs": config["store_fs"] if is_pqfold else None,
-            "store_lease": self.store_lease if is_pqfold else None,
+            "store_lease": store_lease if is_pqfold else None,
             "store_renames": None if not is_pqfold or not self.trace_store else {
                 "client": client_result.get("store_renames"),
                 "server": server_result.get("store_renames"),
@@ -1085,8 +1125,42 @@ def compact_resilience(records):
         entry = {field: record.get(field) for field in fields}
         if record.get("client", {}).get("roaming"):
             entry["roaming"] = record["client"]["roaming"]
+        if record.get("client", {}).get("rollback"):
+            entry["rollback"] = record["client"]["rollback"]
         compact.append(entry)
     return compact
+
+
+def summary_markdown(records, resilience=()):
+    lines = ["| System | Profile | Success/Runs | Median ms | Wire overhead |",
+             "|---|---|---|---|---|"]
+    for system in SYSTEMS:
+        for profile in PROFILES:
+            items = [r for r in records if r["system"] == system and r["profile"] == profile]
+            if not items:
+                continue
+            ok = [r for r in items if r.get("completion")]
+            ratios = [r["wire_overhead_ratio"] for r in ok if r.get("wire_overhead_ratio") is not None]
+            latency = f"{median(r['duration_ms'] for r in ok):.0f}" if ok else "n/a"
+            overhead = f"{median(ratios):.2f}x" if ratios else "n/a"
+            lines.append(f"| {system} | {profile} | {len(ok)}/{len(items)} | {latency} | {overhead} |")
+    if resilience:
+        lines += ["", "| Scenario | System | Profile | Status | Detail |", "|---|---|---|---|---|"]
+        for r in resilience:
+            client = r.get("client", {})
+            if r["scenario"] == "rollback":
+                rollback = client.get("rollback", {})
+                detail = (f"fail_closed={rollback.get('fail_closed')}; "
+                          f"lease={r.get('store_lease')}; "
+                          f"third_transfer={rollback.get('third_transfer')}; "
+                          f"tunnel_exit={rollback.get('tunnel_exit_status')}")
+            elif r["scenario"] == "roaming":
+                detail = f"roamed={r.get('roamed')}"
+            else:
+                detail = f"sha256_ok={r.get('sha256_ok')}"
+            lines.append(f"| {r['scenario']} | {r['system']} | {r['profile']} | "
+                         f"{r['status']} | {detail.replace('|', '/')} |")
+    return "\n".join(lines)
 
 
 def print_table(records):
@@ -1125,12 +1199,24 @@ def core_source_hashes(root):
             for name in names}
 
 
+def evaluator_exit_code(results):
+    """Baseline failures are expected demo outcomes; only PQ-Fold failures fail the preset."""
+    pqfold = [r for r in results if str(r.get("system", "")).startswith("pqfold_")]
+    return 0 if pqfold and all(r["completion"] for r in pqfold) else 1
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--worker", choices=["prepare", "trial", "stop", "fsync", "confirm",
                                                "wg_prepare", "wg_configure", "wg_cleanup"])
     parser.add_argument("--smoke", action="store_true", help="run one 0%% trial per system")
-    parser.add_argument("--runs", type=int, default=30)
+    parser.add_argument("--preset", choices=sorted(PRESETS),
+                        help="evaluator: 3 runs x {30%%, gemodel} x {openssl_pqtls, "
+                             "openssl_pqquic, wireguard_tcp, pqfold_f0}")
+    parser.add_argument("--scenario", nargs="+", choices=SCENARIOS,
+                        help="run only these pqfold_f0 functional scenarios "
+                             "(default profile 0%%, default 1 run)")
+    parser.add_argument("--runs", type=int)
     parser.add_argument("--seed", type=int, default=202603)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--profiles", nargs="+", choices=PROFILES)
@@ -1148,15 +1234,35 @@ def main():
             traceback.print_exc()
             return 1
         return 0
+    if args.preset:
+        if args.smoke or args.scenario or args.runs is not None or \
+                args.profiles is not None or args.systems is not None:
+            parser.error("--preset cannot be combined with --smoke, --scenario, --runs, "
+                         "--profiles or --systems")
+        preset = PRESETS[args.preset]
+        args.runs = preset["runs"]
+        args.profiles = list(preset["profiles"])
+        args.systems = list(preset["systems"])
+    if args.scenario:
+        if args.smoke or args.systems is not None:
+            parser.error("--scenario cannot be combined with --smoke or --systems")
+        if len(set(args.scenario)) != len(args.scenario):
+            parser.error("scenarios must not contain duplicates")
+    if args.runs is None:
+        args.runs = 1 if args.scenario else 30
     if args.runs < 1:
         parser.error("--runs must be positive")
     if not 1 <= args.store_lease <= 1024:
         parser.error("--store-lease must be between 1 and 1024")
-    filtered = args.profiles is not None or args.systems is not None
+    filtered = args.profiles is not None or args.systems is not None or bool(args.scenario)
     if args.smoke and filtered:
         parser.error("--smoke cannot be combined with --profiles or --systems")
-    profiles = args.profiles if args.profiles is not None else list(PROFILES)
-    systems = args.systems if args.systems is not None else SYSTEMS
+    if args.scenario:
+        profiles = args.profiles if args.profiles is not None else ["0%"]
+        systems = []
+    else:
+        profiles = args.profiles if args.profiles is not None else list(PROFILES)
+        systems = args.systems if args.systems is not None else SYSTEMS
     if len(set(profiles)) != len(profiles) or len(set(systems)) != len(systems):
         parser.error("profiles and systems must not contain duplicates")
     root = Path(__file__).resolve().parents[3]
@@ -1181,7 +1287,8 @@ def main():
         summary = {
             "git_commit": commit, "status": "in_progress",
             "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "runs": 1 if args.smoke else args.runs, "seed": args.seed,
+            "runs": 1 if args.smoke else args.runs, "seed": args.seed, "preset": args.preset,
+            "scenarios": args.scenario,
             "profiles": ["0%"] if args.smoke else profiles, "systems": systems,
             "store_fs": args.store_fs, "store_lease": args.store_lease,
             "trace_store": args.trace_store,
@@ -1202,11 +1309,16 @@ def main():
                                        "sha256_lf": core_sources}
         try:
             bench.setup()
-            for profile in (["0%"] if args.smoke else profiles):
+            for profile in ([] if args.scenario else ["0%"] if args.smoke else profiles):
                 for run_idx in range(1, (1 if args.smoke else args.runs) + 1):
                     for kind in systems:
                         bench.set_profile(profile, run_idx)
                         bench.run_trial(profile, kind, run_idx)
+            for profile in (profiles if args.scenario else []):
+                for run_idx in range(1, args.runs + 1):
+                    for scenario in args.scenario:
+                        bench.set_profile(profile, run_idx)
+                        bench.run_trial(profile, "pqfold_f0", run_idx, scenario)
             if not args.smoke and not filtered:
                 bench.set_profile("0%")
                 fsync = bench.worker("client", "fsync", {"runs": args.runs})
@@ -1215,6 +1327,8 @@ def main():
                     bench.set_profile(profile)
                     for scenario in ("roaming", "tun"):
                         bench.run_trial(profile, "pqfold_f0", 1, scenario)
+                bench.set_profile("0%")
+                bench.run_trial("0%", "pqfold_f0", 1, "rollback")
                 try:
                     fork = bench.exec("client", "pqfold_fork_check", timeout=60)
                     summary["fork_check"] = {"ok": True, "stdout": fork.stdout, "stderr": fork.stderr}
@@ -1238,8 +1352,12 @@ def main():
                                 "filesystems": getattr(bench, "filesystems", {})})
                 summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
                 print_table(bench.records)
+                print("\n## Summary\n\n" + summary_markdown(bench.records, bench.resilience) + "\n",
+                      flush=True)
                 print("JSONL:", output, "SUMMARY:", summary_path, flush=True)
     results = bench.records + bench.resilience
+    if args.preset == "evaluator":
+        return evaluator_exit_code(results)
     fork_ok = args.smoke or filtered or summary.get("fork_check", {}).get("ok", False)
     return 0 if results and fork_ok and all(r["completion"] for r in results) else 1
 

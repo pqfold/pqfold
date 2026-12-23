@@ -1,7 +1,7 @@
-# PQ-Fold v2.3.0
+# PQ-Fold v2.4.0
 
 **PQ-Fold is an embeddable C11 sans-IO library, not a standalone VPN.** ABI
-v2 exposes exactly 13 functions over a 41-file, 7,589-LOC audited core.
+v2 exposes exactly 13 functions over a 41-file, 7,603-LOC audited core.
 It combines ML-KEM-1024, HQC-5, ML-DSA-87, and adaptive GF(2^8) FEC for
 post-quantum streams over lossy channels.
 
@@ -30,7 +30,7 @@ Everything above the core is optional and layered:
 
 | Layer | Component | What it provides |
 |---|---|---|
-| 0 — Audited core | `libpqfold_v2` ([`pqfold_v2.h`](pqfold_v2_cpp/include/pqfold_v2.h)) | Frozen sans-IO C11 core: 41 files, 7,589 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls. |
+| 0 — Audited core | `libpqfold_v2` ([`pqfold_v2.h`](pqfold_v2_cpp/include/pqfold_v2.h)) | Frozen sans-IO C11 core: 41 files, 7,603 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls. |
 | 1 — Modular host library | `pqfold_host` (`pqfold_v2::pqfold_host`, [`pqfold_host.h`](pqfold_v2_cpp/include/pqfold_host.h)) | Installable C11 UDP engine with a versioned `pqfold_endpoint_ops` vtable, shared framing, a 24-cell credit window, UDP roaming, file/TPM 2.0 monotonic store and statistics. |
 | 2 — Ready-to-use consumers | `pqfold_tunnel` CLI ([usage](pqfold_v2_cpp/README.md#pqfold_tunnel)); Rust crate [`pqfold`](pqfold_v2_cpp/bindings/rust/pqfold/README.md) | Cross-platform tunnel (`--stdio` for OpenSSH `ProxyCommand`, `--tcp-listen`/`--tcp-connect`, `--udp-listen`/`--udp-forward` for MAVLink/C2, Linux `--tun`, `--peer-file`, `--allow-roaming`, `--stats-ms`); safe zero-dependency offline Rust API over `pqfold-sys` covering all 13 ABI v2 exports (`Send`, `catch_unwind` on FFI callbacks, secret wiping on `Drop`). |
 
@@ -57,6 +57,12 @@ and QUIC degrade or stall:
 
 <!-- ARENA_V22_START -->
 ## Four-way Arena v2.2 (`6d227e5`, n=10)
+
+The Arena and stability figures below are the pre-`v2.4.0` baseline measured on
+the v2.2.x core. `v2.4.0` changes only `pure_ack` retransmit scheduling; on the
+patched core PQ-Fold f0/f20 completed 18/18 lossy trials (30%, 40%, `gemodel`;
+3 runs each, same parity as the `v2.2.2` core) and an idle tunnel emits
+0 cells/s (0 B/s).
 
 ![Arena v2.2 completion and p95 latency](pqfold_v2_cpp/docs/assets/arena-v22-comparison.svg)
 
@@ -156,7 +162,7 @@ include(FetchContent)
 set(PQFOLD_OQS_DIR "/opt/liboqs" CACHE PATH "" FORCE)
 FetchContent_Declare(pqfold
   GIT_REPOSITORY https://github.com/pqfold/pqfold.git
-  GIT_TAG v2.3.0
+  GIT_TAG v2.4.0
   SOURCE_SUBDIR pqfold_v2_cpp
 )
 FetchContent_MakeAvailable(pqfold)
@@ -189,22 +195,28 @@ installed components.
 
 ## Scope & open gates
 
-No independent external audit has been completed. The v2.2.2 profile uses
+No independent external audit has been completed. The v2.4.0 profile uses
 liboqs `0.17.0`, HQC-5 `v5.1.0`, ML-KEM-1024, and ML-DSA-87, with 0 custom
 cryptographic primitives in the core. Independent audits R02/R10 and real KVM/TPM R21 remain open (R19 closed on
 native Arm Neoverse-N2 CI; R13 closed in `v2.2.2` via multi-platform timing
 and codegen verification — empirical evidence, not a formal constant-time
 proof; bare-metal embedded boards remain outside CI). The public security
 contact is [pqfold@proton.me](mailto:pqfold@proton.me).
-Roaming does not use a
-`PATH_CHALLENGE`: an on-path
-interceptor of a first undelivered packet may act as a NAT proxy. Hardware
-monotonic storage is needed for full-state rollback protection.
-The netem demo includes the tunnel and FEC/NACK regression; its live
-`.counter` rollback check did not fail closed. Measurements used tmpfs; one
-`/tmp` overlayfs control took 1956.31 ms. The TLS baseline used
-`p521_mlkem1024` and ECDSA `secp384r1`. These results do not establish
-equivalent security or Internet performance.
+Roaming validates a new peer address with an encrypted Layer 0 path
+challenge (`pack_path(4/5)`, 8-byte random token) and a 3x
+anti-amplification credit before switching the send address. An active
+on-path relay can still forward the probe and its reply, the same limit as
+QUIC path validation.
+The netem demo includes the tunnel and FEC/NACK regression. Its live
+`.counter` rollback check fails closed (`PQFOLD_STATUS_ROLLBACK_REJECTED`)
+at the lease boundary: `--store-lease 1` rejects the rolled-back file
+immediately and the default lease 64 rejects it at the next boundary. This
+protects against local file rollback only; VM or disk snapshot rollback of
+the whole state still needs a hardware TPM 2.0 NV monotonic counter (`R21`).
+Measurements used tmpfs; one `/tmp` overlayfs control took 1956.31 ms. The
+TLS baseline used the `SecP384r1MLKEM1024` group and an ML-DSA-87
+certificate on OpenSSL 3.5.10. These results do not establish equivalent
+security or Internet performance.
 
 The `LICENSES/` directory contains the project license texts and the three
 test-vector LicenseRef notices. The consolidated

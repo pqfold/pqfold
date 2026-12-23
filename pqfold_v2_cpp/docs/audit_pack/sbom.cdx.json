@@ -6,10 +6,10 @@
   "metadata": {
     "component": {
       "type": "library",
-      "bom-ref": "pkg:generic/pqfold-v2@2.3.0",
+      "bom-ref": "pkg:generic/pqfold-v2@2.4.0",
       "name": "pqfold_v2",
-      "version": "2.3.0",
-      "purl": "pkg:generic/pqfold-v2@2.3.0",
+      "version": "2.4.0",
+      "purl": "pkg:generic/pqfold-v2@2.4.0",
       "licenses": [
         {
           "expression": "AGPL-3.0-or-later"
@@ -19,7 +19,7 @@
     "properties": [
       {
         "name": "pqfold:coreScope",
-        "value": "41 files; 7589 lines; see AUDIT_SCOPE.md"
+        "value": "41 files; 7603 lines; see AUDIT_SCOPE.md"
       },
       {
         "name": "pqfold:abi",
@@ -271,7 +271,7 @@
   ],
   "dependencies": [
     {
-      "ref": "pkg:generic/pqfold-v2@2.3.0",
+      "ref": "pkg:generic/pqfold-v2@2.4.0",
       "dependsOn": [
         "pkg:generic/monocypher@55158d37",
         "pkg:github/open-quantum-safe/liboqs@0.17.0",

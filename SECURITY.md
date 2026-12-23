@@ -20,7 +20,7 @@ coordinated disclosure is agreed.
 
 The review boundary is defined by
 [AUDIT_SCOPE.md](pqfold_v2_cpp/docs/audit_pack/AUDIT_SCOPE.md): exactly
-41 files and 7,589 LOC, including the public C ABI header. Other repository
+41 files and 7,603 LOC, including the public C ABI header. Other repository
 components, dependencies, build tooling, examples, and deployment
 environments are outside this core inventory unless explicitly included in
 a separate review.

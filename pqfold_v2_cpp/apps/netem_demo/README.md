@@ -31,6 +31,49 @@ For a selected network-only matrix, use for example
 runs skip the separate fsync and functional controls; an unfiltered run
 retains the full matrix and those controls.
 
+### Evaluator preset
+
+One command runs a fair 4-way comparison: 3 runs at `30%` and `gemodel` for
+`openssl_pqtls`, `openssl_pqquic`, `wireguard_tcp` and `pqfold_f0`:
+
+```sh
+python3 pqfold_v2_cpp/apps/netem_demo/bench.py --preset evaluator
+```
+
+`--preset` cannot be combined with `--runs`, `--profiles`, `--systems`,
+`--scenario` or `--smoke`. Add `--allow-dirty-core` to evaluate an
+uncommitted core. Every run ends with a Markdown table
+(System | Profile | Success/Runs | Median ms | Wire overhead) and, when
+functional scenarios ran, a scenario table. A full preset run takes about
+10-12 minutes on a typical Docker host (716 s measured for v2.4.0).
+
+With `--preset evaluator` the exit code is 0 when every `pqfold_*` run
+completes and the harness raised no runtime or infrastructure error.
+Baseline failures (for example `wireguard_tcp` or `openssl_pqtls` timing
+out at `30%`) are expected demo outcomes; they stay visible in the table but
+do not change the exit code. Any `pqfold_*` failure returns 1. All other
+modes keep the strict rule: any failed trial returns 1.
+
+### Counter rollback check
+
+`--scenario rollback` runs only the live `.counter` rollback check on
+`pqfold_f0` (default profile `0%`, one run; `--profiles` and `--runs` apply):
+
+```sh
+python3 pqfold_v2_cpp/apps/netem_demo/bench.py --scenario rollback
+```
+
+The tunnel uses `--store-lease 1` for this trial, so every sequence number
+reaches the store's on-disk comparison; the record stores the lease. The
+client sends two 64 KiB transfers, saves the counter after the first,
+atomically restores that older file at the path used by the running tunnel
+(`/run/pqfold-store` or `/tmp` for `--store-fs overlayfs`), then attempts a
+third transfer for up to 20 seconds. The scenario passes only if that
+transfer is not delivered (`fail_closed=true`); the record includes the
+transfer outcome, tunnel exit status and the reported store error. An
+unfiltered run includes this check once at `0%`. `--scenario roaming tun`
+runs the other functional checks alone.
+
 The image builds OpenSSL 3.5.10 and iproute2 6.6.0 from pinned, SHA-256
 verified upstream archives. TLS uses the native default provider, an
 ML-DSA-87 certificate and the `SecP384r1MLKEM1024` group. TLS and QUIC

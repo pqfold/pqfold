@@ -78,6 +78,8 @@ struct EpochState {
     void receive_c0_fec(const InnerCell& inner, std::uint64_t now);
     std::optional<Cell576> recover_c0_fec(std::uint64_t now);
     bool has_unacked_app() const;
+    bool has_higher_unacked(std::uint64_t seq) const;
+    bool is_idle_pure_ack(std::uint64_t seq, const Unacked& item) const;
     void queue_fec(std::uint32_t id, std::uint8_t stream, Bytes data, std::uint64_t now_ms);
     void feedback(std::uint32_t id, unsigned missing, std::uint64_t now_ms, std::uint64_t feedback_id);
     std::optional<Cell576> poll_fec(std::uint64_t now_ms, std::span<const std::uint8_t> streams,

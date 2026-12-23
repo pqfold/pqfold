@@ -2124,6 +2124,172 @@ void tail_retry_is_bounded() {
         }
     }
 }
+template <class Drop>
+std::size_t run_link(Fixture& f, std::uint64_t duration, std::uint64_t step, Drop&& drop,
+                     std::vector<std::uint8_t>* b_rx = nullptr) {
+    std::size_t emitted = 0;
+    std::array<std::uint8_t, 4096> buffer{};
+    const auto end = f.now + duration;
+    for (; f.now < end; f.now += step) {
+        bool progress = true;
+        for (unsigned round = 0; progress && round < 256; ++round) {
+            progress = false;
+            for (unsigned side = 0; side < 2; ++side) {
+                auto& from = side == 0 ? f.a : f.b;
+                auto& to = side == 0 ? f.b : f.a;
+                if (auto cell = from->tx_cell(f.now)) {
+                    progress = true;
+                    ++emitted;
+                    if (!drop(side, *cell))
+                        check(to->rx_cell(*cell, side == 0 ? text("A") : text("B"), f.now) !=
+                                  RxStatus::fork_locked, "link exchange forked");
+                }
+            }
+        }
+        f.a->recv(buffer);
+        const auto n = f.b->recv(buffer);
+        if (b_rx) b_rx->insert(b_rx->end(), buffer.begin(), buffer.begin() + n);
+    }
+    return emitted;
+}
+const auto no_drop = [](unsigned, const Cell576&) { return false; };
+void check_idle_silence(Fixture& f, const char* message) {
+    const auto a_seq = f.a->info().c0_tx_seq, b_seq = f.b->info().c0_tx_seq;
+    check(run_link(f, 5000, 10, no_drop) == 0 && f.a->info().c0_tx_seq == a_seq &&
+          f.b->info().c0_tx_seq == b_seq, message);
+}
+void idle_session_is_silent() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    run_link(f, 3000, 1, no_drop);
+    check_idle_silence(f, "idle session emitted cells after handshake");
+    std::vector<std::uint8_t> received;
+    std::array<std::uint8_t, 16> payload{};
+    payload.fill(0x5a);
+    f.a->send(payload, f.now);
+    run_link(f, 3000, 1, no_drop, &received);
+    check(received.size() == payload.size() &&
+          std::equal(received.begin(), received.end(), payload.begin()), "idle probe frame not delivered");
+    check_idle_silence(f, "idle session emitted cells after a single frame");
+}
+void lost_pure_ack_and_lost_sack_retry_recover() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    run_link(f, 3000, 1, no_drop);
+    auto deliver_app = [&](const char* data) {
+        f.a->send(text(data), f.now);
+        bool sent = false;
+        for (unsigned i = 0; i < 200 && !sent; ++i, ++f.now)
+            if (const auto cell = f.a->tx_cell(f.now)) {
+                sent = !f.a->inspect_outgoing_for_test(*cell).app().empty();
+                check(f.b->rx_cell(*cell, text("A"), f.now) != RxStatus::fork_locked,
+                      "double-loss data forked");
+            }
+        check(sent, "double-loss data setup failed");
+        for (unsigned i = 0; i < 200; ++i, ++f.now)
+            if (const auto ack = f.b->tx_cell(f.now)) {
+                check(f.b->inspect_outgoing_for_test(*ack).kind == 1 &&
+                      f.b->inspect_outgoing_for_test(*ack).app().empty(), "double-loss pure ACK missing");
+                return *ack;
+            }
+        check(false, "double-loss pure ACK missing");
+        return Cell576{};
+    };
+    const auto first_ack = deliver_app("d1");
+    const auto first_seq = f.b->inspect_outgoing_for_test(first_ack).c0_seq;
+    const auto second_ack = deliver_app("d2");
+    const auto second_seq = f.b->inspect_outgoing_for_test(second_ack).c0_seq;
+    check(second_seq == first_seq + 1 &&
+          f.a->rx_cell(second_ack, text("B"), f.now) == RxStatus::new_accept &&
+          f.a->info().c0_rx_contiguous < second_seq, "second pure ACK was not buffered");
+    bool sacked = false;
+    for (unsigned i = 0; i < 200 && !sacked; ++i, ++f.now)
+        if (const auto cell = f.a->tx_cell(f.now)) {
+            sacked = f.a->inspect_outgoing_for_test(*cell).sack_mask() != 0;
+            check(!sacked || f.b->rx_cell(*cell, text("A"), f.now) == RxStatus::new_accept,
+                  "gap SACK rejected");
+        }
+    check(sacked, "gap SACK missing");
+    bool dropped_retry = false;
+    std::vector<std::uint8_t> received;
+    std::array<std::uint8_t, 16> buffer{};
+    const auto n = f.b->recv(buffer);
+    received.insert(received.end(), buffer.begin(), buffer.begin() + n);
+    run_link(f, 10000, 1, [&](unsigned side, const Cell576& cell) {
+        if (side == 1 && !dropped_retry && cell == first_ack) return dropped_retry = true;
+        return false;
+    }, &received);
+    check(dropped_retry, "first pure ACK retransmit was not observed");
+    check(f.a->info().c0_rx_contiguous >= second_seq, "double pure ACK loss deadlocked");
+    check(received.size() == 4 && std::equal(received.begin(), received.end(), text("d1d2").begin()),
+          "double-loss data not delivered");
+    check_idle_silence(f, "double-loss recovery did not settle to silence");
+}
+void unidirectional_loss_bounds_pure_acks() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    run_link(f, 3000, 1, no_drop);
+    std::array<std::uint8_t, 40 * 452> payload{};
+    for (std::size_t i = 0; i < payload.size(); ++i) payload[i] = static_cast<std::uint8_t>(i * 7);
+    f.a->send(payload, f.now);
+    std::mt19937 rng(0x40u);
+    std::bernoulli_distribution lose(0.4);
+    auto lossy = [&](unsigned, const Cell576&) { return lose(rng); };
+    std::vector<std::uint8_t> received;
+    std::uint32_t max_b_unacked = 0;
+    const auto deadline = f.now + 60000;
+    while (f.now < deadline && received.size() < payload.size()) {
+        run_link(f, 10, 1, lossy, &received);
+        max_b_unacked = std::max(max_b_unacked, f.b->info().tx_window_max - f.b->info().tx_window_free);
+    }
+    std::cout << "unidirectional 40% loss: max B unacked " << max_b_unacked << '\n';
+    check(std::equal(received.begin(), received.end(), payload.begin(), payload.end()),
+          "unidirectional lossy stream not delivered");
+    check(max_b_unacked < kC0WindowMax / 2, "pure ACKs exhausted the receiver window");
+    run_link(f, 10000, 1, lossy);
+    check(f.b->info().tx_window_free >= kC0WindowMax - 1 && f.a->info().tx_window_free >= kC0WindowMax - 1,
+          "lossy stream left unacked cells");
+    check_idle_silence(f, "lossy stream did not settle to silence");
+}
+void tail_retry_ignores_trailing_pure_ack() {
+    Fixture f(SessionMode::strict_wait_ack);
+    f.ready();
+    run_link(f, 3000, 1, no_drop);
+    std::array<std::uint8_t, 2 * 452> payload{};
+    const auto free_before = f.a->info().tx_window_free;
+    f.a->send(payload, f.now);
+    std::array<Cell576, 2> data{};
+    for (auto& cell : data) {
+        const auto sent = f.a->tx_cell(f.now++);
+        check(sent && !f.a->inspect_outgoing_for_test(*sent).app().empty(), "tail data setup failed");
+        cell = *sent;
+    }
+    f.b->send(text("x"), f.now);
+    bool inbound = false;
+    for (unsigned i = 0; i < 50 && !inbound; ++i, ++f.now)
+        if (const auto cell = f.b->tx_cell(f.now)) {
+            inbound = !f.b->inspect_outgoing_for_test(*cell).app().empty();
+            check(f.a->rx_cell(*cell, text("B"), f.now) != RxStatus::fork_locked, "tail inbound forked");
+        }
+    check(inbound, "tail inbound setup failed");
+    std::optional<Cell576> ack;
+    for (unsigned i = 0; i < 50 && !ack; ++i, ++f.now)
+        ack = f.a->tx_cell(f.now);
+    check(ack && f.a->inspect_outgoing_for_test(*ack).kind == 1 &&
+          f.a->inspect_outgoing_for_test(*ack).app().empty() &&
+          f.a->info().tx_window_free + 3 == free_before,
+          "trailing pure ACK setup failed");
+    for (unsigned retry = 0; retry < 8; ++retry) {
+        const auto deadline = f.now + 150;
+        bool found = false;
+        while (f.now <= deadline && !found) {
+            const auto sent = f.a->tx_cell(f.now++);
+            check(!sent || *sent != *ack, "trailing pure ACK was timer-retransmitted");
+            found = sent && *sent == data[0];
+        }
+        check(found, "trailing pure ACK disabled fast tail retransmit");
+    }
+}
 void zero_loss_has_no_c0_parity() {
     Fixture f(SessionMode::strict_wait_ack);
     f.ready();
@@ -2334,6 +2500,10 @@ int main() {
         selective_retransmit(1, true);
         fast_nack_rearms_after_lost_retry();
         tail_retry_is_bounded();
+        idle_session_is_silent();
+        lost_pure_ack_and_lost_sack_retry_recover();
+        unidirectional_loss_bounds_pure_acks();
+        tail_retry_ignores_trailing_pure_ack();
         zero_loss_has_no_c0_parity();
         c0_fec_recovers_block_and_tail();
         impossible_sack_rejected();

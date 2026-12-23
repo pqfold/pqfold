@@ -12,7 +12,7 @@ on:
       tag_ref:
         description: Existing version tag to verify and package
         required: true
-        default: v2.3.0
+        default: v2.4.0
         type: string
       run_attestation:
         description: Request provenance attestation (requires repository support)
@@ -24,6 +24,40 @@ permissions:
   contents: read
 
 jobs:
+  meta:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.release-meta.outputs.version }}
+      tag_ref: ${{ steps.release-meta.outputs.tag_ref }}
+    steps:
+      - name: Resolve release version and tag
+        id: release-meta
+        shell: bash
+        env:
+          INPUT_TAG_REF: ${{ inputs.tag_ref }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag_ref="$INPUT_TAG_REF"
+          else
+            tag_ref="$GITHUB_REF_NAME"
+          fi
+          if [[ ! "$tag_ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?$ ]]; then
+            echo "Expected a v-prefixed release tag, got: $tag_ref" >&2
+            exit 1
+          fi
+          version="${tag_ref#v}"
+          echo "tag_ref=$tag_ref" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  host:
+    needs: meta
+    uses: ./.github/workflows/host-artifacts.yml
+    permissions:
+      contents: read
+    with:
+      version: ${{ needs.meta.outputs.version }}
+      ref: ${{ needs.meta.outputs.tag_ref }}
+
   verify:
     runs-on: ubuntu-24.04
     steps:
@@ -107,8 +141,8 @@ jobs:
           rows = re.findall(pattern, scope, re.MULTILINE)
           if len(rows) != 41 or len({row[0] for row in rows}) != 41:
               raise SystemExit("expected 41 distinct core inventory entries")
-          if sum(int(row[1]) for row in rows) != 7589:
-              raise SystemExit("core inventory line count must be 7589")
+          if sum(int(row[1]) for row in rows) != 7603:
+              raise SystemExit("core inventory line count must be 7603")
           for name, count, expected in rows:
               blob = subprocess.run(
                   ["git", "show", f"HEAD:pqfold_v2_cpp/{name}"],
@@ -120,7 +154,7 @@ jobs:
                   or (base / name).read_bytes() != blob
               ):
                   raise SystemExit(f"fingerprint mismatch: {name}")
-          print("41/41 Git and working-tree source fingerprints match; 7589 LOC")
+          print("41/41 Git and working-tree source fingerprints match; 7603 LOC")
           PY
 
       - name: Build and run Linux x86_64 verification
@@ -143,43 +177,24 @@ jobs:
           done
 
   package:
-    needs: verify
+    needs: [meta, verify, host]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     outputs:
-      version: ${{ steps.release-meta.outputs.version }}
-      tag_ref: ${{ steps.release-meta.outputs.tag_ref }}
+      version: ${{ needs.meta.outputs.version }}
+      tag_ref: ${{ needs.meta.outputs.tag_ref }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_ref || github.ref }}
           fetch-depth: 0
 
-      - name: Resolve release version and tag
-        id: release-meta
-        shell: bash
-        env:
-          INPUT_TAG_REF: ${{ inputs.tag_ref }}
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            tag_ref="$INPUT_TAG_REF"
-          else
-            tag_ref="$GITHUB_REF_NAME"
-          fi
-          if [[ "$tag_ref" != v* ]]; then
-            echo "Expected a v-prefixed release tag, got: $tag_ref" >&2
-            exit 1
-          fi
-          version="${tag_ref#v}"
-          echo "tag_ref=$tag_ref" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
       - name: Build deterministic release bundle
         shell: bash
         env:
-          RELEASE_VERSION: ${{ steps.release-meta.outputs.version }}
-          RELEASE_TAG: ${{ steps.release-meta.outputs.tag_ref }}
+          RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+          RELEASE_TAG: ${{ needs.meta.outputs.tag_ref }}
         run: |
           python3 pqfold_v2_cpp/scripts/build_release_bundle.py \
             --version "$RELEASE_VERSION" \
@@ -193,20 +208,58 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: pqfold-v${{ steps.release-meta.outputs.version }}-release-bundle
+          name: pqfold-v${{ needs.meta.outputs.version }}-release-bundle
           path: ${{ runner.temp }}/release-bundle/
           if-no-files-found: error
           retention-days: 90
+          overwrite: true
 
-      - name: Create draft GitHub Release for pushed tags
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pqfold-host-*
+          path: ${{ runner.temp }}/host-release
+          merge-multiple: true
+
+      - name: Check host archives and write SHA256SUMS-host.txt
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/host-release"
+          for platform in linux-x86_64 linux-arm64 windows-x64; do
+            archive="pqfold-host-v${RELEASE_VERSION}-${platform}.tar.gz"
+            if [[ ! -f "$archive" ]]; then
+              echo "Missing host archive: $archive" >&2
+              exit 1
+            fi
+          done
+          mapfile -t HOST_FILES < <(find . -maxdepth 1 -type f -printf '%f\n' | sort)
+          if [[ "${#HOST_FILES[@]}" -ne 3 ]]; then
+            echo "Expected exactly 3 host archives, found: ${HOST_FILES[*]}" >&2
+            exit 1
+          fi
+          sha256sum "${HOST_FILES[@]}" > SHA256SUMS-host.txt
+          sha256sum -c SHA256SUMS-host.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pqfold-v${{ needs.meta.outputs.version }}-host-release
+          path: ${{ runner.temp }}/host-release/
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
+
+      - name: Create or update draft GitHub Release for pushed tags
         if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.release-meta.outputs.tag_ref }}
-          RELEASE_VERSION: ${{ steps.release-meta.outputs.version }}
+          RELEASE_TAG: ${{ needs.meta.outputs.tag_ref }}
+          RELEASE_VERSION: ${{ needs.meta.outputs.version }}
         shell: bash
         run: |
-          mapfile -t RELEASE_FILES < <(find "$RUNNER_TEMP/release-bundle" -type f | sort)
+          mapfile -t RELEASE_FILES < <(
+            find "$RUNNER_TEMP/release-bundle" "$RUNNER_TEMP/host-release" -type f | sort
+          )
           if ((${#RELEASE_FILES[@]} == 0)); then
             echo "Release bundle contains no regular files" >&2
             exit 1
@@ -216,12 +269,21 @@ jobs:
             echo "Missing release notes: $NOTES_FILE" >&2
             exit 1
           fi
-          gh release create "$RELEASE_TAG" \
-            --draft \
-            --verify-tag \
-            --title "$RELEASE_TAG" \
-            --notes-file "$NOTES_FILE" \
-            "${RELEASE_FILES[@]}"
+          if gh release view "$RELEASE_TAG" --json isDraft >/dev/null 2>&1; then
+            # Safe re-run before manual Publish; published (immutable) releases are never modified.
+            if [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" != "true" ]]; then
+              echo "Release $RELEASE_TAG is already published; refusing to modify it" >&2
+              exit 1
+            fi
+            gh release upload "$RELEASE_TAG" --clobber "${RELEASE_FILES[@]}"
+          else
+            gh release create "$RELEASE_TAG" \
+              --draft \
+              --verify-tag \
+              --title "$RELEASE_TAG" \
+              --notes-file "$NOTES_FILE" \
+              "${RELEASE_FILES[@]}"
+          fi
 
   attest:
     needs: package
@@ -236,6 +298,11 @@ jobs:
           name: pqfold-v${{ needs.package.outputs.version }}-release-bundle
           path: ${{ runner.temp }}/release-bundle
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: pqfold-v${{ needs.package.outputs.version }}-host-release
+          path: ${{ runner.temp }}/host-release
+
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
@@ -243,3 +310,5 @@ jobs:
             ${{ runner.temp }}/release-bundle/sbom.cdx.json
             ${{ runner.temp }}/release-bundle/RELEASE_MANIFEST.json
             ${{ runner.temp }}/release-bundle/SHA256SUMS.txt
+            ${{ runner.temp }}/host-release/pqfold-host-v${{ needs.package.outputs.version }}-*.tar.gz
+            ${{ runner.temp }}/host-release/SHA256SUMS-host.txt

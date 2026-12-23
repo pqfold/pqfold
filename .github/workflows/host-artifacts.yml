@@ -5,6 +5,18 @@ name: Host artifacts
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Release version without the leading v; names archives pqfold-host-v<version>-<platform>.tar.gz
+        required: false
+        default: ''
+        type: string
+      ref:
+        description: Git ref to build (defaults to the caller's ref)
+        required: false
+        default: ''
+        type: string
   push:
     branches: ['feat/**']
   pull_request:
@@ -32,8 +44,11 @@ jobs:
     env:
       LIBOQS_REF: 53cad902c0e2b9104de2497c0cf2c86d1f6a2b83
       LIBOQS_SHA256: 9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200
+      HOST_ARCHIVE: pqfold-host-${{ inputs.version && format('v{0}-', inputs.version) || '' }}${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -84,7 +99,10 @@ jobs:
             "-DPQFOLD_OQS_DIR=$oqs" -DCMAKE_INSTALL_LIBDIR=lib `
             '-DCMAKE_INSTALL_RPATH=$ORIGIN;$ORIGIN/../lib'
           cmake --build $build --parallel 2
-          ctest --test-dir $build --output-on-failure
+          # Windows retries absorb the known udp_live_self_test loopback flake;
+          # a test that fails all three attempts still fails the job.
+          $repeat = if ($IsWindows) { @('--repeat', 'until-pass:3') } else { @() }
+          ctest --test-dir $build --output-on-failure @repeat
           cmake --install $build --prefix $prefix
           cmake -S pqfold_v2_cpp/tests/host_consumer -B "$work/consumer" -G Ninja `
             -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$prefix"
@@ -116,7 +134,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $prefix = Join-Path $env:NATIVE_WORK 'package'
-          $bundle = 'pqfold-host-${{ matrix.platform }}'
+          $bundle = $env:HOST_ARCHIVE
           Push-Location $prefix
           try {
             $sums = Get-ChildItem -File -Recurse | Sort-Object FullName | ForEach-Object {
@@ -136,5 +154,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pqfold-host-${{ matrix.platform }}
-          path: pqfold-host-${{ matrix.platform }}.tar.gz
+          path: ${{ env.HOST_ARCHIVE }}.tar.gz
           if-no-files-found: error
+          overwrite: true

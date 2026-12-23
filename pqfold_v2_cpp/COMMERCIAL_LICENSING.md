@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# PQ-Fold v2.3.0 licensing
+# PQ-Fold v2.4.0 licensing
 
 ## Licensing and engagement tracks
 
@@ -38,7 +38,7 @@ Third-party libraries, test vectors, and tooling are not relicensed by an
 OEM agreement. They remain subject to their own notices and terms listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
 [sbom.cdx.json](docs/audit_pack/sbom.cdx.json). The exact core inventory is
-the 41-file, 7,589-line scope in
+the 41-file, 7,603-line scope in
 [AUDIT_SCOPE.md](docs/audit_pack/AUDIT_SCOPE.md).
 
 ## One-time OEM rates
