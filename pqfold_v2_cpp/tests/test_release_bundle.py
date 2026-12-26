@@ -59,7 +59,7 @@ class ReleaseBundleTests(unittest.TestCase):
         ] + ["include/pqfold_v2.h"]
         rows = []
         for index, name in enumerate(core_paths):
-            line_count = 186 if index < 18 else 185
+            line_count = 186 if index < 27 else 185
             contents = b"core fixture line\n" * line_count
             path = self.repo / "pqfold_v2_cpp" / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -71,7 +71,7 @@ class ReleaseBundleTests(unittest.TestCase):
 
         scope = (
             "# Audit scope fixture\n\n"
-            "This fixture records 41 critical files and 7,603 lines.\n\n"
+            "This fixture records 41 critical files and 7,612 lines.\n\n"
             "| File | Lines | SHA-256 |\n|---|---:|---|\n"
             + "\n".join(rows)
             + "\n"
@@ -95,7 +95,7 @@ class ReleaseBundleTests(unittest.TestCase):
                 "properties": [
                     {
                         "name": "pqfold:coreScope",
-                        "value": "41 files; 7603 lines; see AUDIT_SCOPE.md",
+                        "value": "41 files; 7612 lines; see AUDIT_SCOPE.md",
                     }
                 ],
             },
@@ -145,7 +145,7 @@ class ReleaseBundleTests(unittest.TestCase):
         self.assertTrue(archive.is_file())
         manifest = json.loads((output / "RELEASE_MANIFEST.json").read_text())
         self.assertEqual(manifest["core_inventory_files"], 41)
-        self.assertEqual(manifest["core_inventory_lines"], 7603)
+        self.assertEqual(manifest["core_inventory_lines"], 7612)
         self.assertTrue((output / "SECURITY.md").is_file())
         self.assertTrue((output / "RELEASE_NOTES_V2_4_0.md").is_file())
         self.assertTrue((output / "RELEASE_NOTES_V2_4_1.md").is_file())
@@ -171,7 +171,7 @@ class ReleaseBundleTests(unittest.TestCase):
         git(self.repo, "commit", "--quiet", "-m", "stale scope")
         result = self.run_cli("--output-dir", str(self.base / "stale-bundle"))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("expected 7603", result.stderr)
+        self.assertIn("expected 7612", result.stderr)
 
     def test_verify_bundle_and_external_attachment(self) -> None:
         output = self.base / "bundle-verify"

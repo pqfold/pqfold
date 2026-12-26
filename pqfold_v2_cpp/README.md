@@ -1,7 +1,7 @@
 # PQ-Fold v2.4.0
 
 **PQ-Fold is an embeddable C11 sans-IO library, not a standalone VPN.** ABI
-v2 exposes exactly 13 functions over a 41-file, 7,603-LOC audited core.
+v2 exposes exactly 13 functions over a 41-file, 7,612-LOC audited core.
 It combines ML-KEM-1024, HQC-5, ML-DSA-87, and adaptive GF(2^8) FEC for
 post-quantum streams over lossy channels.
 
@@ -28,7 +28,7 @@ offline Rust `pqfold-sys` FFI.
 
 | Layer | Component | What it provides |
 |---|---|---|
-| 0 — Audited core | `libpqfold_v2` ([`pqfold_v2.h`](include/pqfold_v2.h)) | Frozen sans-IO C11 core: 41 files, 7,603 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls. |
+| 0 — Audited core | `libpqfold_v2` ([`pqfold_v2.h`](include/pqfold_v2.h)) | Frozen sans-IO C11 core: 41 files, 7,612 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls. |
 | 1 — Modular host library | `pqfold_host` (`pqfold_v2::pqfold_host`, [`pqfold_host.h`](include/pqfold_host.h)) | Installable C11 UDP engine with a versioned `pqfold_endpoint_ops` vtable, shared framing, a 24-cell credit window, UDP roaming, file/TPM 2.0 monotonic store and statistics. |
 | 2 — Ready-to-use consumers | [`pqfold_tunnel`](#pqfold_tunnel) CLI; Rust crate [`pqfold`](bindings/rust/pqfold/README.md) | Cross-platform tunnel (`--stdio`, TCP, UDP for MAVLink/C2, Linux TUN, `--peer-file`, `--allow-roaming`, `--stats-ms`); safe zero-dependency offline Rust API over `pqfold-sys` for all 13 ABI v2 exports. |
 

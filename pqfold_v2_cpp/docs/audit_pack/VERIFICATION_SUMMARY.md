@@ -8,7 +8,7 @@
 The `v2.4.0` release updates three of the 41 audited core files
 (`src/internal/epoch_state.hpp` `121 -> 123`, `src/internal/epoch_state.cpp`
 `558 -> 567` and `src/internal/node_fsm.cpp` `1273 -> 1276` LOC; total
-**41 files, 7,603 LOC**). A trailing `pure_ack` (C0 sequence above 1, no
+**41 files, 7,612 LOC**). A trailing `pure_ack` (C0 sequence above 1, no
 ACK-eliciting flag and no higher unacknowledged entry) is no longer
 retransmitted by timer and no longer blocks tail retransmission. It stays in
 the unacknowledged map, so the C0 chain keeps no sequence gaps. Handshake, key

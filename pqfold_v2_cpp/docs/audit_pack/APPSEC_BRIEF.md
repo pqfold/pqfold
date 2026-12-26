@@ -13,7 +13,7 @@ verified combiner proof.
 
 The delivery boundary is a C11 sans-I/O API: no sockets, threads, TUN devices,
 or network state machines are exposed inside the 41-file core. The core is
-the exact 41-file/7,603-line inventory in
+the exact 41-file/7,612-line inventory in
 [AUDIT_SCOPE.md](AUDIT_SCOPE.md), and `pqfold_v2.h` exposes exactly 13
 `pqfold_*` C exports.
 

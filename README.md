@@ -1,7 +1,7 @@
 # PQ-Fold v2.4.0
 
 **PQ-Fold is an embeddable C11 sans-IO library, not a standalone VPN.** ABI
-v2 exposes exactly 13 functions over a 41-file, 7,603-LOC audited core.
+v2 exposes exactly 13 functions over a 41-file, 7,612-LOC audited core.
 It combines ML-KEM-1024, HQC-5, ML-DSA-87, and adaptive GF(2^8) FEC for
 post-quantum streams over lossy channels.
 
@@ -30,7 +30,7 @@ Everything above the core is optional and layered:
 
 | Layer | Component | What it provides |
 |---|---|---|
-| 0 — Audited core | `libpqfold_v2` ([`pqfold_v2.h`](pqfold_v2_cpp/include/pqfold_v2.h)) | Frozen sans-IO C11 core: 41 files, 7,603 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls. |
+| 0 — Audited core | `libpqfold_v2` ([`pqfold_v2.h`](pqfold_v2_cpp/include/pqfold_v2.h)) | Frozen sans-IO C11 core: 41 files, 7,612 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls. |
 | 1 — Modular host library | `pqfold_host` (`pqfold_v2::pqfold_host`, [`pqfold_host.h`](pqfold_v2_cpp/include/pqfold_host.h)) | Installable C11 UDP engine with a versioned `pqfold_endpoint_ops` vtable, shared framing, a 24-cell credit window, UDP roaming, file/TPM 2.0 monotonic store and statistics. |
 | 2 — Ready-to-use consumers | `pqfold_tunnel` CLI ([usage](pqfold_v2_cpp/README.md#pqfold_tunnel)); Rust crate [`pqfold`](pqfold_v2_cpp/bindings/rust/pqfold/README.md) | Cross-platform tunnel (`--stdio` for OpenSSH `ProxyCommand`, `--tcp-listen`/`--tcp-connect`, `--udp-listen`/`--udp-forward` for MAVLink/C2, Linux `--tun`, `--peer-file`, `--allow-roaming`, `--stats-ms`); safe zero-dependency offline Rust API over `pqfold-sys` covering all 13 ABI v2 exports (`Send`, `catch_unwind` on FFI callbacks, secret wiping on `Drop`). |
 

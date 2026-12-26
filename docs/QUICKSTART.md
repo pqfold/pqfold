@@ -7,7 +7,7 @@ PQ-Fold ships as three layers. Pick the highest layer that fits your product:
 
 | Layer | Component | Use it when |
 |---|---|---|
-| 0 — Audited core | `libpqfold_v2` (`pqfold_v2::pqfold_v2`, [`pqfold_v2.h`](../pqfold_v2_cpp/include/pqfold_v2.h)) | You own transport, clocks and storage and want the frozen sans-IO C11 ABI v2 (13 functions, 41 files, 7,603 LOC, no OpenSSL API calls). |
+| 0 — Audited core | `libpqfold_v2` (`pqfold_v2::pqfold_v2`, [`pqfold_v2.h`](../pqfold_v2_cpp/include/pqfold_v2.h)) | You own transport, clocks and storage and want the frozen sans-IO C11 ABI v2 (13 functions, 41 files, 7,612 LOC, no OpenSSL API calls). |
 | 1 — Modular host library | `pqfold_host` (`pqfold_v2::pqfold_host`, [`pqfold_host.h`](../pqfold_v2_cpp/include/pqfold_host.h)) | You want the ready UDP engine (framing, 24-cell credit window, UDP roaming, file/TPM 2.0 monotonic store, statistics) and only write an endpoint module through the versioned `pqfold_endpoint_ops` vtable. |
 | 2 — Ready-to-use consumers | `pqfold_tunnel` CLI; safe Rust crate [`pqfold`](../pqfold_v2_cpp/bindings/rust/pqfold/README.md) | You want a tunnel today (`--stdio`, TCP, UDP, Linux TUN) or a safe offline Rust API over [`pqfold-sys`](../pqfold_v2_cpp/bindings/rust/pqfold-sys/README.md). |
 
