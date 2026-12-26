@@ -21,6 +21,7 @@ RELEASE_DOCS = (
     "pqfold_v2_cpp/docs/audit_pack/VERIFICATION_SUMMARY.md",
     "pqfold_v2_cpp/docs/audit_pack/R13_TIMING_ANALYSIS.md",
     "pqfold_v2_cpp/docs/RELEASE_NOTES_V2_4_0.md",
+    "pqfold_v2_cpp/docs/RELEASE_NOTES_V2_4_1.md",
     "pqfold_v2_cpp/docs/assets/arena-v22-comparison.svg",
 )
 
@@ -85,10 +86,10 @@ class ReleaseBundleTests(unittest.TestCase):
             "metadata": {
                 "component": {
                     "type": "library",
-                    "bom-ref": "pkg:generic/pqfold-v2@2.4.0",
+                    "bom-ref": "pkg:generic/pqfold-v2@2.4.1",
                     "name": "pqfold_v2",
-                    "version": "2.4.0",
-                    "purl": "pkg:generic/pqfold-v2@2.4.0",
+                    "version": "2.4.1",
+                    "purl": "pkg:generic/pqfold-v2@2.4.1",
                     "licenses": [{"expression": "AGPL-3.0-or-later"}],
                 },
                 "properties": [
@@ -100,7 +101,7 @@ class ReleaseBundleTests(unittest.TestCase):
             },
             "components": [],
             "dependencies": [
-                {"ref": "pkg:generic/pqfold-v2@2.4.0", "dependsOn": []}
+                {"ref": "pkg:generic/pqfold-v2@2.4.1", "dependsOn": []}
             ],
         }
         sbom_path = self.repo / "pqfold_v2_cpp/docs/audit_pack/sbom.cdx.json"
@@ -131,7 +132,7 @@ class ReleaseBundleTests(unittest.TestCase):
         output = self.base / "bundle-repro"
         result = self.run_cli(
             "--version",
-            "2.4.0",
+            "2.4.1",
             "--ref",
             "HEAD",
             "--output-dir",
@@ -140,13 +141,14 @@ class ReleaseBundleTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Reproducibility check: PASS (2/2)", result.stdout)
-        archive = output / "pqfold-v2.4.0-src.tar.gz"
+        archive = output / "pqfold-v2.4.1-src.tar.gz"
         self.assertTrue(archive.is_file())
         manifest = json.loads((output / "RELEASE_MANIFEST.json").read_text())
         self.assertEqual(manifest["core_inventory_files"], 41)
         self.assertEqual(manifest["core_inventory_lines"], 7603)
         self.assertTrue((output / "SECURITY.md").is_file())
         self.assertTrue((output / "RELEASE_NOTES_V2_4_0.md").is_file())
+        self.assertTrue((output / "RELEASE_NOTES_V2_4_1.md").is_file())
         self.assertTrue((output / "arena-v22-comparison.svg").is_file())
         self.assertFalse((output / "assets").exists())
         self.assertEqual(manifest["abi_exports"], 13)

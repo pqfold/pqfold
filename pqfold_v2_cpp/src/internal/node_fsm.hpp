@@ -103,6 +103,7 @@ private:
     void expire(std::uint64_t now);
     void prepare(Bytes addr, std::uint64_t now);
     void release_drain(std::uint32_t generation);
+    void release_confirmed_drains(std::uint64_t now, bool expired_responses_only = false);
     bool has_inbound_fec(std::uint32_t generation) const;
     bool can_initiate_local_fold() const;
     bool can_commit_next() const;

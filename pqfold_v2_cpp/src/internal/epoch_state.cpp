@@ -512,7 +512,10 @@ void EpochState::feedback(std::uint32_t id, unsigned missing, std::uint64_t now,
         throw std::invalid_argument("invalid FEC feedback");
     if (std::find(out.feedback_ids.begin(), out.feedback_ids.end(), feedback_id) != out.feedback_ids.end())
         return;
-    const bool cooling = out.last_feedback && now - *out.last_feedback < std::max(kFecMinCoolingMs, rto_ms);
+    const auto cooling_ms =
+        out.deep_id && has_rtt ? std::min(rto_ms, static_cast<std::uint64_t>(srtt_ms)) : rto_ms;
+    const bool cooling =
+        out.last_feedback && now - *out.last_feedback < std::max(kFecMinCoolingMs, cooling_ms);
     if (!cooling) {
         if (missing > out.queued) {
             const unsigned deficit = missing - out.queued;

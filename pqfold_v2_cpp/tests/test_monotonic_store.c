@@ -110,7 +110,7 @@ static int crash_matrix(const char* exe, const char* path)
             pqfold_mstore_test_hook = NULL;
             CHECK(pqfold_mstore_open_ex(&s, path, key, 64));
             CHECK(!pqfold_mstore_callback(&s, 0, 64));
-            if (phase == PQFOLD_MSTORE_AFTER_RENAME) {
+            if (phase != PQFOLD_MSTORE_BEFORE_WRITE) {
                 CHECK(!pqfold_mstore_callback(&s, 0, 128));
                 CHECK(pqfold_mstore_callback(&s, 0, 129));
             } else {
@@ -118,6 +118,21 @@ static int crash_matrix(const char* exe, const char* path)
             }
             pqfold_mstore_close(&s);
         }
+    }
+    for (phase = PQFOLD_MSTORE_BEFORE_WRITE; phase <= PQFOLD_MSTORE_AFTER_RENAME; ++phase) {
+        pqfold_monotonic_store s;
+        char value[32];
+        cleanup(path);
+        (void)snprintf(value, sizeof(value), "%d", phase);
+        CHECK(child(exe, "--crash", path, value) == 42);
+        CHECK(pqfold_mstore_open_ex(&s, path, key, 64));
+        if (phase == PQFOLD_MSTORE_AFTER_RENAME) {
+            CHECK(!pqfold_mstore_callback(&s, 0, 128));
+            CHECK(pqfold_mstore_callback(&s, 0, 129));
+        } else {
+            CHECK(!s.has_state && pqfold_mstore_callback(&s, 0, 1));
+        }
+        pqfold_mstore_close(&s);
     }
     cleanup(path);
     {
@@ -201,6 +216,28 @@ static int copy_record(const char* from, const char* to)
     return fclose(src) == 0 && fclose(dst) == 0;
 }
 
+static int corrupt_record(const char* path, long offset)
+{
+    FILE* file;
+    unsigned char byte;
+#ifdef _WIN32
+    if (fopen_s(&file, path, "r+b")) return 0;
+#else
+    file = fopen(path, "r+b");
+    if (!file) return 0;
+#endif
+    if (fseek(file, offset, SEEK_SET) != 0 ||
+        fread(&byte, 1, 1, file) != 1) {
+        (void)fclose(file);
+        return 0;
+    }
+    byte ^= 1;
+    if (fseek(file, offset, SEEK_SET) != 0 ||
+        fwrite(&byte, 1, 1, file) != 1)
+        return fclose(file) == 0 && 0;
+    return fclose(file) == 0;
+}
+
 static int anti_clobber(const char* path)
 {
     pqfold_monotonic_store a, b;
@@ -230,36 +267,92 @@ static int format_compatibility(const char* path)
 {
     pqfold_monotonic_store s;
     FILE* file;
-    unsigned char byte;
+    char old[1200];
+    long length;
+    (void)snprintf(old, sizeof(old), "%s.old", path);
     CHECK(pqfold_mstore_open(&s, path, key));
     CHECK(pqfold_mstore_callback(&s, 2, 17));
     pqfold_mstore_close(&s);
-    CHECK(pqfold_mstore_open_ex(&s, path, key, 64));
+    CHECK(copy_record(path, old));
+    CHECK(pqfold_mstore_open_ex(&s, old, key, 64));
     CHECK(!pqfold_mstore_callback(&s, 2, 17));
     CHECK(pqfold_mstore_callback(&s, 2, 18));
     CHECK(s.persisted_limits[0] == 81);
     pqfold_mstore_close(&s);
 #ifdef _WIN32
-    CHECK(fopen_s(&file, path, "r+b") == 0);
+    CHECK(fopen_s(&file, old, "rb") == 0);
 #else
-    file = fopen(path, "r+b");
+    file = fopen(old, "rb");
     CHECK(file != NULL);
 #endif
-    CHECK(fseek(file, 30, SEEK_SET) == 0 && fread(&byte, 1, 1, file) == 1);
-    byte ^= 1;
-    CHECK(fseek(file, 30, SEEK_SET) == 0 && fwrite(&byte, 1, 1, file) == 1);
+    CHECK(fseek(file, 0, SEEK_END) == 0);
+    length = ftell(file);
     CHECK(fclose(file) == 0);
-    CHECK(!pqfold_mstore_open_ex(&s, path, key, 64));
+    CHECK(length == 168);
+    cleanup(old);
+    CHECK(copy_record(path, old));
+#ifdef _WIN32
+    CHECK(fopen_s(&file, old, "ab") == 0);
+#else
+    file = fopen(old, "ab");
+    CHECK(file != NULL);
+#endif
+    CHECK(fwrite("PQFMST02-torn-slot-b", 1, 20, file) == 20);
+    CHECK(fclose(file) == 0);
+    CHECK(pqfold_mstore_open_ex(&s, old, key, 64));
+    CHECK(s.max_gen == 2 && s.seqs[0] == 17);
+    CHECK(!pqfold_mstore_callback(&s, 2, 17));
+    CHECK(pqfold_mstore_callback(&s, 2, 18));
+    pqfold_mstore_close(&s);
+    CHECK(pqfold_mstore_open_ex(&s, old, key, 64));
+    CHECK(s.seqs[0] == 81 && !s.legacy_format);
+    pqfold_mstore_close(&s);
+    cleanup(old);
+    CHECK(copy_record(path, old));
+    CHECK(corrupt_record(old, 30));
+    CHECK(!pqfold_mstore_open_ex(&s, old, key, 64));
     pqfold_mstore_close(&s);
 #ifdef _WIN32
-    CHECK(fopen_s(&file, path, "wb") == 0);
+    CHECK(fopen_s(&file, old, "wb") == 0);
 #else
-    file = fopen(path, "wb");
+    file = fopen(old, "wb");
     CHECK(file != NULL);
 #endif
     CHECK(fwrite("PQFMST02", 1, 8, file) == 8);
     CHECK(fclose(file) == 0);
-    CHECK(!pqfold_mstore_open_ex(&s, path, key, 64));
+    CHECK(!pqfold_mstore_open_ex(&s, old, key, 64));
+    pqfold_mstore_close(&s);
+    cleanup(old);
+    return 1;
+}
+
+static int ab_powerloss_recovery(const char* path)
+{
+    pqfold_monotonic_store s;
+    unsigned seq;
+    CHECK(pqfold_mstore_open_ex(&s, path, key, 1));
+    for (seq = 1; seq <= 4; ++seq)
+        CHECK(pqfold_mstore_callback(&s, 0, seq));
+    CHECK(s.active_slot == 1);
+    pqfold_mstore_close(&s);
+
+    CHECK(corrupt_record(path, 30));
+    CHECK(pqfold_mstore_open_ex(&s, path, key, 1));
+    CHECK(s.seqs[0] == 4 && s.active_slot == 1);
+    CHECK(pqfold_mstore_callback(&s, 0, 5));
+    CHECK(s.active_slot == 0);
+    pqfold_mstore_close(&s);
+
+    CHECK(corrupt_record(path, 84 + 30));
+    CHECK(pqfold_mstore_open_ex(&s, path, key, 1));
+    CHECK(s.seqs[0] == 5 && s.active_slot == 0);
+    CHECK(pqfold_mstore_callback(&s, 0, 6));
+    CHECK(s.active_slot == 1);
+    pqfold_mstore_close(&s);
+
+    CHECK(corrupt_record(path, 30));
+    CHECK(corrupt_record(path, 84 + 30));
+    CHECK(!pqfold_mstore_open_ex(&s, path, key, 1));
     pqfold_mstore_close(&s);
     return 1;
 }
@@ -299,6 +392,7 @@ int main(int argc, char** argv)
     else if (!strcmp(argv[1], "window")) ok = window(path);
     else if (!strcmp(argv[1], "anti_clobber")) ok = anti_clobber(path);
     else if (!strcmp(argv[1], "format_compatibility")) ok = format_compatibility(path);
+    else if (!strcmp(argv[1], "ab_powerloss_recovery")) ok = ab_powerloss_recovery(path);
     cleanup(path);
     if (ok) printf("%s: PASS\n", argv[1]);
     return ok ? 0 : 1;

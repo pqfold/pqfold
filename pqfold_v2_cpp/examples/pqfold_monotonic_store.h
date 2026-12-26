@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) */
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 #ifndef PQFOLD_MONOTONIC_STORE_H
 #define PQFOLD_MONOTONIC_STORE_H
 
@@ -19,6 +21,8 @@ typedef struct pqfold_monotonic_store {
     intptr_t lock_handle;
     int lock_held;
     int failed;
+    int active_slot;
+    int legacy_format;
 } pqfold_monotonic_store;
 
 int pqfold_mstore_open(pqfold_monotonic_store* store, const char* path,

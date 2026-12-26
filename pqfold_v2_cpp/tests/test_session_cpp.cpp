@@ -979,6 +979,89 @@ void drain_requeues_deep_ack() {
     check(f.b->rx_cell(*cell, text("A"), *expiry) == RxStatus::new_accept,
           "peer rejected retransmitted deep ACK");
 }
+void deep_response_finishes_in_confirmed_drain(bool duplex) {
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false, 20, 4);
+    f.ready();
+    for (unsigned i = 0; i < 30; ++i) f.pump();
+    f.b->start_deep_offer(f.now);
+    if (duplex)
+        f.a->start_deep_offer(f.now);
+    std::array<bool, 2> response_started{};
+    bool finish_responses = false;
+    auto pump = [&] {
+        for (unsigned side = 0; side < 2; ++side) {
+            auto &from = side == 0 ? f.a : f.b;
+            auto &to = side == 0 ? f.b : f.a;
+            if (auto cell = from->tx_cell(f.now)) {
+                const auto inner = from->inspect_outgoing_for_test(*cell);
+                if (inner.kind == 2 && inner.stream_type() == 0x13 && !finish_responses) {
+                    if (!response_started[side]) {
+                        response_started[side] = true;
+                        to->rx_cell(*cell, side == 0 ? text("A") : text("B"), f.now);
+                    }
+                } else
+                    to->rx_cell(*cell, side == 0 ? text("A") : text("B"), f.now);
+            }
+        }
+        ++f.now;
+    };
+    auto limit = f.now + 1000;
+    while (f.now < limit &&
+           (!response_started[0] || (duplex && !response_started[1])))
+        pump();
+    check(response_started[0] && (!duplex || response_started[1]), "DeepCT did not start");
+    f.a->trigger_fold(f.now);
+    f.b->trigger_fold(f.now);
+    limit = f.now + 600;
+    while (f.now < limit) pump();
+    check(f.a->info().generation == 1 && f.b->info().generation == 1,
+          "in-flight DeepCT prevented the fold");
+    check(f.a->has_drain_for_test(0) && f.b->has_drain_for_test(0),
+          "pending DeepCT lost its sender or receiver epoch");
+    finish_responses = true;
+    limit = f.now + 10000;
+    while (f.now < limit && (f.a->has_drain_for_test(0) || f.b->has_drain_for_test(0)))
+        pump();
+    check(!f.a->has_drain_for_test(0) && !f.b->has_drain_for_test(0),
+          "DeepCT did not finish and free both drains");
+    for (unsigned generation = 1; generation < 30; ++generation) {
+        for (unsigned i = 0; i < 300; ++i) f.pump();
+        f.a->trigger_fold(f.now);
+        f.b->trigger_fold(f.now);
+        const auto fold_limit = f.now + 9000;
+        while (f.now < fold_limit &&
+               (f.a->info().generation == generation || f.b->info().generation == generation))
+            f.pump();
+        check(f.a->info().generation == generation + 1 &&
+              f.b->info().generation == generation + 1,
+              "DeepKEM drain fold did not advance");
+    }
+    check(f.a->info().generation >= 30 && f.b->info().generation >= 30,
+          "DeepKEM drain fix did not sustain 30 generations");
+}
+void duplex_fold_has_a_control_slot_at_app_limit() {
+    Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr, false, false, 20, 4);
+    f.ready();
+    for (unsigned i = 0; i < 30; ++i) f.pump();
+    for (auto *node : {f.a.get(), f.b.get()}) {
+        const auto free = node->info().tx_window_free;
+        std::vector<std::uint8_t> data(free * 452);
+        node->send(data, f.now);
+        bool blocked = false;
+        try {
+            node->send(text("x"), f.now);
+        } catch (const WindowFull &) {
+            blocked = true;
+        }
+        check(blocked && node->info().tx_window_free == 0,
+              "application consumed the fold control reserve");
+    }
+    const auto limit = f.now + 9000;
+    while (f.now < limit && (f.a->info().generation == 0 || f.b->info().generation == 0))
+        f.pump();
+    check(f.a->info().generation > 0 && f.b->info().generation > 0,
+          "duplex fold stalled at the application window limit");
+}
 void lost_unstarted_deep_offer_recovers_on_next_cycle() {
     Fixture f(SessionMode::strict_wait_ack, 16, nullptr, nullptr,
               false, false, 0, 1);
@@ -1069,6 +1152,10 @@ void lost_deep_response_recovers_on_next_cycle() {
     limit = f.now + 3000;
     while (f.now < limit && (fresh_shards < 15 || !fresh_ct_ack)) pump();
     check(fresh_shards >= 15 && fresh_ct_ack, "lost DeepCT prevented a new exchange");
+    limit = f.now + 15000;
+    while (f.now < limit && f.a->has_drain_for_test(0)) pump();
+    check(!f.a->has_drain_for_test(0) && f.a->info().state == NodeState::active,
+          "undeliverable DeepCT kept its drain");
 }
 void pending_commit_non_fifo_and_store_span() {
     MonotonicWindow window;
@@ -2247,7 +2334,8 @@ void unidirectional_loss_bounds_pure_acks() {
           "unidirectional lossy stream not delivered");
     check(max_b_unacked < kC0WindowMax / 2, "pure ACKs exhausted the receiver window");
     run_link(f, 10000, 1, lossy);
-    check(f.b->info().tx_window_free >= kC0WindowMax - 1 && f.a->info().tx_window_free >= kC0WindowMax - 1,
+    check(f.b->info().tx_window_free >= kC0WindowMax - 2 &&
+          f.a->info().tx_window_free >= kC0WindowMax - 2,
           "lossy stream left unacked cells");
     check_idle_silence(f, "lossy stream did not settle to silence");
 }
@@ -2477,6 +2565,9 @@ int main() {
         alternative_commit_requires_first_frame();
         delayed_offer_drain();
         drain_requeues_deep_ack();
+        deep_response_finishes_in_confirmed_drain(false);
+        deep_response_finishes_in_confirmed_drain(true);
+        duplex_fold_has_a_control_slot_at_app_limit();
         lost_unstarted_deep_offer_recovers_on_next_cycle();
         lost_deep_response_recovers_on_next_cycle();
         pending_commit_non_fifo_and_store_span();

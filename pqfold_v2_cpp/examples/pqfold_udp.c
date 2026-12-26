@@ -227,6 +227,17 @@ static int store_fail_closed_test(const char* path)
         failed = 1;
     if (fclose(file) != 0) failed = 1;
     if (failed) goto done;
+    file = open_test_file(path, "r+b");
+    if (file == NULL || fseek(file, 139, SEEK_SET) != 0) {
+        if (file != NULL) fclose(file);
+        goto done;
+    }
+    byte = fgetc(file);
+    if (byte == EOF || fseek(file, 139, SEEK_SET) != 0) failed = 1;
+    if (!failed && (fputc(byte ^ 0x80, file) == EOF || fflush(file) != 0))
+        failed = 1;
+    if (fclose(file) != 0) failed = 1;
+    if (failed) goto done;
     pqfold_mstore_close(&store);
     if (pqfold_mstore_open(&store, path, key) || !store.failed) goto done;
     ok = 1;

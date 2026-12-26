@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) */
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -23,6 +25,7 @@
 #endif
 
 #define STORE_RECORD_SIZE 84u
+#define STORE_FILE_SIZE (2u * STORE_RECORD_SIZE)
 #define STORE_BODY_SIZE 52u
 #define STORE_WINDOW_MASK 0x0fu
 
@@ -379,40 +382,20 @@ static void store_u64_be(uint8_t* p, uint64_t value)
     for (i = 0; i < 8; ++i) p[7 - i] = (uint8_t)(value >> (i * 8));
 }
 
-static int read_record(const pqfold_monotonic_store* store, int* present,
-                       uint32_t* max_gen, uint32_t* valid_mask,
-                       uint64_t seqs[4])
+static int decode_record(const pqfold_monotonic_store* store,
+                         const uint8_t record[STORE_RECORD_SIZE],
+                         uint32_t* max_gen, uint32_t* valid_mask,
+                         uint64_t seqs[4])
 {
     static const uint8_t magic[8] = {'P', 'Q', 'F', 'M', 'S', 'T', '0', '2'};
-    uint8_t record[STORE_RECORD_SIZE], expected[32];
-    FILE* file = open_store_file(store->path, "rb");
-    int malformed = 0;
-    int extra;
+    uint8_t expected[32];
     size_t i;
-    if (file == NULL) {
-        if (errno == ENOENT) {
-            *present = 0;
-            return 1;
-        }
-        return 0;
-    }
-    if (fread(record, 1, sizeof(record), file) != sizeof(record) || ferror(file))
-        malformed = 1;
-    extra = fgetc(file);
-    if (extra != EOF || ferror(file)) malformed = 1;
-    if (fclose(file) != 0) malformed = 1;
-    if (malformed) {
-        secure_wipe_bytes(record, sizeof(record));
-        secure_wipe_bytes(expected, sizeof(expected));
-        return 0;
-    }
     hmac_sha256(store->key, record, STORE_BODY_SIZE, expected);
     if (!constant_time_equal(record, magic, sizeof(magic)) ||
         load_u32_be(record + 8) != 2u ||
         (load_u32_be(record + 16) & 1u) == 0 ||
         (load_u32_be(record + 16) & ~STORE_WINDOW_MASK) != 0 ||
         !constant_time_equal(record + STORE_BODY_SIZE, expected, sizeof(expected))) {
-        secure_wipe_bytes(record, sizeof(record));
         secure_wipe_bytes(expected, sizeof(expected));
         return 0;
     }
@@ -422,14 +405,94 @@ static int read_record(const pqfold_monotonic_store* store, int* present,
         seqs[i] = load_u64_be(record + 20 + i * 8);
         if (((*valid_mask & (1u << i)) != 0 && seqs[i] == 0) ||
             (i > *max_gen && (*valid_mask & (1u << i)) != 0)) {
-            secure_wipe_bytes(record, sizeof(record));
             secure_wipe_bytes(expected, sizeof(expected));
             return 0;
         }
     }
-    *present = 1;
-    secure_wipe_bytes(record, sizeof(record));
     secure_wipe_bytes(expected, sizeof(expected));
+    return 1;
+}
+
+static int read_record(const pqfold_monotonic_store* store, int* present,
+                       uint32_t* max_gen, uint32_t* valid_mask,
+                       uint64_t seqs[4], int* active_slot, int* legacy_format)
+{
+    uint8_t data[STORE_FILE_SIZE];
+    uint32_t slot_gen[2] = {0, 0}, slot_mask[2] = {0, 0};
+    uint64_t slot_seqs[2][4] = {{0, 0, 0, 0}, {0, 0, 0, 0}};
+    FILE* file = open_store_file(store->path, "rb");
+    int slot_valid[2] = {0, 0};
+    size_t length;
+    int selected;
+    int malformed = 0;
+    if (file == NULL) {
+        if (errno == ENOENT) {
+            *present = 0;
+            *active_slot = 0;
+            *legacy_format = 0;
+            return 1;
+        }
+        return 0;
+    }
+    length = fread(data, 1, sizeof(data), file);
+    if (ferror(file) || (fgetc(file) != EOF) || ferror(file))
+        malformed = 1;
+    if (fclose(file) != 0) malformed = 1;
+    if (length < STORE_RECORD_SIZE) malformed = 1;
+    if (malformed) {
+        secure_wipe_bytes(data, sizeof(data));
+        return 0;
+    }
+    slot_valid[0] = decode_record(store, data, &slot_gen[0], &slot_mask[0], slot_seqs[0]);
+    if (length == STORE_FILE_SIZE)
+        slot_valid[1] = decode_record(store, data + STORE_RECORD_SIZE,
+                                      &slot_gen[1], &slot_mask[1], slot_seqs[1]);
+    if (!slot_valid[0] && !slot_valid[1]) {
+        secure_wipe_bytes(data, sizeof(data));
+        secure_wipe_bytes(slot_seqs, sizeof(slot_seqs));
+        return 0;
+    }
+    if (slot_valid[0] && slot_valid[1]) {
+        if (slot_gen[0] > slot_gen[1]) {
+            selected = 0;
+        } else if (slot_gen[1] > slot_gen[0]) {
+            selected = 1;
+        } else {
+            int a_dominates = 1, b_dominates = 1;
+            size_t i;
+            for (i = 0; i < 4; ++i) {
+                const uint64_t a = (slot_mask[0] & (1u << i)) ? slot_seqs[0][i] : 0;
+                const uint64_t b = (slot_mask[1] & (1u << i)) ? slot_seqs[1][i] : 0;
+                if (a < b) a_dominates = 0;
+                if (b < a) b_dominates = 0;
+            }
+            if (a_dominates && b_dominates) {
+                if (!constant_time_equal(data, data + STORE_RECORD_SIZE, STORE_RECORD_SIZE)) {
+                    secure_wipe_bytes(data, sizeof(data));
+                    secure_wipe_bytes(slot_seqs, sizeof(slot_seqs));
+                    return 0;
+                }
+                selected = 0;
+            } else if (a_dominates) {
+                selected = 0;
+            } else if (b_dominates) {
+                selected = 1;
+            } else {
+                secure_wipe_bytes(data, sizeof(data));
+                secure_wipe_bytes(slot_seqs, sizeof(slot_seqs));
+                return 0;
+            }
+        }
+    } else
+        selected = slot_valid[0] ? 0 : 1;
+    *max_gen = slot_gen[selected];
+    *valid_mask = slot_mask[selected];
+    memcpy(seqs, slot_seqs[selected], sizeof(*slot_seqs));
+    *active_slot = selected;
+    *legacy_format = length != STORE_FILE_SIZE;
+    *present = 1;
+    secure_wipe_bytes(data, sizeof(data));
+    secure_wipe_bytes(slot_seqs, sizeof(slot_seqs));
     return 1;
 }
 
@@ -529,9 +592,87 @@ int pqfold_mstore_io_write(const pqfold_monotonic_store* store,
     return ok;
 }
 
+static int write_record_slot(const pqfold_monotonic_store* store,
+                             const uint8_t record[STORE_RECORD_SIZE],
+                             int slot, int create)
+{
+    const uint8_t* data = record;
+    const size_t data_len = STORE_RECORD_SIZE;
+    const uint64_t offset = (uint64_t)slot * STORE_RECORD_SIZE;
+    int ok = 0;
+    if (create) {
+        /* Publish the first file atomically so an interrupted creation leaves no partial store. */
+        uint8_t initial[STORE_FILE_SIZE];
+        memset(initial, 0, sizeof(initial));
+        memcpy(initial, record, STORE_RECORD_SIZE);
+        ok = pqfold_mstore_io_write(store, initial, sizeof(initial));
+        secure_wipe_bytes(initial, sizeof(initial));
+        return ok;
+    }
+    if (!STORE_PHASE(PQFOLD_MSTORE_BEFORE_WRITE))
+        return 0;
+#ifdef _WIN32
+    {
+        wchar_t* wide = wide_path(store->path);
+        HANDLE file = INVALID_HANDLE_VALUE;
+        LARGE_INTEGER position;
+        BY_HANDLE_FILE_INFORMATION info;
+        DWORD written = 0;
+        size_t completed = 0;
+        if (wide) {
+            file = CreateFileW(wide, GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+            free(wide);
+        }
+        if (file != INVALID_HANDLE_VALUE &&
+            (!GetFileInformationByHandle(file, &info) ||
+             (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)) {
+            (void)CloseHandle(file);
+            return 0;
+        }
+        if (file != INVALID_HANDLE_VALUE) {
+            position.QuadPart = (LONGLONG)offset;
+            ok = SetFilePointerEx(file, position, NULL, FILE_BEGIN) != 0;
+            while (ok && completed < data_len) {
+                ok = WriteFile(file, data + completed,
+                               (DWORD)(data_len - completed), &written, NULL) != 0;
+                if (!ok || written == 0) break;
+                completed += written;
+                written = 0;
+            }
+            ok = ok && completed == data_len && STORE_PHASE(PQFOLD_MSTORE_AFTER_WRITE);
+            if (ok) ok = FlushFileBuffers(file) != 0;
+            if (ok) ok = STORE_PHASE(PQFOLD_MSTORE_AFTER_FILE_SYNC);
+            if (!CloseHandle(file)) ok = 0;
+            if (ok) ok = STORE_PHASE(PQFOLD_MSTORE_AFTER_RENAME);
+        }
+    }
+#else
+    {
+        int fd = open(store->path, O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+        size_t completed = 0;
+        if (fd >= 0) {
+            while (completed < data_len) {
+                ssize_t count = pwrite(fd, data + completed, data_len - completed,
+                                       (off_t)(offset + completed));
+                if (count < 0 && errno == EINTR) continue;
+                if (count <= 0) break;
+                completed += (size_t)count;
+            }
+            ok = completed == data_len && STORE_PHASE(PQFOLD_MSTORE_AFTER_WRITE);
+            if (ok) ok = fsync(fd) == 0;
+            if (ok) ok = STORE_PHASE(PQFOLD_MSTORE_AFTER_FILE_SYNC);
+            if (close(fd) != 0) ok = 0;
+            if (ok) ok = STORE_PHASE(PQFOLD_MSTORE_AFTER_RENAME);
+        }
+    }
+#endif
+    return ok;
+}
+
 static int write_record(const pqfold_monotonic_store* store,
                         uint32_t max_gen, uint32_t valid_mask,
-                        const uint64_t seqs[4])
+                        const uint64_t seqs[4], int* active_slot)
 {
     static const uint8_t magic[8] = {'P', 'Q', 'F', 'M', 'S', 'T', '0', '2'};
     uint8_t record[STORE_RECORD_SIZE];
@@ -544,7 +685,8 @@ static int write_record(const pqfold_monotonic_store* store,
     store_u32_be(record + 16, valid_mask);
     for (i = 0; i < 4; ++i) store_u64_be(record + 20 + i * 8, seqs[i]);
     hmac_sha256(store->key, record, STORE_BODY_SIZE, record + STORE_BODY_SIZE);
-    ok = pqfold_mstore_io_write(store, record, sizeof(record));
+    *active_slot = store->has_state ? store->active_slot ^ 1 : 0;
+    ok = write_record_slot(store, record, *active_slot, !store->has_state);
     secure_wipe_bytes(record, sizeof(record));
     return ok;
 }
@@ -561,6 +703,7 @@ int pqfold_mstore_open_ex(pqfold_monotonic_store* store, const char* path,
 {
     size_t length;
     int present = 0;
+    int active_slot = 0, legacy_format = 0;
     uint32_t max_gen = 0, valid_mask = 0;
     uint64_t seqs[4] = {0, 0, 0, 0};
     if (store == NULL) return 0;
@@ -577,7 +720,9 @@ int pqfold_mstore_open_ex(pqfold_monotonic_store* store, const char* path,
     memcpy(store->path, path, length + 1);
     memcpy(store->key, seal_key, sizeof(store->key));
     store->lease_size = lease_size;
-    if (!lock_store(store) || !read_record(store, &present, &max_gen, &valid_mask, seqs)) {
+    if (!lock_store(store) ||
+        !read_record(store, &present, &max_gen, &valid_mask, seqs,
+                     &active_slot, &legacy_format)) {
         store->failed = 1;
         unlock_store(store);
         secure_wipe_bytes(seqs, sizeof(seqs));
@@ -586,6 +731,8 @@ int pqfold_mstore_open_ex(pqfold_monotonic_store* store, const char* path,
     store->has_state = present;
     store->max_gen = max_gen;
     store->valid_mask = valid_mask;
+    store->active_slot = active_slot;
+    store->legacy_format = legacy_format;
     memcpy(store->seqs, seqs, sizeof(seqs));
     memcpy(store->persisted_limits, seqs, sizeof(seqs));
     secure_wipe_bytes(seqs, sizeof(seqs));
@@ -602,12 +749,16 @@ void pqfold_mstore_close(pqfold_monotonic_store* store)
 static int disk_matches_store(const pqfold_monotonic_store* store)
 {
     int present = 0;
+    int active_slot = 0, legacy_format = 0;
     uint32_t max_gen = 0, valid_mask = 0;
     uint64_t seqs[4] = {0, 0, 0, 0};
-    int ok = read_record(store, &present, &max_gen, &valid_mask, seqs) &&
+    int ok = read_record(store, &present, &max_gen, &valid_mask, seqs,
+                         &active_slot, &legacy_format) &&
         present == store->has_state &&
         (!present || (max_gen == store->max_gen && valid_mask == store->valid_mask &&
                       memcmp(seqs, store->persisted_limits, sizeof(seqs)) == 0));
+    (void)active_slot;
+    (void)legacy_format;
     secure_wipe_bytes(seqs, sizeof(seqs));
     return ok;
 }
@@ -617,6 +768,7 @@ int pqfold_mstore_callback(void* ctx, uint32_t generation, uint64_t seq)
     pqfold_monotonic_store* store = (pqfold_monotonic_store*)ctx;
     uint32_t max_gen, valid_mask;
     uint64_t seqs[4], limits[4], limit;
+    int active_slot = 0;
     unsigned idx, i;
     if (store == NULL || store->failed || store->path[0] == '\0') return 0;
     if (seq == 0) return 0;
@@ -673,7 +825,8 @@ int pqfold_mstore_callback(void* ctx, uint32_t generation, uint64_t seq)
         limits[idx] = limit;
         valid_mask |= 1u << idx;
     }
-    if (!disk_matches_store(store) || !write_record(store, max_gen, valid_mask, limits)) {
+    if (!disk_matches_store(store) ||
+        !write_record(store, max_gen, valid_mask, limits, &active_slot)) {
         secure_wipe_bytes(seqs, sizeof(seqs));
         secure_wipe_bytes(limits, sizeof(limits));
         store->failed = 1;
@@ -682,6 +835,8 @@ int pqfold_mstore_callback(void* ctx, uint32_t generation, uint64_t seq)
     store->has_state = 1;
     store->max_gen = max_gen;
     store->valid_mask = valid_mask;
+    store->active_slot = active_slot;
+    store->legacy_format = 0;
     memcpy(store->seqs, seqs, sizeof(seqs));
     memcpy(store->persisted_limits, limits, sizeof(limits));
     secure_wipe_bytes(seqs, sizeof(seqs));

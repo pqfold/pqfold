@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(pqfold_v2_gate1a VERSION 2.4.0 LANGUAGES C CXX)
+project(pqfold_v2_gate1a VERSION 2.4.1 LANGUAGES C CXX)
 
 include(CTest)
 include(GNUInstallDirs)
@@ -168,7 +168,8 @@ if(BUILD_TESTING)
     set_target_properties(test_monotonic_store PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_include_directories(test_monotonic_store PRIVATE examples)
     target_compile_definitions(test_monotonic_store PRIVATE PQFOLD_MSTORE_TESTING)
-    foreach(case amortization crash_matrix locking overflow window anti_clobber format_compatibility)
+    foreach(case amortization crash_matrix locking overflow window anti_clobber format_compatibility
+                 ab_powerloss_recovery)
         add_test(NAME monotonic_${case} COMMAND test_monotonic_store ${case})
     endforeach()
     add_executable(test_tpm_store tests/test_tpm_store.c examples/pqfold_tpm_store.c

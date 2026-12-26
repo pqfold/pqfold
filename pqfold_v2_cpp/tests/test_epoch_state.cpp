@@ -133,6 +133,26 @@ void nack_cooldown_and_pending() {
     check(a.fec.loss.p_hat() == cloned->fec.loss.p_hat(), "duplicate feedback changed EWMA");
     check(a.outbound.at(42).queued == 0, "duplicate feedback queued shards");
 }
+void deep_nack_cooldown_uses_rtt() {
+    Key32 root{}, h0{};
+    EpochState epoch(0, root, h0, text("A"), text("B"), 1, 0.25);
+    const PqBuffer deep_payload(7241, 42), fast_payload(3208, 24);
+    epoch.queue_fec(42, 0x12, deep_payload, 0);
+    epoch.queue_fec(43, 0x11, fast_payload, 0);
+    epoch.has_rtt = true;
+    epoch.srtt_ms = 50;
+    epoch.rto_ms = 2000;
+    epoch.feedback(42, 16, 1, 1);
+    epoch.feedback(43, 8, 1, 2);
+    const auto deep_before = epoch.outbound.at(42).queued;
+    const auto fast_before = epoch.outbound.at(43).queued;
+    epoch.feedback(42, 32, 151, 3);
+    epoch.feedback(43, 32, 151, 4);
+    check(epoch.outbound.at(42).queued > deep_before,
+          "DeepKEM NACK waited for the backed-off C0 RTO");
+    check(epoch.outbound.at(43).queued == fast_before,
+          "ordinary C0 FEC cooling changed with the RTT shortcut");
+}
 void epoch_cell_limit() {
     PqBackend backend;
     DeepManager deep(backend, Role::initiator);
@@ -351,6 +371,7 @@ void secret_wipe_before_storage_release() {
 }
 int main() {
     try { run(); nack_burst(); nack_cooldown_and_pending(); epoch_cell_limit();
+          deep_nack_cooldown_uses_rtt();
           rto_and_window_boundaries(); incomplete_c0_fec_does_not_degrade_epoch();
           rtt_not_poisoned_by_hol_retransmit();
           rtt_uses_newest_clean_frame_once(); c0_loss_samples(); secret_wipe_before_storage_release(); }

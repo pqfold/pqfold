@@ -166,10 +166,7 @@ void NodeFsm::release_drain(std::uint32_t generation) {
     auto found = drains_.find(generation);
     if (found == drains_.end())
         throw std::logic_error("unknown drain");
-    // App C0 ordering is protected by the sender's blocking generation; opened
-    // FEC assemblies prevent early release. Control FEC with no received shard
-    // can still arrive after release and will be rejected as too old; an
-    // unconfirmed local DeepKEM offer can be replaced in a later cycle.
+    // An unconfirmed local DeepKEM offer may be abandoned at the drain deadline.
     bool requeued = false;
     try {
         for (const auto &[seq, entry] : found->second->unacked) {
@@ -199,6 +196,29 @@ void NodeFsm::release_drain(std::uint32_t generation) {
             it = inbound_.erase(it);
         else
             ++it;
+}
+void NodeFsm::release_confirmed_drains(std::uint64_t now, bool expired_responses_only) {
+    for (auto it = drains_.begin(); it != drains_.end();) {
+        const auto generation = it->first;
+        const auto &drain = *it++->second;
+        bool response = false, response_pending = false;
+        for (const auto &[id, out] : drain.outbound) {
+            (void)id;
+            if (out.stream != 0x13)
+                continue;
+            response = true;
+            // A retained DeepCT is best effort: after its FEC deadline the peer has
+            // dropped this epoch and a later DeepKEM cycle replaces the exchange.
+            try {
+                out.fec->check_deadline(now);
+                response_pending = true;
+            } catch (const FecTimeout &) {
+            }
+        }
+        if (drain.peer_seen_next_gen && !drain.has_unacked_app() && !has_inbound_fec(generation) &&
+            !response_pending && (!expired_responses_only || response))
+            release_drain(generation);
+    }
 }
 bool NodeFsm::has_inbound_fec(std::uint32_t generation) const {
     const auto it = inbound_.lower_bound({generation, 0});
@@ -287,6 +307,7 @@ void NodeFsm::expire(std::uint64_t now) {
         else
             ++it;
     }
+    release_confirmed_drains(now, true);
     if (init_timed_out_) {
         epoch_.reset();
         early_.clear();
@@ -323,7 +344,9 @@ void NodeFsm::send(Bytes data, std::uint64_t now) {
     const bool c0_fec = loss >= 0.02;
     const std::size_t chunk = c0_fec ? 434 : 452;
     const auto count = data.size() / chunk + (data.size() % chunk != 0);
-    if (epoch_ && (count > kC0WindowMax || epoch_->unacked.size() > kC0WindowMax - count))
+    constexpr auto app_limit = kC0WindowMax - 1;
+    if (epoch_ && count &&
+        (count > app_limit || epoch_->unacked.size() > app_limit - count))
         throw WindowFull();
     now = clock_now(now);
     expire(now);
@@ -332,7 +355,7 @@ void NodeFsm::send(Bytes data, std::uint64_t now) {
         throw std::runtime_error("session not ready");
     if (deep_->deep_overdue())
         throw std::runtime_error("DeepKEM overdue");
-    if (count > kC0WindowMax || epoch_->unacked.size() > kC0WindowMax - count)
+    if (count && (count > app_limit || epoch_->unacked.size() > app_limit - count))
         throw WindowFull();
     if (count > std::numeric_limits<std::uint64_t>::max() - epoch_->tx_seq ||
         epoch_->nonce > kMaxEpochCells || count > kMaxEpochCells - epoch_->nonce)
@@ -687,25 +710,15 @@ RxStatus NodeFsm::receive_active(EpochState &e, std::span<const std::uint8_t, 57
         }
         if (init_->hs_a_cached())
             init_->erase_handshake_key();
-        if (&e == epoch_.get()) {
-            for (auto it = drains_.begin(); it != drains_.end();) {
-                const auto g = it->first;
-                auto &drain = *it->second;
-                ++it;
-                if (g < e.generation) {
-                    if (drain.has_unacked_app() || has_inbound_fec(g))
-                        drain.peer_seen_next_gen = true;
-                    else
-                        release_drain(g);
-                }
-            }
-        }
+        if (&e == epoch_.get())
+            for (auto &[g, drain] : drains_)
+                if (g < e.generation)
+                    drain->peer_seen_next_gen = true;
     } else if (result.inner.kind == 2)
         receive_fec(e, result.inner, now);
     else if (result.inner.kind == 6)
         e.receive_c0_fec(result.inner, now);
-    if (&e != epoch_.get() && e.peer_seen_next_gen && !e.has_unacked_app() && !has_inbound_fec(e.generation))
-        release_drain(e.generation);
+    release_confirmed_drains(now);
     try_commit_pending(now);
     return RxStatus::new_accept;
 }
@@ -820,32 +833,22 @@ RxStatus NodeFsm::rx_cell(std::span<const std::uint8_t, 576> cell, Bytes addr, s
                                  : (drains_.contains(generation) ? drains_.at(generation).get() : nullptr);
         if (!target && epoch_->generation != std::numeric_limits<std::uint32_t>::max() &&
             generation == epoch_->generation + 1 && epoch_->candidate) {
-            auto probe =
-                std::make_unique<EpochState>(generation, epoch_->candidate->rk_next, h0_, identity_->node_id,
-                                             identity_->peer_id, epoch_->direction, config_.ewma_alpha);
-            SliceWipe wipe{rx_scratch_->data(), rx_scratch_->size()};
-            auto trial = probe->rx->receive(probe->rx_key, h0_, cell, 0, *rx_scratch_);
-            wipe.len = trial.delivered;
-            pqfold_v2::detail::WipeGuard trial_guard(trial.inner.raw);
-            if (trial.status != ChainStatus::new_accept || trial.inner.kind != 1 ||
-                probe->rx->contiguous() != 1 ||
-                !probe->sack_is_possible(trial.inner.peer_rx_ack, trial.inner.sack_mask()) ||
-                !deep_->knows_ack(trial.inner.deep_ack_id))
+            auto key = cell_key(epoch_->candidate->rk_next, h0_, generation, identity_->peer_id,
+                                identity_->node_id);
+            pqfold_v2::detail::WipeGuard key_guard(key);
+            auto trial = open_cell(key, cell, h0_, identity_->peer_id, identity_->node_id);
+            pqfold_v2::detail::WipeGuard trial_guard(trial.raw);
+            if (cell[1] != 3 - epoch_->direction || trial.kind != 1 || trial.c0_seq != 1 ||
+                trial.peer_rx_ack || trial.sack_mask() || !deep_->knows_ack(trial.deep_ack_id) ||
+                !equal(trial.parent(), c0_initial(h0_, generation, identity_->peer_id, identity_->node_id)))
                 return RxStatus::rejected;
             epoch_->fold_acked = true;
             if (epoch_->fold && epoch_->fold->has_local() && epoch_->fold->local_bind() != NO_DEEP_BINDING)
                 deep_->confirm_ack(epoch_->fold->local_bind());
-            for (auto it = drains_.begin(); it != drains_.end();) {
-                const auto g = it->first;
-                auto &drain = *it->second;
-                ++it;
-                if (g < generation) {
-                    if (drain.has_unacked_app() || has_inbound_fec(g))
-                        drain.peer_seen_next_gen = true;
-                    else
-                        release_drain(g);
-                }
-            }
+            for (auto &[g, drain] : drains_)
+                if (g < generation)
+                    drain->peer_seen_next_gen = true;
+            release_confirmed_drains(now);
             if (!can_commit_next())
                 return RxStatus::rejected;
             commit(now);
@@ -1186,6 +1189,7 @@ NodeInfo NodeFsm::info() const {
     const bool can_send = epoch_ && (state_ == NodeState::active ||
                                      (state_ == NodeState::init && config_.role == Role::initiator &&
                                       config_.mode == SessionMode::fast_start_1rtt));
+    constexpr auto app_limit = kC0WindowMax - 1;
     return {state_,
             epoch_ ? epoch_->generation : 0,
             epoch_ ? epoch_->tx_seq : 0,
@@ -1196,7 +1200,8 @@ NodeInfo NodeFsm::info() const {
             epoch_ ? std::max(epoch_->fec.loss.p_hat(), epoch_->c0_loss.p_hat())
                    : (init_ ? init_->p_hat() : 0),
             init_ && init_->hs_a_cached(),
-            can_send ? static_cast<std::uint32_t>(kC0WindowMax - epoch_->unacked.size()) : 0u,
+            can_send && epoch_->unacked.size() < app_limit
+                ? static_cast<std::uint32_t>(app_limit - epoch_->unacked.size()) : 0u,
             can_send ? static_cast<std::uint32_t>(kC0WindowMax) : 0u};
 }
 const Key32 &NodeFsm::current_rk() const {
