@@ -12,7 +12,7 @@ on:
       tag_ref:
         description: Existing version tag to verify and package
         required: true
-        default: v2.4.0
+        default: v2.4.1
         type: string
       run_attestation:
         description: Request provenance attestation (requires repository support)
