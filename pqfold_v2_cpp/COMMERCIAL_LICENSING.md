@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# PQ-Fold v2.4.0 licensing
+# PQ-Fold v2.4.1 licensing
 
 ## Licensing and engagement tracks
 
@@ -17,7 +17,10 @@
    independence, deliverables, and terms require a separate written
    agreement; funding does not represent a completed audit.
 
-Licensing and OEM inquiries: [pqfold@proton.me](mailto:pqfold@proton.me).
+Maintained and owned by **Andrii Kostin**. Engineering evaluation harness
+(send your link profile — RTT, loss/burst pattern, bandwidth — for a
+reproducible Docker test) and OEM / `v3` mutual-NDA inquiries:
+[pqfold@proton.me](mailto:pqfold@proton.me?subject=PQ-Fold%20v2.4.1%20Link-Profile%20Benchmark).
 
 ## License model and scope
 
@@ -56,8 +59,12 @@ rights holder and licensee.
 | Single-Entity Multi-Line OEM | $75,000 USD | $120,000 USD | All internal product lines of one legal entity; excludes affiliates; perpetual for the `v2.x` major branch. |
 | Corporate Group / Custom / Redlines | Custom Quote (on request) | Custom Quote (on request) | Holding-company or subsidiary structures, requested contract redlines, or non-standard distribution. |
 
-The quoted branch scope does not include `v3.x` or later. These public
-summary terms are subject to the signed agreement and applicable law.
+The quoted branch scope covers `v2.x` (`AGPL-3.0-or-later` public baseline)
+and does not include `v3.x`. Commercial evaluation of **PQ-Fold v3**
+(stripped `pqfold_v3_eval` binary, reproducible Docker harness, and
+source-available OEM licensing under mutual NDA) is handled separately.
+These public summary terms are subject to the signed agreement and
+applicable law.
 
 ## Seven standard-license conditions
 
@@ -102,18 +109,22 @@ summary terms are subject to the signed agreement and applicable law.
 These are a commercial summary, not the agreement itself. If a term here
 conflicts with the executed agreement, the executed agreement controls.
 
-## Self-Serve Verification & Purchase Process
+## Engineering Evaluation & Licensing Process
 
-1. Evaluate the public `AGPL-3.0-or-later` build before requesting a separate
-   license. Verification materials include the local `netem_demo`, KAT
-   files under `pqfold_v2_cpp/tests/vectors/`, and the current
-   [verification summary](docs/audit_pack/VERIFICATION_SUMMARY.md).
-2. Prepare the legal entity name and address, the requested tier, and the
-   exact product-line name (for a Single Product Line OEM request).
-3. Obtain and execute a separate bilateral agreement before using the
-   software under an OEM exception.
+1. **Technical verification first (no corporate intake required):** evaluate
+   the public `v2.4.1` (`AGPL-3.0-or-later`) build using `netem_demo`, the
+   KAT vectors under `pqfold_v2_cpp/tests/vectors/`, and the
+   [verification summary](docs/audit_pack/VERIFICATION_SUMMARY.md), or send
+   your link profile (RTT, symmetric/burst loss, bandwidth) to Andrii Kostin
+   at [pqfold@proton.me](mailto:pqfold@proton.me?subject=PQ-Fold%20v2.4.1%20Link-Profile%20Benchmark)
+   to receive a reproducible Docker benchmark harness (including optional
+   black-box `pqfold_v3_eval` testing).
+2. **Bilateral OEM / NDA stage:** once technical fit is confirmed, share
+   contracting details (entity, requested tier, and named product line if
+   applicable) to execute a bilateral agreement before shipping closed
+   products under an OEM exception or reviewing `v3` source under mutual NDA.
 
-For licensing inquiries, contact [pqfold@proton.me](mailto:pqfold@proton.me).
+Direct contact (Andrii Kostin): [pqfold@proton.me](mailto:pqfold@proton.me).
 No rights are granted until a separate agreement is executed.
 
 ## Third-party materials and verification boundaries

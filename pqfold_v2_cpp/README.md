@@ -1,13 +1,16 @@
-# PQ-Fold v2.4.0
+# PQ-Fold v2.4.1
 
-**PQ-Fold is an embeddable C11 sans-IO library, not a standalone VPN.** ABI
-v2 exposes exactly 13 functions over a 41-file, 7,612-LOC audited core.
-It combines ML-KEM-1024, HQC-5, ML-DSA-87, and adaptive GF(2^8) FEC for
-post-quantum streams over lossy channels.
+**PQ-Fold is a C11 sans-IO hybrid post-quantum encrypted UDP transport library
+(`X25519 + ML-KEM-1024 + HQC-5 v5.1.0 | Ed25519 + ML-DSA-87`, `AES-256-GCM-SIV`)
+built for Embedded Linux / Companion Computers (`ARM64` / `x86_64`) and gateways,
+not a standalone VPN.** ABI v2 exposes exactly 13 functions over a 41-file,
+7,612-LOC audited core with adaptive GF(2^8) FEC for reliable streams over
+lossy radio, civil UAV, maritime/aviation VSAT, and SD-WAN links.
 
-[Quickstart](../docs/QUICKSTART.md) · [Project site](https://pqfold.github.io/pqfold/) · [Security policy](../SECURITY.md) ·
+Maintained by **Andrii Kostin** · [Quickstart](../docs/QUICKSTART.md) ·
+[Project site](https://pqfold.github.io/pqfold/) · [Security policy](../SECURITY.md) ·
 [Commercial licensing](COMMERCIAL_LICENSING.md) ·
-[pqfold@proton.me](mailto:pqfold@proton.me)
+[pqfold@proton.me](mailto:pqfold@proton.me?subject=PQ-Fold%20v2.4.1%20Link-Profile%20Benchmark)
 
 ## 60-Second Proof
 
@@ -18,48 +21,63 @@ take longer; this is a quick check, not the 30-run release result):
 python3 pqfold_v2_cpp/apps/netem_demo/bench.py --runs 1 --profiles 30% --systems pqfold_f0 --store-fs overlayfs --store-lease 64 --output "$(mktemp -d)/pqfold-30pct.jsonl"
 ```
 
+Have a specific link profile (RTT, symmetric/burst loss, bandwidth)? Send the
+parameters to [pqfold@proton.me](mailto:pqfold@proton.me?subject=PQ-Fold%20v2.4.1%20Link-Profile%20Benchmark)
+to receive a reproducible Docker evaluation harness.
+
 ## Architecture
 
 The sans-IO API leaves transport, clocks, and storage to the embedding
 application. `FrameChain` locks the session on authenticated fork evidence.
-The audited core has no OpenSSL API calls; the build uses liboqs and
+The audited core has no OpenSSL API calls; the build uses liboqs `0.17.0` and
 Monocypher. Supported build paths include x86_64, ARM64, musl, and the
 offline Rust `pqfold-sys` FFI.
+
+Everything above the core is optional and layered:
 
 | Layer | Component | What it provides |
 |---|---|---|
 | 0 — Audited core | `libpqfold_v2` ([`pqfold_v2.h`](include/pqfold_v2.h)) | Frozen sans-IO C11 core: 41 files, 7,612 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls. |
-| 1 — Modular host library | `pqfold_host` (`pqfold_v2::pqfold_host`, [`pqfold_host.h`](include/pqfold_host.h)) | Installable C11 UDP engine with a versioned `pqfold_endpoint_ops` vtable, shared framing, a 24-cell credit window, UDP roaming, file/TPM 2.0 monotonic store and statistics. |
-| 2 — Ready-to-use consumers | [`pqfold_tunnel`](#pqfold_tunnel) CLI; Rust crate [`pqfold`](bindings/rust/pqfold/README.md) | Cross-platform tunnel (`--stdio`, TCP, UDP for MAVLink/C2, Linux TUN, `--peer-file`, `--allow-roaming`, `--stats-ms`); safe zero-dependency offline Rust API over `pqfold-sys` for all 13 ABI v2 exports. |
+| 1 — Modular host library | `pqfold_host` (`pqfold_v2::pqfold_host`, [`pqfold_host.h`](include/pqfold_host.h)) | Installable C11 UDP engine with a versioned `pqfold_endpoint_ops` vtable, shared framing, credit-based flow control, UDP roaming, atomic 168-byte A/B file or TPM 2.0 monotonic store, and statistics. |
+| 2 — Ready-to-use consumers | `pqfold_tunnel` CLI ([usage](#pqfold_tunnel)); Rust crate [`pqfold`](bindings/rust/pqfold/README.md) | Cross-platform tunnel (`--stdio` for OpenSSH `ProxyCommand`, `--tcp-listen`/`--tcp-connect`, `--udp-listen`/`--udp-forward` for MAVLink/telemetry, Linux `--tun`, `--peer-file`, `--allow-roaming`, `--stats-ms`); safe zero-dependency offline Rust API over `pqfold-sys` covering all 13 ABI v2 exports (`Send`, `catch_unwind` on FFI callbacks, secret wiping on `Drop`). |
 
-See the copy-paste [Quickstart](../docs/QUICKSTART.md) for Linux/macOS and
-Windows commands.
+The copy-paste [Quickstart](../docs/QUICKSTART.md) covers keys, the three tunnel
+scenarios on Linux/macOS and Windows, and embedding through
+`pqfold_v2::pqfold_host` or the `pqfold` crate.
 
-## Target Operating Regimes
+## Target Operating Regimes & Non-Goals
 
-`libpqfold_v2` (C11 sans-IO ABI v2, 41 core files) is engineered for reliable
-post-quantum streams (`X25519 + ML-KEM-1024 + HQC-5 v5.1.0`, `ML-DSA-87`,
-`AES-256-GCM-SIV`) under channel and host conditions where standard TLS 1.3
-and QUIC degrade or stall:
+`libpqfold_v2` targets **Embedded Linux / Companion Computers (`ARM64` / `x86_64`)**
+(Jetson, Raspberry Pi, RK3588, OpenWrt gateways, civil UAV companion boards,
+maritime/aviation VSAT terminals, remote energy/industrial gateways, and
+resilient SD-WAN) where **WireGuard / TCP-VPN, QUIC, and static RS-FEC wrappers
+(such as UDPspeeder)** stall under high loss or waste bandwidth on clean links:
 
 - **Severe & bursty packet loss:** PQ-Fold f0 and f20 each completed 150/150
   transfers across the five v2.2 Arena profiles, including 40% symmetric loss
-  and burst loss. The data plane uses adaptive C0 FEC and selective repair.
+  and burst loss, using adaptive C0 FEC and selective repair.
 - **Endpoint IP/port mobility (`F01`):** authenticated peer-address migration
   with a 3× anti-amplification cap without renegotiating a full PQ handshake.
 - **Clone- and rollback-sensitive deployments:** `FrameChain` fork detection
-  (`FORK_LOCKED`) with monotonic lease-counter storage (`PQFMST02`) and a
+  (`FORK_LOCKED`) with atomic 168-byte A/B monotonic `.counter` storage
+  (`PQFMST02`, power-loss recovery and `v2.4.0` 84-byte migration) plus a
   reference `TPM 2.0 NV` backend (real hypervisor snapshot and physical TPM
   testing remain open under `R21`).
+
+**Explicit non-goals:**
+- Bare-metal microcontrollers (`STM32`, `ESP32` with 128–320 KiB SRAM).
+- Wire compatibility with browser TLS 1.3, DTLS 1.3, or RFC QUIC.
+- Ultra-narrowband links (e.g., LoRa at single-digit kbit/s, where a ~30 KB PQ handshake exceeds airtime budgets).
+- Cryptographic deniability (`Deniability = non-goal`): non-repudiable device authentication (`Ed25519 + ML-DSA-87`) is intentional for civil UAV, VSAT, and industrial gateway deployments.
 
 <!-- ARENA_V22_START -->
 ## Four-way Arena v2.2 (`6d227e5`, n=10)
 
 The Arena and stability figures below are the pre-`v2.4.0` baseline measured on
-the v2.2.x core. `v2.4.0` changes only `pure_ack` retransmit scheduling; on the
-patched core PQ-Fold f0/f20 completed 18/18 lossy trials (30%, 40%, `gemodel`;
-3 runs each, same parity as the `v2.2.2` core) and an idle tunnel emits
-0 cells/s (0 B/s).
+the v2.2.x core. `v2.4.0` fixed idle `pure_ack` scheduling (0 B/s idle) with
+18/18 lossy parity (`30%`, `40%`, `gemodel`), and `v2.4.1` is a wire-compatible
+LTS patch fixing DeepKEM drain ownership (`BUG-001`), deep-FEC NACK timing
+(`OBS-016`), and atomic 168-byte A/B `.counter` persistence.
 
 ![Arena v2.2 completion and p95 latency](docs/assets/arena-v22-comparison.svg)
 
@@ -71,15 +89,23 @@ patched core PQ-Fold f0/f20 completed 18/18 lossy trials (30%, 40%, `gemodel`;
 | 40% | 10/10; 2929.82; 6.01x | 10/10; 3134.18; 6.84x | 0/10; n/a; n/a | 4/10; 44061.20; 2.51x | 0/10; n/a; n/a |
 | gemodel | 10/10; 1233.97; 4.32x | 10/10; 1538.84; 4.66x | 9/10; 20717.82; 1.66x | 8/10; 7402.36; 1.85x | 9/10; 8251.22; 1.42x |
 
-Each cell is **completion; p95 milliseconds; median wire ratio**. Percentiles and wire ratios cover successful trials only; p95 is nearest-rank. Wire ratio is total endpoint transmitted bytes divided by the 65,536-byte payload. This five-system, 250-trial baseline used 10 trials per system/profile. Both are bounded local system comparisons, not Internet performance or equivalent-security claims. WireGuard/TCP uses classical X25519, not a PQ KEM.
+Each cell is **completion; p95 milliseconds; median total wire ratio**.
+Percentiles and wire ratios cover successful trials only; p95 is nearest-rank.
+**Handshake vs. steady-state overhead:** total wire ratio divides all endpoint
+transmitted bytes by the short **65,536-byte** payload, so the `2.44x` figure at
+0% includes the **one-time ~30 KB hybrid PQ handshake** (`X25519 + ML-KEM-1024 +
+HQC-5` + `Ed25519 + ML-DSA-87`) amortized over only 64 KiB, rather than
+steady-state streaming overhead (framing overhead on steady-state cells is
+576-byte fixed cells with 0% FEC at 0% loss). WireGuard/TCP uses classical
+X25519, not a PQ KEM.
 
-For selected loss cases, p95 is 3.6x lower for f20 than PQ-TLS at 15% (793.82 vs 2827.64 ms; both 10/10) and 46.1x lower for f0 than WireGuard/TCP at 30% (1315.91 vs 60607.99 ms; 10/10 vs 5/10). These are conditional comparisons, not a universal speedup; at 0% PQ-TLS and WireGuard/TCP have lower p95. The C11 ABI v2 is frozen at 13 exported functions.
+For selected loss cases, p95 is 3.6x lower for f20 than PQ-TLS at 15% (793.82 vs 2827.64 ms; both 10/10) and 46.1x lower for f0 than WireGuard/TCP at 30% (1315.91 vs 60607.99 ms; 10/10 vs 5/10). These are conditional local comparisons, not Internet performance or equivalent-security claims; at 0% PQ-TLS and WireGuard/TCP have lower p95 on 64 KiB bursts. The C11 ABI v2 is frozen at 13 exported functions.
 
 ## PQ-Fold stability confirmation (v2.2.1, n=30)
 
 The independent confirmation ran on core `1f6e93d`, with overlayfs storage
 and lease 64. Each cell reports **completion; p50/p95 milliseconds; median
-wire ratio**.
+total wire ratio** (including the one-time PQ handshake over 64 KiB).
 
 | Profile | PQ-Fold f0 | PQ-Fold f20 |
 |---|---|---|
@@ -99,8 +125,34 @@ is a cell-count boundary, not a 20 ms timer.
 Across all 150 trials, f0 measured p50/p95 894.67/2,119.53 ms and median
 wire ratio 4.0303x; f20 measured 914.22/2,347.17 ms and 4.5160x.
 
-Details and open gates: [v2.2.2 release notes](docs/RELEASE_NOTES_V2_2_2.md) and [R13 timing analysis](docs/audit_pack/R13_TIMING_ANALYSIS.md).
+Details and open gates: [v2.4.1 release notes](docs/RELEASE_NOTES_V2_4_1.md),
+[v2.2.2 release notes](docs/RELEASE_NOTES_V2_2_2.md), and
+[R13 timing analysis](docs/audit_pack/R13_TIMING_ANALYSIS.md).
 <!-- ARENA_V22_END -->
+
+## Next-Generation PQ-Fold v3 (Commercial Preview — Black-Box Metrics)
+
+`v2.4.1` is the frozen public `AGPL-3.0-or-later` LTS reference. In parallel,
+a proprietary C++20 `0-alloc` sans-IO core (**PQ-Fold v3**) is available for
+commercial evaluation (stripped `pqfold_v3_eval` binary / Docker harness) and
+source-available OEM licensing under mutual NDA:
+
+- **Single-engine steady-state efficiency:** `~1.155x` steady-state wire
+  overhead on clean links (`0%` FEC tax), `0 B/s` idle, `~2.6 Gbit/s`
+  single-core (`seal + receive`), transport arena `~236 KiB` (compact) to
+  `~5 MiB` (wide-window), and a `0 HoL` real-time datagram channel alongside
+  the reliable anti-fork stream.
+- **Comparative simulation results (`n = 20` seeds, local DES):** `1.8–8.4x`
+  faster than BBRv3 without FEC on lossy/GEO/UAV links; on GEO VSAT
+  (`600 ms` RTT, `2%` loss) median throughput `13.42 Mbit/s` vs `3.71 Mbit/s`
+  for static RS-FEC (`20:10` and `20:20` UDPspeeder-style models); on `40%`
+  loss (`64 KiB`) median completion `430.8 ms` vs `1,146.0 ms` (`20:10`) and
+  `823.6 ms` (`20:20`).
+- **Formal verification:** `ProVerif 2.05` `52/52` queries proven and bounded
+  state-space exploration (`4.24M` states, `0` invariant violations).
+
+To test `v2.4.1` or `pqfold_v3_eval` against your link profile, contact
+Andrii Kostin at [pqfold@proton.me](mailto:pqfold@proton.me?subject=PQ-Fold%20v3%20Evaluation%20Harness).
 
 ## Local channel simulator
 
@@ -159,7 +211,7 @@ include(FetchContent)
 set(PQFOLD_OQS_DIR "/opt/liboqs" CACHE PATH "" FORCE)
 FetchContent_Declare(pqfold
   GIT_REPOSITORY https://github.com/pqfold/pqfold.git
-  GIT_TAG v2.4.0
+  GIT_TAG v2.4.1
   SOURCE_SUBDIR pqfold_v2_cpp
 )
 FetchContent_MakeAvailable(pqfold)
@@ -167,14 +219,14 @@ target_link_libraries(my_app PRIVATE pqfold_v2::pqfold_v2)
 ```
 
 For installed builds, link with `pkg-config --cflags --libs pqfold_v2`.
-To reuse the host engine with your own endpoint module, install a `main`
-build (Layers 1–2 are newer than the `v2.2.2` tag) and
+To reuse the host engine with your own endpoint module, install a `v2.4.1` (or `main`)
+build and
 use `find_package(pqfold_v2 CONFIG REQUIRED COMPONENTS host)` with
 `target_link_libraries(my_host PRIVATE pqfold_v2::pqfold_host)`; see
-[`tests/host_consumer`](tests/host_consumer/main.c) and the
-[host endpoint contract](docs/EMBEDDING_GUIDE.md#host-endpoints-c11).
-Rust applications can use the safe offline [`pqfold`](bindings/rust/pqfold/README.md)
-crate or the raw `pqfold-sys` crate at `bindings/rust/pqfold-sys`; set
+[`tests/host_consumer`](tests/host_consumer/main.c).
+Rust applications can use the safe offline
+[`pqfold`](bindings/rust/pqfold/README.md) crate or the raw
+`pqfold-sys` crate at `bindings/rust/pqfold-sys`; set
 `PQFOLD_LIB_DIR` and `PQFOLD_OQS_LIB_DIR` to the
 installed components.
 
@@ -182,29 +234,29 @@ installed components.
 
 | Check | Recorded result and boundary |
 |---|---|
-| Windows x64 MSVC Release | 36/36 CTests; exactly 13 DLL exports. |
-| Linux x86_64 Docker verify | 36/36 CTests; exactly 13 dynamic exports. |
-| Linux ARM64 native (`ubuntu-24.04-arm`, Arm Neoverse-N2) | 36/36 CTests (full `verify` target: examples, downstream CMake/pkg-config, offline Rust FFI); 13 AArch64 dynamic exports; `aes`/`pmull` HWCAPs (closes R19 on `main` commit `811250e`, unchanged 41-file core). |
+| Windows x64 MSVC Release (`v2.4.1`) | 38/38 CTests (incl. 8/8 A/B monotonic store tests); 13 DLL exports; 4/4 release-bundle tests. |
+| Linux x86_64 Docker verify (`v2.4.1`) | 37/37 CTests on GCC 13 and Clang 18; exactly 13 dynamic exports; 4/4 release-bundle tests. |
+| Linux ARM64 native (`ubuntu-24.04-arm`, Arm Neoverse-N2) | 37/37 CTests (full `verify` target: examples, downstream CMake/pkg-config, offline Rust FFI); 13 AArch64 dynamic exports; `aes`/`pmull` HWCAPs (closes R19). |
 | Linux ARM64 QEMU `-cpu max` | 7/7 selected GCC cross-build tests; `(ARMv8 hardware)` AES/POLYVAL; 13 exports; cross-compile emulation check retained alongside native ARM64. |
-| Historical snapshots | `v2.0.2-rc2`/`28800bf`: Windows and Linux 28/28 CTests, 10 exports; this is retained only as a historical attribution. |
 | ProVerif 2.05 | 21 reachable, 25 security queries proven, 0 unproved under the modeled assumptions. |
 | Fuzzing / Memcheck / TIMECOP | R17: 3 libFuzzer ASan/UBSan targets completed 3.3M+ runs with 0 crashes; Valgrind Memcheck passed 12/12 with 0 errors; `fuzz_timecop` on `54dd768` reported 0 errors for branchless POLYVAL. The external raw log SHA-256 is recorded in [R17_FUZZ_MEMCHECK_REPORT.md](docs/audit_pack/R17_FUZZ_MEMCHECK_REPORT.md). |
+| Historical v2.0.2-rc2 snapshot | Windows and Linux 28/28 CTests, 10 exports. This line is retained only as a historical snapshot attribution. |
 
 ## Scope & open gates
 
-No independent external audit has been completed. The v2.4.0 profile uses
-liboqs 0.17.0, HQC-5 v5.1.0, ML-KEM-1024, ML-DSA-87, and 0 custom
+No independent external audit has been completed. The `v2.4.1` profile uses
+liboqs `0.17.0`, HQC-5 `v5.1.0`, ML-KEM-1024, and ML-DSA-87, with 0 custom
 cryptographic primitives in the core. Independent audits R02/R10 and real KVM/TPM R21 remain open (R19 closed on
 native Arm Neoverse-N2 CI; R13 closed in `v2.2.2` via multi-platform timing
 and codegen verification — empirical evidence, not a formal constant-time
-proof; bare-metal embedded boards remain outside CI). The public security
-contact is [pqfold@proton.me](mailto:pqfold@proton.me).
+proof; bare-metal microcontrollers remain outside scope). The public project
+and security contact is Andrii Kostin at [pqfold@proton.me](mailto:pqfold@proton.me).
 Roaming validates a new peer address with an encrypted Layer 0 path
 challenge (`pack_path(4/5)`, 8-byte random token) and a 3x
 anti-amplification credit before switching the send address. An active
 on-path relay can still forward the probe and its reply, the same limit as
 QUIC path validation.
-The S2B netem demo includes the tunnel and FEC/NACK regression. Its live
+The netem demo includes the tunnel and FEC/NACK regression. Its live
 `.counter` rollback check fails closed (`PQFOLD_STATUS_ROLLBACK_REJECTED`)
 at the lease boundary: `--store-lease 1` rejects the rolled-back file
 immediately and the default lease 64 rejects it at the next boundary. This
@@ -310,8 +362,11 @@ so reopening an existing store may reject it rather than resume automatically.
 Within a lease, a RAM-only rollback can replay up to `lease_size - 1`
 previously issued sequence positions; anti-clobber checks occur on renewal,
 not on the in-memory fast path. Full VM/storage rollback requires an external
-monotonic anchor. After rename but before directory sync, power loss may leave
-either version; the new lease is not issued until the disk cycle succeeds.
+monotonic anchor. In `v2.4.1`, the `.counter` file is an authenticated 168-byte A/B pair of
+84-byte records: initial creation is published atomically, updates alternate
+slots without a per-update rename, and a single damaged or interrupted slot
+recovers from the valid peer (existing 84-byte `v2.4.0` files migrate on
+first write). The new lease is not issued until the disk flush succeeds.
 
 The root `LICENSES/` directory contains SPDX texts and three test-vector
 LicenseRef notices. The consolidated

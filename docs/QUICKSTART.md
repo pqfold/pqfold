@@ -1,14 +1,14 @@
 <!-- SPDX-FileCopyrightText: 2026 Andrii Kostin (andykostin1-maker) -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# PQ-Fold v2.4.0 Quickstart
+# PQ-Fold v2.4.1 Quickstart
 
 PQ-Fold ships as three layers. Pick the highest layer that fits your product:
 
 | Layer | Component | Use it when |
 |---|---|---|
 | 0 — Audited core | `libpqfold_v2` (`pqfold_v2::pqfold_v2`, [`pqfold_v2.h`](../pqfold_v2_cpp/include/pqfold_v2.h)) | You own transport, clocks and storage and want the frozen sans-IO C11 ABI v2 (13 functions, 41 files, 7,612 LOC, no OpenSSL API calls). |
-| 1 — Modular host library | `pqfold_host` (`pqfold_v2::pqfold_host`, [`pqfold_host.h`](../pqfold_v2_cpp/include/pqfold_host.h)) | You want the ready UDP engine (framing, 24-cell credit window, UDP roaming, file/TPM 2.0 monotonic store, statistics) and only write an endpoint module through the versioned `pqfold_endpoint_ops` vtable. |
+| 1 — Modular host library | `pqfold_host` (`pqfold_v2::pqfold_host`, [`pqfold_host.h`](../pqfold_v2_cpp/include/pqfold_host.h)) | You want the ready UDP engine (framing, credit-based flow control, UDP roaming, atomic 168-byte A/B file or TPM 2.0 monotonic store, statistics) and only write an endpoint module through the versioned `pqfold_endpoint_ops` vtable. |
 | 2 — Ready-to-use consumers | `pqfold_tunnel` CLI; safe Rust crate [`pqfold`](../pqfold_v2_cpp/bindings/rust/pqfold/README.md) | You want a tunnel today (`--stdio`, TCP, UDP, Linux TUN) or a safe offline Rust API over [`pqfold-sys`](../pqfold_v2_cpp/bindings/rust/pqfold-sys/README.md). |
 
 No independent external audit has been completed; see the
@@ -17,15 +17,17 @@ No independent external audit has been completed; see the
 ## Step 0. Build
 
 Layers 1 and 2 (`pqfold_host`, `--stdio`, `--peer-file`, `--help` and the
-`pqfold` crate) ship since `v2.3.0`. `v2.4.0` changes only `pure_ack`
-retransmit scheduling in the 41-file core (idle tunnels now emit 0 B/s).
-Build from `v2.4.0` (or `main`); the earlier `v2.2.2` tag contains only
-Layer 0, the original tunnel and `pqfold-sys`.
+`pqfold` crate) ship since `v2.3.0`. `v2.4.0` fixed idle `pure_ack` scheduling
+(0 B/s idle), and `v2.4.1` is the wire-compatible LTS patch fixing DeepKEM
+drain ownership (`BUG-001`), deep-FEC NACK timing (`OBS-016`), and atomic
+168-byte A/B `.counter` persistence with `v2.4.0` migration. Build from
+`v2.4.1` (or `main`); the earlier `v2.2.2` tag contains only Layer 0, the
+original tunnel, and `pqfold-sys`.
 
-Starting with `v2.4.0`, tagged GitHub Releases attach prebuilt host archives
-(`pqfold-host-v2.4.0-linux-x86_64.tar.gz`,
-`pqfold-host-v2.4.0-linux-arm64.tar.gz`,
-`pqfold-host-v2.4.0-windows-x64.tar.gz`) and `SHA256SUMS-host.txt` alongside
+Tagged GitHub Releases attach prebuilt host archives
+(`pqfold-host-v2.4.1-linux-x86_64.tar.gz`,
+`pqfold-host-v2.4.1-linux-arm64.tar.gz`,
+`pqfold-host-v2.4.1-windows-x64.tar.gz`) and `SHA256SUMS-host.txt` alongside
 the verification bundle (audit documents, SBOM and checksums); these archives
 are unsigned (`R24` remains open). Per-run CI builds are also uploaded by the
 [Host artifacts workflow](https://github.com/pqfold/pqfold/actions/workflows/host-artifacts.yml).

@@ -7,8 +7,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0b1018">
-  <meta name="description" content="PQ-Fold is an embeddable C11 post-quantum transport library with a frozen ABI v2 and adaptive FEC.">
-  <title>PQ-Fold | Embeddable Post-Quantum Transport</title>
+  <meta name="description" content="PQ-Fold v2.4.1: Hybrid post-quantum C11 sans-IO UDP transport (X25519 + ML-KEM-1024 + HQC-5 | Ed25519 + ML-DSA-87, AES-256-GCM-SIV) for Embedded Linux and x86_64 over lossy radio, civil UAV, VSAT, and SD-WAN links.">
+  <title>PQ-Fold v2.4.1 — Hybrid Post-Quantum Encrypted UDP Transport</title>
   <style>
     :root {
       color-scheme: dark;
@@ -202,7 +202,7 @@
 </head>
 <body>
   <header class="wrap topbar">
-    <a class="brand" href="#top"><span class="pqfold-nav-brand"><svg class="pqfold-nav-logo" xmlns="http://www.w3.org/2000/svg" viewBox="175 185 650 630" role="img" aria-label="PQ-Fold logo"><polygon points="356,408 500,326 356,470" fill="#7B8494"/><polygon points="200,500 278,450 470,642 344,642" fill="#8B94A3"/><polygon points="200,386 500,211 500,326 200,500" fill="#ECEFF4"/><polygon points="644,592 500,674 644,530" fill="#0A58C8"/><polygon points="800,500 722,550 530,358 656,358" fill="#0D6CE3"/><polygon points="800,500 800,614 500,789 500,674" fill="#00CEFF"/><polygon points="500,391 609,500 500,609 391,500" fill="#7EF3FF"/></svg>PQ-Fold</span> <span class="tag">v2.4.0</span></a>
+    <a class="brand" href="#top"><span class="pqfold-nav-brand"><svg class="pqfold-nav-logo" xmlns="http://www.w3.org/2000/svg" viewBox="175 185 650 630" role="img" aria-label="PQ-Fold logo"><polygon points="356,408 500,326 356,470" fill="#7B8494"/><polygon points="200,500 278,450 470,642 344,642" fill="#8B94A3"/><polygon points="200,386 500,211 500,326 200,500" fill="#ECEFF4"/><polygon points="644,592 500,674 644,530" fill="#0A58C8"/><polygon points="800,500 722,550 530,358 656,358" fill="#0D6CE3"/><polygon points="800,500 800,614 500,789 500,674" fill="#00CEFF"/><polygon points="500,391 609,500 500,609 391,500" fill="#7EF3FF"/></svg>PQ-Fold</span> <span class="tag">v2.4.1</span></a>
     <nav class="nav" aria-label="Main navigation">
       <a href="#evidence">Evidence</a>
       <a href="#architecture">Architecture</a>
@@ -215,14 +215,14 @@
   <main id="top" class="wrap">
     <section class="hero" style="border-top:0">
       <div>
-        <div class="eyebrow">Post-quantum transport for embedded systems</div>
+        <div class="eyebrow">Hybrid post-quantum transport for Embedded Linux / Companion Computers (ARM64 / x86_64)</div>
         <h1>Embed PQ-Fold.<br>Keep control of the stack.</h1>
-        <p class="lede">A C11 sans-IO library for post-quantum streams over lossy channels. It is an embeddable library, not a standalone VPN product.</p>
-        <p><strong>C11 ABI v2 · 13 exports · 41 core files · 7,612 LOC</strong></p>
-        <p class="caption">ML-KEM-1024 + HQC-5 + ML-DSA-87 + adaptive GF(2^8) FEC</p>
+        <p class="lede">A C11 sans-IO hybrid post-quantum UDP transport library built for lossy radio, civil UAV, maritime/aviation VSAT, and SD-WAN links where WireGuard/TCP-VPN, QUIC, and static RS-FEC stall or waste bandwidth.</p>
+        <p><strong>Hybrid: X25519 + ML-KEM-1024 + HQC-5 | Ed25519 + ML-DSA-87 · AES-256-GCM-SIV</strong></p>
+        <p class="caption">C11 ABI v2 · 13 exports · 41 core files · 7,612 LOC · Maintained by Andrii Kostin</p>
         <div class="actions">
           <a class="button primary" href="https://github.com/pqfold/pqfold">View source on GitHub</a>
-          <a class="button" href="mailto:pqfold@proton.me?subject=PQ-Fold%20v2.4.0%20Inquiry">Contact the project</a>
+          <a class="button" href="mailto:pqfold@proton.me?subject=PQ-Fold%20v2.4.1%20Link-Profile%20Benchmark">Request link-profile harness</a>
         </div>
       </div>
       <aside class="hero-card" aria-label="Project facts">
@@ -239,7 +239,7 @@
     <section id="evidence">
       <div class="eyebrow">Measured evidence</div>
       <h2>Loss behavior, shown with failures</h2>
-      <p class="section-lede">The four-way v2.2 Arena baseline (pre-v2.4.0 core) uses n=10 per system/profile; on the v2.4.0 core f0/f20 completed 18/18 lossy re-check trials with parity to v2.2.2. The separate v2.2.1 confirmation uses n=30 per profile for each PQ-Fold variant on core 1f6e93d.</p>
+      <p class="section-lede">The four-way v2.2 Arena baseline (pre-v2.4.0 core) uses n=10 per system/profile; on v2.4.0 f0/f20 completed 18/18 lossy re-check trials with parity to v2.2.2, and v2.4.1 is a wire-compatible LTS patch (BUG-001, OBS-016, atomic 168-byte A/B store). The separate v2.2.1 confirmation uses n=30 per profile on core 1f6e93d.</p>
       <figure class="chart">
         <img src="arena-v22-comparison.svg" alt="Arena v2.2 completion and p95 latency comparison. Complete failures at 40 percent loss are shown in a separate band above the 100,000 millisecond axis.">
       </figure>
@@ -271,7 +271,7 @@
           </tbody>
         </table>
       </div>
-      <p class="caption">p50 is the median; p95 uses nearest rank. Latency and wire ratios use successful trials. <code>wire_overhead_ratio</code> is total endpoint transmit bytes divided by the 65,536-byte payload.</p>
+      <p class="caption">p50 is the median; p95 uses nearest rank. Latency and wire ratios use successful trials. <code>wire_overhead_ratio</code> divides total endpoint transmit bytes by the short 65,536-byte payload, so <code>2.44x</code> at 0% includes the one-time ~30 KB hybrid PQ handshake amortized over 64 KiB rather than steady-state streaming overhead.</p>
       <p class="caption">Both variants completed 150/150 trials. The 0% f20 latency spread is consistent with transfer completion around its 20-outgoing-C0-cell fold threshold; that is not a 20 ms timer.</p>
     </section>
 
@@ -293,22 +293,22 @@
       <div class="grid-3">
         <article class="card"><h3>Sans-IO C11</h3><p>The host supplies transport, clocks, entropy, event-loop policy, and persistent storage through callbacks.</p></article>
         <article class="card"><h3>FrameChain anti-fork</h3><p>Authenticated chain conflicts lock the session rather than silently accepting a competing history.</p></article>
-        <article class="card"><h3>Portable builds</h3><p>x86_64 and native ARM64 (Arm Neoverse-N2) verification passed 36/36; ARM64/QEMU GCC cross-build passed 7/7. musl toolchains and offline Rust FFI are available.</p></article>
+        <article class="card"><h3>Portable builds</h3><p>Windows MSVC passed 38/38; Linux x86_64 (GCC 13 &amp; Clang 18) and native ARM64 (Arm Neoverse-N2) passed 37/37; ARM64/QEMU cross-build passed 7/7. musl toolchains and offline Rust FFI are available.</p></article>
       </div>
       <p class="caption">The audited core sources make no OpenSSL API calls. Native ARM64 verification runs on non-emulated Arm Neoverse-N2 silicon; QEMU cross-build is retained for GCC coverage.</p>
       <h3>Modular Host &amp; Ready-to-Use Tunnel</h3>
       <div class="grid-3">
         <article class="card"><h3>Layer 0 · Audited core</h3><p><code>libpqfold_v2</code>: frozen sans-IO C11 core, 41 files, 7,612 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls.</p></article>
-        <article class="card"><h3>Layer 1 · Modular host</h3><p><code>pqfold_host</code> (<code>pqfold_v2::pqfold_host</code>): installable C11 UDP engine with a versioned <code>pqfold_endpoint_ops</code> vtable, shared framing, a 24-cell credit window, UDP roaming, file/TPM 2.0 monotonic store and statistics.</p></article>
+        <article class="card"><h3>Layer 1 · Modular host</h3><p><code>pqfold_host</code> (<code>pqfold_v2::pqfold_host</code>): installable C11 UDP engine with a versioned <code>pqfold_endpoint_ops</code> vtable, shared framing, credit-based flow control, UDP roaming, atomic 168-byte A/B file or TPM 2.0 monotonic store, and statistics.</p></article>
         <article class="card"><h3>Layer 2 · Consumers</h3><p><code>pqfold_tunnel</code> CLI (<code>--stdio</code> for OpenSSH, TCP, UDP for MAVLink/C2, Linux TUN, <code>--peer-file</code>, <code>--allow-roaming</code>, <code>--stats-ms</code>) and the safe zero-dependency offline Rust crate <code>pqfold</code>.</p></article>
       </div>
-      <p class="caption">Layers 1 and 2 ship since <code>v2.3.0</code>; <code>v2.4.0</code> changes only <code>pure_ack</code> retransmit scheduling in the 41-file core (idle tunnels emit 0 B/s).</p>
+      <p class="caption">Layers 1 and 2 ship since <code>v2.3.0</code>; <code>v2.4.0</code> fixed idle <code>pure_ack</code> scheduling (0 B/s idle); <code>v2.4.1</code> adds DeepKEM drain ownership (<code>BUG-001</code>), deep-FEC NACK timing (<code>OBS-016</code>), and atomic 168-byte A/B <code>.counter</code> recovery.</p>
     </section>
 
     <section id="quickstart">
       <div class="eyebrow">Quickstart</div>
       <h2>Keys, then one command per side</h2>
-      <p class="section-lede">Each host creates its own 32-byte wrapping key and encrypted identity, then exchanges only its public <code>.keys</code> file over a trusted channel. Download the unsigned <code>v2.4.0</code> host archives from GitHub Releases (<code>linux-x86_64</code>, <code>linux-arm64</code>, <code>windows-x64</code>) or build from source.</p>
+      <p class="section-lede">Each host creates its own 32-byte wrapping key and encrypted identity, then exchanges only its public <code>.keys</code> file over a trusted channel. Download the unsigned <code>v2.4.1</code> host archives from GitHub Releases (<code>linux-x86_64</code>, <code>linux-arm64</code>, <code>windows-x64</code>) or build from source.</p>
       <details>
         <summary>Linux / macOS: keys</summary>
         <pre class="command"><code>umask 077
@@ -370,7 +370,7 @@ pqfold_tunnel --client 192.0.2.1 4000 --peer-file server.keys --key-file client.
 set(PQFOLD_OQS_DIR "/opt/liboqs" CACHE PATH "" FORCE)
 FetchContent_Declare(pqfold
   GIT_REPOSITORY https://github.com/pqfold/pqfold.git
-  GIT_TAG v2.4.0
+  GIT_TAG v2.4.1
   SOURCE_SUBDIR pqfold_v2_cpp
 )
 FetchContent_MakeAvailable(pqfold)
@@ -403,7 +403,7 @@ cargo test --offline -- --test-threads=1</code></pre>
       <h2>Open evaluation. Commercial OEM option.</h2>
       <div class="license-grid">
         <article class="card"><h3>Open Source / Evaluation</h3><p>Project code is available under <code>AGPL-3.0-or-later</code>. Review third-party notices and their separate terms.</p></article>
-        <article class="card"><h3>Commercial OEM</h3><p>A separate bilateral license can remove project-code copyleft obligations for closed firmware and applications. See <a href="https://github.com/pqfold/pqfold/blob/v2.4.0/pqfold_v2_cpp/COMMERCIAL_LICENSING.md">Commercial licensing</a> and contact <a href="mailto:pqfold@proton.me?subject=PQ-Fold%20v2.4.0%20Commercial%20OEM%20Inquiry">pqfold@proton.me</a> with your legal entity, target tier, and product line.</p></article>
+        <article class="card"><h3>Commercial OEM &amp; PQ-Fold v3 Preview</h3><p>A separate bilateral license removes project-code copyleft obligations for closed firmware and applications, and provides mutual-NDA evaluation access to the proprietary C++20 <code>0-alloc</code> <strong>PQ-Fold v3</strong> engine (<code>~1.155x</code> clean steady-state overhead, <code>~2.6 Gbit/s</code> single-core, <code>~236 KiB–5 MiB</code> arena, <code>0 HoL</code> telemetry channel, <code>13.42</code> vs <code>3.71 Mbit/s</code> GEO VSAT median against static RS-FEC, <code>430.8 ms</code> vs <code>823.6–1,146.0 ms</code> at 40% loss, ProVerif <code>52/52</code>, BFS <code>4.24M</code> states). Send your link profile to Andrii Kostin at <a href="mailto:pqfold@proton.me?subject=PQ-Fold%20v2.4.1%20Link-Profile%20Benchmark">pqfold@proton.me</a> to receive a reproducible Docker harness, or see <a href="https://github.com/pqfold/pqfold/blob/main/pqfold_v2_cpp/COMMERCIAL_LICENSING.md">Commercial licensing</a>.</p></article>
       </div>
       <p class="caption">Enterprise engagements can co-fund independent external review R02/R10 under a separate written scope; funding is not an audit result.</p>
     </section>
@@ -418,13 +418,13 @@ cargo test --offline -- --test-threads=1</code></pre>
       </div>
       <div class="gate">
         <h3>Open gates</h3>
-        <p>R02/R10 independent cryptographic reviews and R21 real hypervisor/monotonic-counter verification remain open (R19 native Arm Neoverse-N2 CI and R13 five-target timing/codegen analysis closed in <code>v2.2.2</code>; empirical timing is not a formal constant-time proof). No completed independent audit or certification is claimed.</p>
-        <p><a href="https://github.com/pqfold/pqfold/blob/main/SECURITY.md">Security policy</a> · <a href="https://github.com/pqfold/pqfold/blob/v2.4.0/pqfold_v2_cpp/COMMERCIAL_LICENSING.md">Commercial licensing</a> · <a href="mailto:pqfold@proton.me">pqfold@proton.me</a></p>
+        <p>R02/R10 independent cryptographic reviews and R21 real hypervisor/monotonic-counter verification remain open (R19 native Arm Neoverse-N2 CI and R13 five-target timing/codegen analysis closed in <code>v2.2.2</code>; constant-time primitives remain byte-identical in <code>v2.4.1</code>; empirical timing is not a formal constant-time proof). Explicit non-goals: bare-metal MCUs (<code>STM32</code>/<code>ESP32</code>), browser TLS/QUIC wire compatibility, and cryptographic deniability (<code>Deniability = non-goal</code>). No completed independent audit or certification is claimed.</p>
+        <p>Maintained by Andrii Kostin · <a href="https://github.com/pqfold/pqfold/blob/main/SECURITY.md">Security policy</a> · <a href="https://github.com/pqfold/pqfold/blob/main/pqfold_v2_cpp/COMMERCIAL_LICENSING.md">Commercial licensing</a> · <a href="mailto:pqfold@proton.me">pqfold@proton.me</a></p>
       </div>
     </section>
   </main>
   <footer>
-    <div class="wrap">PQ-Fold v2.4.0 · C11 ABI v2 · Results are bounded local measurements. <a href="https://github.com/pqfold/pqfold">Source repository</a></div>
+    <div class="wrap">PQ-Fold v2.4.1 · C11 ABI v2 · Maintained by Andrii Kostin · Results are bounded local measurements. <a href="https://github.com/pqfold/pqfold">Source repository</a></div>
   </footer>
 </body>
 </html>

@@ -3,12 +3,29 @@
 
 # P4D verification summary
 
+## v2.4.1 LTS patch (BUG-001, OBS-016, atomic A/B monotonic store)
+
+The `v2.4.1` wire-compatible LTS release updates three of the 41 audited core
+files (`src/internal/epoch_state.cpp` `567 -> 570`, `src/internal/node_fsm.hpp`
+`150 -> 151`, and `src/internal/node_fsm.cpp` `1276 -> 1281` LOC; total
+**41 files, 7,612 LOC**). It fixes in-flight DeepKEM response drain ownership
+bounded by its FEC deadline (`BUG-001`), repeats deep-FEC NACKs at
+`min(rto_ms, srtt_ms)` (`OBS-016`), and upgrades the `.counter` monotonic
+store to an authenticated 168-byte A/B file (atomic initial publish,
+alternating slots without per-update rename, power-loss recovery, and
+transparent migration from 84-byte `v2.4.0` files). Handshake, key schedule,
+AEAD sealing, wire format, and the 13 C11 ABI v2 exports are unchanged.
+Results: MSVC Release 38/38 CTests; Linux x86_64 Docker GCC 13 37/37 and
+Clang 18 37/37; `Dockerfile.verify` `verify` (x86_64) and `arm64-verify`
+(ARM64 QEMU) PASS; `test_monotonic_store` 8/8 (including `ab_powerloss_recovery`
+and interrupted 84->168 migration); `test_release_bundle.py` 4/4.
+
 ## v2.4.0 transport patch (idle pure-ACK loop)
 
 The `v2.4.0` release updates three of the 41 audited core files
 (`src/internal/epoch_state.hpp` `121 -> 123`, `src/internal/epoch_state.cpp`
 `558 -> 567` and `src/internal/node_fsm.cpp` `1273 -> 1276` LOC; total
-**41 files, 7,612 LOC**). A trailing `pure_ack` (C0 sequence above 1, no
+**41 files, 7,603 LOC**). A trailing `pure_ack` (C0 sequence above 1, no
 ACK-eliciting flag and no higher unacknowledged entry) is no longer
 retransmitted by timer and no longer blocks tail retransmission. It stays in
 the unacknowledged map, so the C0 chain keeps no sequence gaps. Handshake, key
