@@ -219,7 +219,7 @@
         <h1>Embed PQ-Fold.<br>Keep control of the stack.</h1>
         <p class="lede">A C11 sans-IO hybrid post-quantum UDP transport library built for lossy radio, civil UAV, maritime/aviation VSAT, and SD-WAN links where WireGuard/TCP-VPN, QUIC, and static RS-FEC stall or waste bandwidth.</p>
         <p><strong>Hybrid: X25519 + ML-KEM-1024 + HQC-5 | Ed25519 + ML-DSA-87 · AES-256-GCM-SIV</strong></p>
-        <p class="caption">C11 ABI v2 · 13 exports · 41 core files · 7,612 LOC · Maintained by Andrii Kostin</p>
+        <p class="caption">C11 ABI v2 · 13 exports · 41 core files · 7,637 LOC · Maintained by Andrii Kostin</p>
         <div class="actions">
           <a class="button primary" href="https://github.com/pqfold/pqfold">View source on GitHub</a>
           <a class="button" href="mailto:pqfold@proton.me?subject=PQ-Fold%20v2.4.1%20Link-Profile%20Benchmark">Request link-profile harness</a>
@@ -298,7 +298,7 @@
       <p class="caption">The audited core sources make no OpenSSL API calls. Native ARM64 verification runs on non-emulated Arm Neoverse-N2 silicon; QEMU cross-build is retained for GCC coverage.</p>
       <h3>Modular Host &amp; Ready-to-Use Tunnel</h3>
       <div class="grid-3">
-        <article class="card"><h3>Layer 0 · Audited core</h3><p><code>libpqfold_v2</code>: frozen sans-IO C11 core, 41 files, 7,612 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls.</p></article>
+        <article class="card"><h3>Layer 0 · Audited core</h3><p><code>libpqfold_v2</code>: frozen sans-IO C11 core, 41 files, 7,637 LOC, ABI v2 with 13 functions, 0 OpenSSL API calls.</p></article>
         <article class="card"><h3>Layer 1 · Modular host</h3><p><code>pqfold_host</code> (<code>pqfold_v2::pqfold_host</code>): installable C11 UDP engine with a versioned <code>pqfold_endpoint_ops</code> vtable, shared framing, credit-based flow control, UDP roaming, atomic 168-byte A/B file or TPM 2.0 monotonic store, and statistics.</p></article>
         <article class="card"><h3>Layer 2 · Consumers</h3><p><code>pqfold_tunnel</code> CLI (<code>--stdio</code> for OpenSSH, TCP, UDP for MAVLink/C2, Linux TUN, <code>--peer-file</code>, <code>--allow-roaming</code>, <code>--stats-ms</code>) and the safe zero-dependency offline Rust crate <code>pqfold</code>.</p></article>
       </div>
@@ -413,7 +413,7 @@ cargo test --offline -- --test-threads=1</code></pre>
       <h2>Defined boundary, open external gates</h2>
       <div class="metrics">
         <div class="metric"><strong>41</strong><span>audited core files</span></div>
-        <div class="metric"><strong>7,612</strong><span>core LOC, SHA-256 inventoried</span></div>
+        <div class="metric"><strong>7,637</strong><span>core LOC, SHA-256 inventoried</span></div>
         <div class="metric"><strong>13</strong><span>public C ABI exports</span></div>
       </div>
       <div class="gate">

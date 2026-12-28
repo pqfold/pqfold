@@ -8,7 +8,7 @@
 The `v2.4.1` wire-compatible LTS release updates three of the 41 audited core
 files (`src/internal/epoch_state.cpp` `567 -> 570`, `src/internal/node_fsm.hpp`
 `150 -> 151`, and `src/internal/node_fsm.cpp` `1276 -> 1281` LOC; total
-**41 files, 7,612 LOC**). It fixes in-flight DeepKEM response drain ownership
+**41 files, 7,637 LOC**). It fixes in-flight DeepKEM response drain ownership
 bounded by its FEC deadline (`BUG-001`), repeats deep-FEC NACKs at
 `min(rto_ms, srtt_ms)` (`OBS-016`), and upgrades the `.counter` monotonic
 store to an authenticated 168-byte A/B file (atomic initial publish,
@@ -78,7 +78,7 @@ Raw JSONL and summary files are external release evidence. See the
 ## Dependency and regression verification at `2bb5382`
 
 The five files vendored under `third_party/monocypher/` match upstream
-`55158d37f4d86a536fb807096fa9cacc7d4469db` after LF normalization, including
+`00264d3760640524f3a542d5f14d514169ac4471` after LF normalization, including
 the license file. The upstream description is `4.0.3-2-g55158d3`; the license
 is `BSD-2-Clause OR CC0-1.0`. Individual hashes and reproduction guidance
 are in [AUDIT_SCOPE.md](AUDIT_SCOPE.md).
