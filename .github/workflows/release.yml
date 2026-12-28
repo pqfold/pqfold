@@ -61,7 +61,7 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_ref || github.ref }}
           fetch-depth: 0
@@ -141,8 +141,11 @@ jobs:
           rows = re.findall(pattern, scope, re.MULTILINE)
           if len(rows) != 41 or len({row[0] for row in rows}) != 41:
               raise SystemExit("expected 41 distinct core inventory entries")
-          if sum(int(row[1]) for row in rows) != 7612:
-              raise SystemExit("core inventory line count must be 7612")
+          loc = sum(int(row[1]) for row in rows)
+          if not any(p.get("name") == "pqfold:coreScope"
+                     and p.get("value") == f"41 files; {loc} lines; see AUDIT_SCOPE.md"
+                     for p in bom["metadata"]["properties"]):
+              raise SystemExit("core inventory line count differs from SBOM")
           for name, count, expected in rows:
               blob = subprocess.run(
                   ["git", "show", f"HEAD:pqfold_v2_cpp/{name}"],
@@ -154,14 +157,14 @@ jobs:
                   or (base / name).read_bytes() != blob
               ):
                   raise SystemExit(f"fingerprint mismatch: {name}")
-          print("41/41 Git and working-tree source fingerprints match; 7612 LOC")
+          print(f"41/41 Git and working-tree source fingerprints match; {loc} LOC")
           PY
 
       - name: Build and run Linux x86_64 verification
-        run: docker build --tag pqfold-v222-verify:x86_64 --target verify -f pqfold_v2_cpp/Dockerfile.verify .
+        run: docker build --tag pqfold-verify:x86_64 --target verify -f pqfold_v2_cpp/Dockerfile.verify .
 
       - name: Build and run Linux ARM64/QEMU verification
-        run: docker build --tag pqfold-v222-verify:arm64 --target arm64-verify -f pqfold_v2_cpp/Dockerfile.verify .
+        run: docker build --tag pqfold-verify:arm64 --target arm64-verify -f pqfold_v2_cpp/Dockerfile.verify .
 
       - name: Run deterministic release-bundle tests
         run: python3 -m unittest discover -s pqfold_v2_cpp/tests -p test_release_bundle.py -v
@@ -170,7 +173,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          for image in pqfold-v222-verify:x86_64 pqfold-v222-verify:arm64; do
+          for image in pqfold-verify:x86_64 pqfold-verify:arm64; do
             if docker image inspect "$image" >/dev/null 2>&1; then
               docker image rm "$image"
             fi
@@ -185,7 +188,7 @@ jobs:
       version: ${{ needs.meta.outputs.version }}
       tag_ref: ${{ needs.meta.outputs.tag_ref }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_ref || github.ref }}
           fetch-depth: 0
@@ -206,7 +209,7 @@ jobs:
             --verify
           (cd "$RUNNER_TEMP/release-bundle" && sha256sum -c SHA256SUMS.txt)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pqfold-v${{ needs.meta.outputs.version }}-release-bundle
           path: ${{ runner.temp }}/release-bundle/
@@ -214,7 +217,7 @@ jobs:
           retention-days: 90
           overwrite: true
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: pqfold-host-*
           path: ${{ runner.temp }}/host-release
@@ -241,7 +244,7 @@ jobs:
           sha256sum "${HOST_FILES[@]}" > SHA256SUMS-host.txt
           sha256sum -c SHA256SUMS-host.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pqfold-v${{ needs.meta.outputs.version }}-host-release
           path: ${{ runner.temp }}/host-release/
@@ -293,17 +296,17 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: pqfold-v${{ needs.package.outputs.version }}-release-bundle
           path: ${{ runner.temp }}/release-bundle
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: pqfold-v${{ needs.package.outputs.version }}-host-release
           path: ${{ runner.temp }}/host-release
 
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             ${{ runner.temp }}/release-bundle/pqfold-v${{ needs.package.outputs.version }}-src.tar.gz

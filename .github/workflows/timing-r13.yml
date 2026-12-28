@@ -44,7 +44,7 @@ jobs:
             extra_cxx: "-march=armv8-a+crypto"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install toolchain and print hardware info
         shell: bash
@@ -166,7 +166,7 @@ jobs:
           summary_path.write_text("\n".join(md) + "\n", encoding="utf-8")
           PY
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: r13-${{ matrix.id }}
           path: /tmp/r13-out/

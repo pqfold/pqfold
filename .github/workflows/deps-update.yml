@@ -1,0 +1,78 @@
+name: Stable liboqs dependency updates
+
+on:
+  schedule:
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: deps-update
+
+jobs:
+  liboqs-update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and synchronize the latest stable liboqs
+        id: deps
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/sync_deps.py --resolve-latest-liboqs --write
+          python3 tools/sync_deps.py --check
+          if ! git diff --quiet; then
+            version="$(python3 -c 'import json; print(json.load(open("deps.json"))["liboqs"]["version"])')"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify the new strict pin in Docker
+        id: verify
+        if: steps.deps.outputs.version != ''
+        continue-on-error: true
+        run: docker build --target verify -f pqfold_v2_cpp/Dockerfile.verify .
+
+      - name: Open or update the dependency PR
+        if: steps.deps.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.deps.outputs.version }}
+          VERIFY: ${{ steps.verify.outcome }}
+        run: |
+          branch="deps/liboqs-${VERSION}"
+          title="deps: update liboqs to ${VERSION}"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git add -u
+          git commit -m "$title"
+
+          # Retain the previous bot branch as a parent so the push stays fast-forward.
+          existing="$(git ls-remote --heads origin "refs/heads/$branch")"
+          if [[ -n "$existing" ]]; then
+            git fetch origin "refs/heads/$branch"
+            git merge -s ours --no-edit FETCH_HEAD
+          fi
+          git push origin "HEAD:refs/heads/$branch"
+
+          body="$(printf 'Strict Docker `verify`: **%s**.\n\n[Build log](%s/%s/actions/runs/%s).' \
+            "$VERIFY" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"
+          pr="$(gh pr list --state open --base main --head "$branch" --json number --jq '.[0].number // empty')"
+          if [[ -n "$pr" ]]; then
+            gh pr edit "$pr" --title "$title" --body "$body"
+          else
+            draft=()
+            if [[ "$VERIFY" != success ]]; then draft=(--draft); fi
+            gh pr create --base main --head "$branch" --title "$title" --body "$body" "${draft[@]}"
+          fi
+
+      - name: Fail the run if Docker verification failed
+        if: steps.verify.outcome == 'failure'
+        run: exit 1

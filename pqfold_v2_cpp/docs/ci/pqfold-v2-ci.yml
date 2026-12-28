@@ -12,19 +12,41 @@ jobs:
   linux-x86_64:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build --target verify -f pqfold_v2_cpp/Dockerfile.verify .
 
   linux-arm64-qemu:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build --target arm64-verify -f pqfold_v2_cpp/Dockerfile.verify .
+
+  linux-arm64-native:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Print native ARM64 hardware capabilities
+        shell: bash
+        run: |
+          uname -a
+          lscpu | grep -iE 'Architecture|Model name|Flags' || true
+          grep -m1 '^Features' /proc/cpuinfo || true
+      - name: Build and run full native ARM64 verification
+        run: |
+          docker build --target verify \
+            --build-arg PQFOLD_EXTRA_CXX_FLAGS="-march=armv8-a+crypto" \
+            -f pqfold_v2_cpp/Dockerfile.verify .
 
   audit-fingerprints:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - name: Check synchronized dependency pins
+        run: |
+          python3 tools/sync_deps.py --check
+          python3 -m unittest discover -s tools -p test_sync_deps.py -v
+      - name: Check documented CI copy
+        run: cmp .github/workflows/ci.yml pqfold_v2_cpp/docs/ci/pqfold-v2-ci.yml
       - name: Validate metadata, line endings and Git fingerprints
         shell: bash
         run: |
@@ -37,18 +59,44 @@ jobs:
           import tomllib
 
           base = pathlib.Path("pqfold_v2_cpp")
-          json.loads((base / "docs/audit_pack/sbom.cdx.json").read_text(encoding="utf-8"))
+          m_ver = re.search(
+              r"^project\(pqfold_v2_gate1a VERSION (\d+\.\d+\.\d+) ",
+              (base / "CMakeLists.txt").read_text(encoding="utf-8"),
+              re.MULTILINE,
+          )
+          if not m_ver:
+              raise SystemExit("CMake project version not found")
+          ver = m_ver.group(1)
+          ver_us = ver.replace(".", "_")
+          bom = json.loads((base / "docs/audit_pack/sbom.cdx.json").read_text(encoding="utf-8"))
+          if bom.get("metadata", {}).get("component", {}).get("version") != ver:
+              raise SystemExit(f"SBOM root version must be {ver}")
+          if not (base / f"docs/RELEASE_NOTES_V{ver_us}.md").is_file():
+              raise SystemExit(f"v{ver} release notes are missing")
+          for crate in ("pqfold-sys", "pqfold"):
+              cargo = tomllib.loads(
+                  (base / f"bindings/rust/{crate}/Cargo.toml").read_text(encoding="utf-8")
+              )
+              if cargo.get("package", {}).get("version") != ver:
+                  raise SystemExit(f"{crate} version must be {ver}")
           data = tomllib.loads((base / "REUSE.toml").read_text(encoding="utf-8"))
           if data.get("version") != 1:
               raise SystemExit("unexpected REUSE.toml version")
-          for path in [*base.rglob("*.sh"), base / "Dockerfile.verify"]:
-              if b"\r" in path.read_bytes():
-                  raise SystemExit(f"CR byte in {path}")
+          for name in subprocess.check_output(["git", "ls-files", "-z"]).decode("utf-8").split("\0"):
+              path = pathlib.Path(name)
+              if path.suffix not in {".sh", ".yml", ".yaml", ".py", ".json"} and not path.name.startswith("Dockerfile"):
+                  continue
+              data = path.read_bytes()
+              if b"\r" in data or data.startswith(b"\xef\xbb\xbf"):
+                  raise SystemExit(f"expected UTF-8 LF without BOM in {path}")
+              data.decode("utf-8")
           scope = (base / "docs/audit_pack/AUDIT_SCOPE.md").read_text(encoding="utf-8")
           pattern = r"^\| `(src/internal/[^`]+|include/pqfold_v2\.h)` \| (\d+) \| `([0-9a-f]{64})` \|$"
           rows = re.findall(pattern, scope, re.MULTILINE)
-          if len(rows) != 43 or len({row[0] for row in rows}) != 43:
-              raise SystemExit("expected 43 distinct inventory entries")
+          if len(rows) != 41 or len({row[0] for row in rows}) != 41:
+              raise SystemExit("expected 41 distinct inventory entries")
+          if sum(int(row[1]) for row in rows) != 7637:
+              raise SystemExit("core inventory line count must be 7637")
           for name, count, expected in rows:
               blob = subprocess.run(
                   ["git", "show", f"HEAD:pqfold_v2_cpp/{name}"],
@@ -58,5 +106,8 @@ jobs:
               if (hashlib.sha256(blob).hexdigest() != expected
                       or len(blob.splitlines()) != int(count) or working != blob):
                   raise SystemExit(f"fingerprint mismatch: {name}")
-          print("43/43 Git and working-tree source fingerprints match")
+          print("41/41 Git and working-tree source fingerprints match; 7637 LOC")
           PY
+
+      - name: Run deterministic release-bundle tests
+        run: python3 -m unittest discover -s pqfold_v2_cpp/tests -p test_release_bundle.py -v

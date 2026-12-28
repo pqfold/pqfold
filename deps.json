@@ -1,0 +1,23 @@
+{
+  "liboqs": {
+    "version": "0.17.0",
+    "ref": "53cad902c0e2b9104de2497c0cf2c86d1f6a2b83",
+    "sha256": "9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200",
+    "min_version": "0.17.0"
+  },
+  "monocypher": {
+    "version": "4.0.3-18-g00264d3",
+    "ref": "00264d3760640524f3a542d5f14d514169ac4471",
+    "repo": "LoupVaillant/Monocypher",
+    "lf_sha256": {
+      "src/monocypher.c": "541049f1bcac7f4ebfb3f2264ef9c52561ee4e725c2ff859e9b6aed54565c33c",
+      "src/monocypher.h": "71cd068106248b4d843660fa78349193f04bbf75be6a9016ea122e354e169acf",
+      "src/optional/monocypher-ed25519.c": "b3ad4a2dce24dca40d2235a3c614ee996071caa32517d49805ad7159ef8238ae",
+      "src/optional/monocypher-ed25519.h": "4e9ff4ab3be24f3be13a15ca28e1ad67153645bf96e947d7fe719f2e0400cfd8"
+    }
+  },
+  "openssl": {
+    "version": "3.5.10",
+    "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+  }
+}

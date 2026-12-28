@@ -17,3 +17,15 @@ Bug reports, tests, benchmarks, and wrappers are welcome. To preserve a
 single audit and authorship boundary for the cryptographic core, the author
 implements changes to `pqfold_v2_cpp/src/internal/` in clean-room fashion
 from external reports rather than incorporating external core patches.
+
+## Dependency pins
+
+`deps.json` is the source of truth for the liboqs, Monocypher and demo OpenSSL
+pins. After editing it, run `python3 tools/sync_deps.py --apply` and
+`python3 tools/sync_deps.py --check`. For a Monocypher update, vendor the sources
+at the recorded commit first and record their LF-normalized hashes. A stable
+liboqs bump updates only the version label in the KAT, never its vector bytes;
+the update workflow runs strict Docker verification before reporting the result
+in a PR. Enable **Allow GitHub Actions to create and approve pull requests** in
+the repository settings for the workflow to open PRs; it never approves or
+merges them. Only the upstream radar opts out of exact liboqs version matching.

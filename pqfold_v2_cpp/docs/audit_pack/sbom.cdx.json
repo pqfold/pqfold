@@ -19,7 +19,7 @@
     "properties": [
       {
         "name": "pqfold:coreScope",
-        "value": "41 files; 7612 lines; see AUDIT_SCOPE.md"
+        "value": "41 files; 7637 lines; see AUDIT_SCOPE.md"
       },
       {
         "name": "pqfold:abi",
@@ -34,11 +34,11 @@
   "components": [
     {
       "type": "library",
-      "bom-ref": "pkg:generic/monocypher@55158d37",
+      "bom-ref": "pkg:generic/monocypher@00264d37",
       "name": "Monocypher",
-      "version": "4.0.3-2-g55158d3",
+      "version": "4.0.3-18-g00264d3",
       "scope": "required",
-      "purl": "pkg:generic/monocypher@55158d37",
+      "purl": "pkg:generic/monocypher@00264d37",
       "licenses": [
         {
           "expression": "BSD-2-Clause OR CC0-1.0"
@@ -47,13 +47,13 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/LoupVaillant/Monocypher/tree/55158d37f4d86a536fb807096fa9cacc7d4469db"
+          "url": "https://github.com/LoupVaillant/Monocypher/tree/00264d3760640524f3a542d5f14d514169ac4471"
         }
       ],
       "properties": [
         {
           "name": "pqfold:sourceCommit",
-          "value": "55158d37f4d86a536fb807096fa9cacc7d4469db"
+          "value": "00264d3760640524f3a542d5f14d514169ac4471"
         },
         {
           "name": "pqfold:vendoredLfSha256:LICENCE.md",
@@ -61,15 +61,15 @@
         },
         {
           "name": "pqfold:vendoredLfSha256:src/monocypher.c",
-          "value": "a7b1ee8a971517ea848e742ed8df1e5439a51371884351289a5f577824d062f2"
+          "value": "541049f1bcac7f4ebfb3f2264ef9c52561ee4e725c2ff859e9b6aed54565c33c"
         },
         {
           "name": "pqfold:vendoredLfSha256:src/monocypher.h",
-          "value": "ef2afbf935215ce2bced2533fd7ee2034d9ee84c3582f3ca28882e13d9710a0d"
+          "value": "71cd068106248b4d843660fa78349193f04bbf75be6a9016ea122e354e169acf"
         },
         {
           "name": "pqfold:vendoredLfSha256:src/optional/monocypher-ed25519.c",
-          "value": "ce0d2f8e32ca8f66398ba5b3456cc74327c3eff14e7b950ce7d57be9025cc453"
+          "value": "b3ad4a2dce24dca40d2235a3c614ee996071caa32517d49805ad7159ef8238ae"
         },
         {
           "name": "pqfold:vendoredLfSha256:src/optional/monocypher-ed25519.h",
@@ -273,7 +273,7 @@
     {
       "ref": "pkg:generic/pqfold-v2@2.4.1",
       "dependsOn": [
-        "pkg:generic/monocypher@55158d37",
+        "pkg:generic/monocypher@00264d37",
         "pkg:github/open-quantum-safe/liboqs@0.17.0",
         "pkg:generic/system-os-rng@1"
       ]
@@ -285,7 +285,7 @@
       ]
     },
     {
-      "ref": "pkg:generic/monocypher@55158d37",
+      "ref": "pkg:generic/monocypher@00264d37",
       "dependsOn": []
     },
     {

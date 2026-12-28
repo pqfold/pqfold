@@ -8,6 +8,7 @@ if(BUILD_TESTING)
 endif()
 set(PQFOLD_OQS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../pqfold/build/_deps/liboqs-build"
     CACHE PATH "Root of the liboqs installation or build")
+option(PQFOLD_ALLOW_UNPINNED_OQS "Allow unpinned liboqs >= 0.17.0 for upstream radar only" OFF)
 find_path(PQFOLD_OQS_INCLUDE_DIR NAMES oqs/oqs.h HINTS "${PQFOLD_OQS_DIR}/include")
 find_library(PQFOLD_OQS_LIBRARY NAMES oqs liboqs
     HINTS "${PQFOLD_OQS_DIR}/lib" "${PQFOLD_OQS_DIR}/lib64")
@@ -53,6 +54,9 @@ add_library(pqfold_v2_core OBJECT
     src/internal/sha3.cpp
     src/internal/ir_fec.cpp)
 target_compile_features(pqfold_v2_core PUBLIC cxx_std_20)
+if(PQFOLD_ALLOW_UNPINNED_OQS)
+    target_compile_definitions(pqfold_v2_core PRIVATE PQFOLD_ALLOW_UNPINNED_OQS=1)
+endif()
 target_include_directories(pqfold_v2_core PRIVATE include src/internal "${PQFOLD_OQS_INCLUDE_DIR}")
 target_link_libraries(pqfold_v2_core PRIVATE pqfold_monocypher)
 set_target_properties(pqfold_v2_core PROPERTIES POSITION_INDEPENDENT_CODE ON

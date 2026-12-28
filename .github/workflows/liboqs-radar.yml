@@ -21,7 +21,7 @@ jobs:
   liboqs-upstream-x86_64:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve latest upstream liboqs commit and tarball digest
         id: oqs
@@ -52,4 +52,5 @@ jobs:
           docker build --target verify \
             --build-arg LIBOQS_REF="${{ steps.oqs.outputs.sha }}" \
             --build-arg LIBOQS_SHA256="${{ steps.oqs.outputs.sha256 }}" \
+            --build-arg PQFOLD_ALLOW_UNPINNED_OQS=ON \
             -f pqfold_v2_cpp/Dockerfile.verify .

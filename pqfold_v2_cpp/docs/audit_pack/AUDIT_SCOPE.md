@@ -4,10 +4,11 @@
 
 This provisional inventory fingerprints the working-tree ABI v2 / HQC v5.1.0 /
 F01 snapshot of 41 critical source/header files: all `src/internal/*.cpp`,
-`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 7,612 lines
-(v2.4.1). Relative to v2.4.0 (7,603 lines) only the DeepKEM drain ownership
+`src/internal/*.hpp`, and `include/pqfold_v2.h`. It contains 7,637 lines:
+the 7,612 lines of v2.4.1 plus 25 lines for the opt-in liboqs radar gate.
+Relative to v2.4.0 (7,603 lines), v2.4.1 changed only DeepKEM drain ownership
 and NACK retransmit scheduling in `src/internal/epoch_state.cpp`,
-`src/internal/node_fsm.hpp` and `src/internal/node_fsm.cpp` changed
+`src/internal/node_fsm.hpp` and `src/internal/node_fsm.cpp`
 (+9 lines); handshake, key schedule, AEAD sealing, wire format and the
 13-function C ABI are unchanged.
 SHA-256 values cover the canonical Git blob bytes (LF line endings), not a
@@ -53,7 +54,7 @@ snapshot. The historical release tag remains a separate audit boundary.
 | `src/internal/node_fsm.hpp` | 151 | `032493dfa585a26756604d570969fad46aaaf1cfc06e600b134f120b1cad987d` |
 | `src/internal/os_rng.cpp` | 64 | `5bb211b317f27a70f8022c3b9d5acc892154e2279cfd465acb3d8559c7ad958d` |
 | `src/internal/os_rng.hpp` | 15 | `2b852047d260ef18d6f84ac910c949ce962e7c99e0f0585672c77cf417138b12` |
-| `src/internal/pq_oqs.cpp` | 133 | `d264a8dd0e75f5accfb673ea08ffe9e0c67e4f6b6d54b0d8619829ce0d074878` |
+| `src/internal/pq_oqs.cpp` | 158 | `09d124d452f2620839d0d1dd969d000dc8d555150ced1d96d2980e1ee0befbdd` |
 | `src/internal/pq_oqs.hpp` | 41 | `1d623cb5d3e0116ab751afe6bc10700abdb70b87e9aaae27b2fade9494fb40ec` |
 | `src/internal/secure_wipe.hpp` | 50 | `45a6f62c5ec5eb040964b32e9b06d2350500de67165e2dab070ab7c6814b9299` |
 | `src/internal/sha256.cpp` | 198 | `2b885e2dcec0005cc25a7030758e094b4d37b8590025d2df7e5618ee0fc133be` |
@@ -66,7 +67,7 @@ snapshot. The historical release tag remains a separate audit boundary.
 
 | Component | Recorded identity | Audit boundary |
 |---|---|---|
-| Monocypher | `4.0.3-2-g55158d3`, commit `55158d37f4d86a536fb807096fa9cacc7d4469db` | Five vendored files match that upstream commit after LF normalization; license `BSD-2-Clause OR CC0-1.0`. See hashes below. |
+| Monocypher | `4.0.3-18-g00264d3`, commit `00264d3760640524f3a542d5f14d514169ac4471` | Five vendored files match that upstream commit after LF normalization; license `BSD-2-Clause OR CC0-1.0`. See hashes below. |
 | liboqs | Tag `0.17.0`, source commit `53cad902c0e2b9104de2497c0cf2c86d1f6a2b83` | The verification and netem Dockerfiles check the source archive SHA-256 `9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200`; upstream license MIT, subject to separately licensed included components. |
 | HQC-5 | v5.1.0, KAT commit `06567ccbad10580d78dd7863b15d23f41076d57f` | The suite label is `HQC-5-v5.1`; independent external audit R10 remains open. |
 | OS RNG | Optional system-provided source | Platform entropy-source quality and initialization remain operating-system responsibilities. |
@@ -75,6 +76,10 @@ The liboqs Docker builds use `OQS_USE_OPENSSL=OFF` and
 `OQS_MINIMAL_BUILD="KEM_ml_kem_1024;KEM_hqc_5;SIG_ml_dsa_87"`. Build
 arguments can override the default ref and hash; an independently downloaded
 archive for the default commit matched the recorded hash.
+Only the upstream radar opts into accepting other liboqs versions; default
+builds still require the exact pin and all builds check algorithm parameters.
+The Monocypher snapshot includes the post-4.0.3 timing fix for
+`crypto_verify*` and the later Argon2 work-area wipe fix.
 
 The following are SHA-256 values of each file under
 `third_party/monocypher/`, after CRLF-to-LF normalization. Each matches the
@@ -84,14 +89,14 @@ that the vendor directory contains the entire upstream repository.
 | Vendored file | LF SHA-256 |
 |---|---|
 | `LICENCE.md` | `a5781770269d2516e52ba4863f790c10a16da4089a1e81823aee19ff1e9026b0` |
-| `src/monocypher.c` | `a7b1ee8a971517ea848e742ed8df1e5439a51371884351289a5f577824d062f2` |
-| `src/monocypher.h` | `ef2afbf935215ce2bced2533fd7ee2034d9ee84c3582f3ca28882e13d9710a0d` |
-| `src/optional/monocypher-ed25519.c` | `ce0d2f8e32ca8f66398ba5b3456cc74327c3eff14e7b950ce7d57be9025cc453` |
+| `src/monocypher.c` | `541049f1bcac7f4ebfb3f2264ef9c52561ee4e725c2ff859e9b6aed54565c33c` |
+| `src/monocypher.h` | `71cd068106248b4d843660fa78349193f04bbf75be6a9016ea122e354e169acf` |
+| `src/optional/monocypher-ed25519.c` | `b3ad4a2dce24dca40d2235a3c614ee996071caa32517d49805ad7159ef8238ae` |
 | `src/optional/monocypher-ed25519.h` | `4e9ff4ab3be24f3be13a15ca28e1ad67153645bf96e947d7fe719f2e0400cfd8` |
 
 Reproduce the upstream checkout with
 `git clone https://github.com/LoupVaillant/Monocypher.git` and
-`git -C Monocypher checkout 55158d37f4d86a536fb807096fa9cacc7d4469db`;
+`git -C Monocypher checkout 00264d3760640524f3a542d5f14d514169ac4471`;
 compare the paths above after LF normalization. For liboqs, resolve tag
 `0.17.0` and SHA-256 the codeload archive of its recorded commit.
 

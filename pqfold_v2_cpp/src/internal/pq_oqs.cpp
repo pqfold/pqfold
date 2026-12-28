@@ -5,8 +5,26 @@
 #include <cstring>
 #include <stdexcept>
 
+#if defined(PQFOLD_ALLOW_UNPINNED_OQS) && PQFOLD_ALLOW_UNPINNED_OQS == 1
+#include <array>
+#include <regex>
+#endif
+
 namespace pqfold_v2 {
 namespace {
+#if defined(PQFOLD_ALLOW_UNPINNED_OQS) && PQFOLD_ALLOW_UNPINNED_OQS == 1
+constexpr std::array min_oqs_version{0, 17, 0};
+
+bool supported_oqs_version(const char* version) {
+    static const std::regex format(
+        R"((0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(?:-dev|-rc[0-9]*)?)");
+    std::cmatch fields;
+    return version && std::regex_match(version, fields, format) &&
+           std::array{std::stoi(fields[1]), std::stoi(fields[2]), std::stoi(fields[3])}
+               >= min_oqs_version;
+}
+#endif
+
 void require_size(PqBytes bytes, std::size_t expected) {
     if (bytes.size() != expected) throw std::invalid_argument("invalid PQ input length");
 }
@@ -49,9 +67,16 @@ PqBuffer decaps(const OQS_KEM* kem, PqBytes ct, PqBytes sk) {
 }
 
 PqBackend::PqBackend() {
+    const char* version = OQS_version();
+#if defined(PQFOLD_ALLOW_UNPINNED_OQS) && PQFOLD_ALLOW_UNPINNED_OQS == 1
+    if (!supported_oqs_version(version))
+        throw std::runtime_error("unsupported liboqs version in upstream radar");
+#else
+    constexpr char pinned_oqs_version[] = "0.17.0";
+    if (!version || std::strcmp(version, pinned_oqs_version) != 0)
+        throw std::runtime_error(std::string("unsupported liboqs version; expected ") + pinned_oqs_version);
+#endif
     OQS_init();
-    if (std::strcmp(OQS_version(), "0.17.0") != 0)
-        throw std::runtime_error("unsupported liboqs version");
     mlkem_.reset(OQS_KEM_new("ML-KEM-1024"));
     hqc_.reset(OQS_KEM_new("HQC-5"));
     mldsa_.reset(OQS_SIG_new("ML-DSA-87"));

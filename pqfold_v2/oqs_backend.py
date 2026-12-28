@@ -3,7 +3,24 @@ import ctypes as C
 import hashlib
 import hmac
 import os
+import re
 from pathlib import Path
+
+
+_PINNED_OQS_VERSION = b"0.17.0"
+_MIN_OQS_VERSION = (0, 17, 0)
+_OQS_VERSION_FORMAT = re.compile(
+    rb"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(?:-dev|-rc[0-9]*)?"
+)
+
+
+def _require_oqs_version(version):
+    if os.environ.get("PQFOLD_ALLOW_UNPINNED_OQS") == "1":
+        match = _OQS_VERSION_FORMAT.fullmatch(version) if version is not None else None
+        if not match or tuple(map(int, match.groups())) < _MIN_OQS_VERSION:
+            raise RuntimeError("unsupported liboqs version in upstream radar")
+    elif version != _PINNED_OQS_VERSION:
+        raise RuntimeError(f"unsupported liboqs version; expected {_PINNED_OQS_VERSION.decode('ascii')}")
 
 
 class _Kem(C.Structure):
@@ -35,8 +52,7 @@ class OqsBackend:
         self.lib = C.CDLL(str(path or os.environ.get("PQFOLD_OQS_LIBRARY") or default))
         lib = self.lib
         lib.OQS_version.restype = C.c_char_p
-        if lib.OQS_version() != b"0.17.0":
-            raise RuntimeError("unsupported liboqs version; expected 0.17.0")
+        _require_oqs_version(lib.OQS_version())
         lib.OQS_init.argtypes, lib.OQS_init.restype = [], None
         lib.OQS_init()
         for kind in ("KEM", "SIG"):

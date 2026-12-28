@@ -3,6 +3,7 @@ FROM ubuntu:24.04 AS common
 ARG DEBIAN_FRONTEND=noninteractive
 ARG LIBOQS_REF=53cad902c0e2b9104de2497c0cf2c86d1f6a2b83
 ARG LIBOQS_SHA256=9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200
+ARG PQFOLD_ALLOW_UNPINNED_OQS=OFF
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash binutils build-essential ca-certificates clang cmake curl git ninja-build \
@@ -51,6 +52,7 @@ COPY pqfold_v2/ /workspace/pqfold_v2/
 
 FROM common AS x86_64-verify
 ARG PQFOLD_EXTRA_CXX_FLAGS=""
+ARG PQFOLD_ALLOW_UNPINNED_OQS
 RUN apt-get update && apt-get install -y --no-install-recommends cargo rustc \
     && rm -rf /var/lib/apt/lists/*
 RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build-x86_64 -G Ninja \
@@ -59,9 +61,12 @@ RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build-x86_64 -G Ninja \
       -DCMAKE_CXX_COMPILER=clang++ \
       -DCMAKE_CXX_FLAGS="${PQFOLD_EXTRA_CXX_FLAGS}" \
       -DBUILD_TESTING=ON \
+      -DPQFOLD_ALLOW_UNPINNED_OQS="${PQFOLD_ALLOW_UNPINNED_OQS}" \
       -DPQFOLD_OQS_DIR=/opt/liboqs \
     && grep -Fxq 'Version: 2.4.1' /workspace/build-x86_64/pqfold_v2.pc \
     && cmake --build /workspace/build-x86_64 --parallel 2 \
+    && if [ "${PQFOLD_ALLOW_UNPINNED_OQS}" = ON ]; then export PQFOLD_ALLOW_UNPINNED_OQS=1; \
+       else unset PQFOLD_ALLOW_UNPINNED_OQS; fi \
     && ctest --test-dir /workspace/build-x86_64 --output-on-failure
 
 RUN set -eu; \
@@ -106,6 +111,7 @@ RUN set -eu; \
     cat /tmp/exports
 
 FROM common AS arm64-verify
+ARG PQFOLD_ALLOW_UNPINNED_OQS
 RUN apt-get update && apt-get install -y --no-install-recommends \
     g++-aarch64-linux-gnu qemu-user-static \
     && rm -rf /var/lib/apt/lists/*
@@ -147,16 +153,21 @@ RUN cmake -S /workspace/pqfold_v2_cpp -B /workspace/build-arm64 -G Ninja \
       -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG -march=armv8-a+crypto" \
       -DCMAKE_CROSSCOMPILING_EMULATOR=/usr/local/bin/qemu-aarch64-max \
       -DBUILD_TESTING=ON \
+      -DPQFOLD_ALLOW_UNPINNED_OQS="${PQFOLD_ALLOW_UNPINNED_OQS}" \
       -DPQFOLD_OQS_DIR=/opt/liboqs-aarch64 \
     && cmake --build /workspace/build-arm64 --parallel 2 \
       --target test_aead_siv test_hash_kdf test_ir_fec \
                test_framing_chain test_key_schedule test_tpm_store \
+    && if [ "${PQFOLD_ALLOW_UNPINNED_OQS}" = ON ]; then export PQFOLD_ALLOW_UNPINNED_OQS=1; \
+       else unset PQFOLD_ALLOW_UNPINNED_OQS; fi \
     && ctest --test-dir /workspace/build-arm64 --output-on-failure \
       -R '^aead_siv$' \
     && ctest --test-dir /workspace/build-arm64 --output-on-failure \
       -R '^(hash_kdf|ir_fec|framing_chain|key_schedule|tpm_store)$'
 
 RUN cmake --build /workspace/build-arm64 --parallel 2 --target test_c_abi_shared \
+    && if [ "${PQFOLD_ALLOW_UNPINNED_OQS}" = ON ]; then export PQFOLD_ALLOW_UNPINNED_OQS=1; \
+       else unset PQFOLD_ALLOW_UNPINNED_OQS; fi \
     && ctest --test-dir /workspace/build-arm64 --output-on-failure \
       -R '^c_abi_shared$'
 

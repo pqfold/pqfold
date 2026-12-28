@@ -46,10 +46,10 @@ jobs:
       LIBOQS_SHA256: 9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200
       HOST_ARCHIVE: pqfold-host-${{ inputs.version && format('v{0}-', inputs.version) || '' }}${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install Python interop test dependency
@@ -151,7 +151,7 @@ jobs:
             Pop-Location
           }
           tar -czf "$bundle.tar.gz" -C $prefix .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pqfold-host-${{ matrix.platform }}
           path: ${{ env.HOST_ARCHIVE }}.tar.gz
