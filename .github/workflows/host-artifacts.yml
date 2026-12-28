@@ -42,8 +42,6 @@ jobs:
       run:
         shell: pwsh
     env:
-      LIBOQS_REF: 53cad902c0e2b9104de2497c0cf2c86d1f6a2b83
-      LIBOQS_SHA256: 9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200
       HOST_ARCHIVE: pqfold-host-${{ inputs.version && format('v{0}-', inputs.version) || '' }}${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
@@ -58,9 +56,16 @@ jobs:
         if: runner.os == 'Windows'
         with:
           arch: x64
-      - name: Build liboqs 0.17.0
+      - name: Build pinned liboqs
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          # Read the pins from Dockerfile.verify (synced from deps.json): the
+          # dependency bot cannot push workflow edits, and older tags lack deps.json.
+          $pins = @{}
+          foreach ($line in Get-Content pqfold_v2_cpp/Dockerfile.verify) {
+            if ($line -match '^ARG (LIBOQS_REF|LIBOQS_SHA256)=([0-9a-f]+)$') { $pins[$Matches[1]] = $Matches[2] }
+          }
+          if ($pins.Count -ne 2) { throw 'liboqs pins not found in Dockerfile.verify' }
           $work = Join-Path $env:RUNNER_TEMP 'pqfold-native'
           $src = Join-Path $work 'oqs-source'
           $archive = Join-Path $work 'oqs.tar.gz'
@@ -68,8 +73,8 @@ jobs:
           New-Item -ItemType Directory -Force $src | Out-Null
           $curl = if ($IsWindows) { 'curl.exe' } else { 'curl' }
           & $curl --fail --silent --show-error --location `
-            "https://codeload.github.com/open-quantum-safe/liboqs/tar.gz/$env:LIBOQS_REF" -o $archive
-          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:LIBOQS_SHA256) {
+            "https://codeload.github.com/open-quantum-safe/liboqs/tar.gz/$($pins.LIBOQS_REF)" -o $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $pins.LIBOQS_SHA256) {
             throw 'Unexpected liboqs archive checksum'
           }
           tar -xf $archive --strip-components=1 -C $src

@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,7 @@ import unittest
 from pathlib import Path
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "build_release_bundle.py"
 RELEASE_DOCS = (
     "SECURITY.md",
@@ -59,7 +61,7 @@ class ReleaseBundleTests(unittest.TestCase):
         ] + ["include/pqfold_v2.h"]
         rows = []
         for index, name in enumerate(core_paths):
-            line_count = 186 if index < 27 else 185
+            line_count = 187 if index < 11 else 186
             contents = b"core fixture line\n" * line_count
             path = self.repo / "pqfold_v2_cpp" / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -71,7 +73,7 @@ class ReleaseBundleTests(unittest.TestCase):
 
         scope = (
             "# Audit scope fixture\n\n"
-            "This fixture records 41 critical files and 7,612 lines.\n\n"
+            "This fixture records 41 critical files and 7,637 lines.\n\n"
             "| File | Lines | SHA-256 |\n|---|---:|---|\n"
             + "\n".join(rows)
             + "\n"
@@ -95,7 +97,7 @@ class ReleaseBundleTests(unittest.TestCase):
                 "properties": [
                     {
                         "name": "pqfold:coreScope",
-                        "value": "41 files; 7612 lines; see AUDIT_SCOPE.md",
+                        "value": "41 files; 7637 lines; see AUDIT_SCOPE.md",
                     }
                 ],
             },
@@ -145,7 +147,7 @@ class ReleaseBundleTests(unittest.TestCase):
         self.assertTrue(archive.is_file())
         manifest = json.loads((output / "RELEASE_MANIFEST.json").read_text())
         self.assertEqual(manifest["core_inventory_files"], 41)
-        self.assertEqual(manifest["core_inventory_lines"], 7612)
+        self.assertEqual(manifest["core_inventory_lines"], 7637)
         self.assertTrue((output / "SECURITY.md").is_file())
         self.assertTrue((output / "RELEASE_NOTES_V2_4_0.md").is_file())
         self.assertTrue((output / "RELEASE_NOTES_V2_4_1.md").is_file())
@@ -154,6 +156,21 @@ class ReleaseBundleTests(unittest.TestCase):
         self.assertEqual(manifest["abi_exports"], 13)
         sums = (output / "SHA256SUMS.txt").read_text(encoding="utf-8")
         self.assertIn("  arena-v22-comparison.svg", sums)
+
+    @unittest.skipUnless((REPO_ROOT / ".git").exists(), "needs a Git checkout")
+    def test_committed_repository_is_releasable(self) -> None:
+        cmake = (REPO_ROOT / "pqfold_v2_cpp/CMakeLists.txt").read_text(encoding="utf-8")
+        version = re.search(r" VERSION (\d+\.\d+\.\d+) ", cmake)[1]
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--version", version, "--ref", "HEAD",
+             "--output-dir", str(self.base / "bundle-real")],
+            cwd=REPO_ROOT,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_refuses_output_inside_repository(self) -> None:
         output = self.repo / "nested-bundle"
@@ -165,13 +182,13 @@ class ReleaseBundleTests(unittest.TestCase):
     def test_rejects_outdated_core_line_count(self) -> None:
         scope_path = self.repo / "pqfold_v2_cpp/docs/audit_pack/AUDIT_SCOPE.md"
         scope = scope_path.read_text(encoding="utf-8")
-        scope_path.write_text(scope.replace(" | 185 | ", " | 184 | ", 1),
+        scope_path.write_text(scope.replace(" | 186 | ", " | 185 | ", 1),
                               encoding="utf-8", newline="\n")
         git(self.repo, "add", str(scope_path))
         git(self.repo, "commit", "--quiet", "-m", "stale scope")
         result = self.run_cli("--output-dir", str(self.base / "stale-bundle"))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("expected 7612", result.stderr)
+        self.assertIn("expected 7637", result.stderr)
 
     def test_verify_bundle_and_external_attachment(self) -> None:
         output = self.base / "bundle-verify"

@@ -28,4 +28,8 @@ liboqs bump updates only the version label in the KAT, never its vector bytes;
 the update workflow runs strict Docker verification before reporting the result
 in a PR. Enable **Allow GitHub Actions to create and approve pull requests** in
 the repository settings for the workflow to open PRs; it never approves or
-merges them. Only the upstream radar opts out of exact liboqs version matching.
+merges them. GitHub may not start CI for a bot-created PR; close and reopen it
+if no checks appear. The bot token cannot edit workflow files, so
+`host-artifacts.yml` and `timing-r13.yml` read the liboqs pin from
+`pqfold_v2_cpp/Dockerfile.verify`. Only the upstream radar opts out of exact
+liboqs version matching.

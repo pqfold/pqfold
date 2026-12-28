@@ -45,7 +45,7 @@ class SyncTests(unittest.TestCase):
         repo = sync_deps.ROOT
         kat = Path("pqfold_v2/pqfold_v2_kat.json")
         paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=repo).decode().split("\0")
-        with tempfile.TemporaryDirectory(dir=repo) as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for name in filter(None, paths):
                 source, target = repo / name, root / name
@@ -66,6 +66,10 @@ class SyncTests(unittest.TestCase):
                 self.assertTrue(sync_deps.sync(deps, apply=False), stderr.getvalue())
             before["meta"]["liboqs"] = next_version
             self.assertEqual(json.loads((root / kat).read_text(encoding="utf-8")), before)
+            # The dependency bot's GITHUB_TOKEN cannot push workflow edits.
+            for workflow in (repo / ".github/workflows").glob("*.yml"):
+                self.assertEqual((root / ".github/workflows" / workflow.name).read_bytes(),
+                                 workflow.read_bytes(), workflow.name)
 
 
 if __name__ == "__main__":

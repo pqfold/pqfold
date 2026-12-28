@@ -113,16 +113,6 @@ def sync(deps, apply):
             (r"^(ARG OPENSSL_VERSION=).*$", ssl["version"]),
             (r"^(ARG OPENSSL_SHA256=).*$", ssl["sha256"]),
         ],
-        ".github/workflows/host-artifacts.yml": [
-            (r"^(\s+LIBOQS_REF: )\S+$", oqs["ref"]),
-            (r"^(\s+LIBOQS_SHA256: )\S+$", oqs["sha256"]),
-            (r"^(\s+- name: Build liboqs )\S+$", oqs_version),
-        ],
-        ".github/workflows/timing-r13.yml": [
-            (r'^(\s+LIBOQS_REF=")[^"]+', oqs["ref"]),
-            (r'^(\s+LIBOQS_SHA256=")[^"]+', oqs["sha256"]),
-            (r"^(\s+- name: Build pinned liboqs )\S+", oqs_version),
-        ],
         f"{CPP}/CMakeLists.txt": [
             (r'^(option\(PQFOLD_ALLOW_UNPINNED_OQS "Allow unpinned liboqs >= )\S+', oqs["min_version"]),
         ],
@@ -137,6 +127,13 @@ def sync(deps, apply):
         "pqfold_v2/pqfold_v2_kat.json": [(r'^(\s*"liboqs": ")[^"]+', oqs_version)],
         "pqfold_v2/kat_gen.py": [(r'(meta=dict\(protocol="PQFOLD_V2", liboqs=")[^"]+', oqs_version)],
         f"{CPP}/tests/test_kat_v2.cpp": [(r'(eqstr\(meta\["liboqs"\], ")[^"]+', oqs_version)],
+        f"{CPP}/tests/vectors/SOURCES.txt": [
+            (r"^(Monocypher upstream commit )\S+", mono["ref"]),
+            (r"^(https://github\.com/[^/\s]+/Monocypher/tree/)\S+", mono["ref"]),
+            (r"^(URL prefix: https://raw\.githubusercontent\.com/[^/]+/Monocypher/)[^/\s]+", mono["ref"]),
+            *((rf"^({re.escape(name)} SHA-256 )\S+", digest)
+              for name, digest in mono["lf_sha256"].items()),
+        ],
         f"{CPP}/THIRD_PARTY_NOTICES.md": [
             (r"^(\| Monocypher \| Commit `)[^`]+", mono["ref"]),
             (r"^(\| liboqs \| Version `)[^`]+", oqs_version),
@@ -172,6 +169,16 @@ def sync(deps, apply):
                 changes[name] = text.encode("utf-8")
         except (OSError, ValueError, KeyError, StopIteration, TypeError) as exc:
             errors.append(f"{name}: {exc or 'missing SBOM field'}")
+
+    # GITHUB_TOKEN cannot push workflow edits, so these read the pins at run time.
+    for name in (".github/workflows/host-artifacts.yml", ".github/workflows/timing-r13.yml"):
+        try:
+            text = read_text((ROOT / name).read_bytes())
+            if (f"{CPP}/Dockerfile.verify" not in text
+                    or re.search(r"LIBOQS_(?:REF|SHA256)\W+[0-9a-f]{40}", text)):
+                errors.append(f"{name}: read the liboqs pins from {CPP}/Dockerfile.verify")
+        except (OSError, ValueError) as exc:
+            errors.append(f"{name}: {exc}")
 
     for name, expected in mono["lf_sha256"].items():
         path = f"{CPP}/third_party/monocypher/{name}"

@@ -39,7 +39,7 @@ RELEASE_DOCS = {
     "RELEASE_NOTES_V2_4_1.md": "pqfold_v2_cpp/docs/RELEASE_NOTES_V2_4_1.md",
     "arena-v22-comparison.svg": "pqfold_v2_cpp/docs/assets/arena-v22-comparison.svg",
 }
-CORE_LINES = 7612
+CORE_LINES = 7637
 SUMS_NAME = "SHA256SUMS.txt"
 MANIFEST_NAME = "RELEASE_MANIFEST.json"
 

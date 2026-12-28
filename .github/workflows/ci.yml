@@ -45,8 +45,11 @@ jobs:
         run: |
           python3 tools/sync_deps.py --check
           python3 -m unittest discover -s tools -p test_sync_deps.py -v
-      - name: Check documented CI copy
-        run: cmp .github/workflows/ci.yml pqfold_v2_cpp/docs/ci/pqfold-v2-ci.yml
+      - name: Check documented CI copy (Dependabot bumps only the live action versions)
+        shell: bash
+        run: |
+          diff <(sed -E 's/(uses: [^@]+)@.*/\1/' .github/workflows/ci.yml) \
+               <(sed -E 's/(uses: [^@]+)@.*/\1/' pqfold_v2_cpp/docs/ci/pqfold-v2-ci.yml)
       - name: Validate metadata, line endings and Git fingerprints
         shell: bash
         run: |

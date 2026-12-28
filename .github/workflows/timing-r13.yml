@@ -57,12 +57,15 @@ jobs:
           grep -m1 '^Features' /proc/cpuinfo || true
           ${{ matrix.cxx }} --version
 
-      - name: Build pinned liboqs 0.17.0 (OQS_USE_OPENSSL=OFF)
+      - name: Build pinned liboqs (OQS_USE_OPENSSL=OFF)
         shell: bash
         run: |
           set -euo pipefail
-          LIBOQS_REF="53cad902c0e2b9104de2497c0cf2c86d1f6a2b83"
-          LIBOQS_SHA256="9efcddba2df9a0e8af9fc2c840a152a501cb1bb8b3bc271aa437bddee5ae0200"
+          # Pins are synced from deps.json; the dependency bot cannot push workflow edits.
+          LIBOQS_REF="$(sed -n 's/^ARG LIBOQS_REF=//p' pqfold_v2_cpp/Dockerfile.verify)"
+          LIBOQS_SHA256="$(sed -n 's/^ARG LIBOQS_SHA256=//p' pqfold_v2_cpp/Dockerfile.verify)"
+          test -n "${LIBOQS_REF}"
+          test -n "${LIBOQS_SHA256}"
           curl -fsSL "https://codeload.github.com/open-quantum-safe/liboqs/tar.gz/${LIBOQS_REF}" -o /tmp/liboqs.tar.gz
           echo "${LIBOQS_SHA256}  /tmp/liboqs.tar.gz" | sha256sum -c -
           mkdir -p /tmp/liboqs
